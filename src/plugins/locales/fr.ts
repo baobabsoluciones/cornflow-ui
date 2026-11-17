@@ -454,7 +454,6 @@ export default {
     from: 'De',
     to: 'À',
     loading: 'Chargement des exécutions...',
-    createNewExecution: 'créer une nouvelle exécution',
     list: {
       emptyTitle: 'Aucune exécution sur ces dates',
       emptyText: 'Les exécutions créées depuis Nouvelle exécution apparaîtront ici.',
@@ -858,10 +857,6 @@ export default {
       detailParameters: {
         title: 'Paramètres',
         text: 'Les valeurs des paramètres avec lesquelles elle a été lancée.',
-      },
-      newExecution: {
-        title: 'Une nouvelle exécution',
-        text: "Vous pouvez aussi en lancer une d'ici.",
       },
     },
     general: {

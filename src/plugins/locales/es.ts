@@ -482,7 +482,6 @@ export default {
     from: 'Desde',
     to: 'Hasta',
     loading: 'Cargando ejecuciones...',
-    createNewExecution: 'Crear nueva ejecución',
     list: {
       emptyTitle: 'No hay ejecuciones en estas fechas',
       emptyText: 'Las ejecuciones que crees desde Nueva ejecución aparecerán aquí.',
@@ -889,10 +888,6 @@ export default {
       detailParameters: {
         title: 'Parámetros',
         text: 'Los valores de los parámetros con los que se lanzó.',
-      },
-      newExecution: {
-        title: 'Una ejecución nueva',
-        text: 'También puedes empezar una desde aquí.',
       },
     },
     general: {

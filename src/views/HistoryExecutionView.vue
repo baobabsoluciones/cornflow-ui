@@ -8,19 +8,7 @@
       icon="mdi-history"
       :title="$t('versionHistory.title')"
       :description="narrow && selectedExecution ? '' : $t('versionHistory.description')"
-      class="history-title"
-    >
-      <template #actions>
-        <CoreButton
-          variant="outlined"
-          icon="mdi-plus"
-          :text="$t('versionHistory.createNewExecution')"
-          data-testid="history-create-execution"
-          data-tour="history-new-execution"
-          @click="navigateToCreateExecution"
-        />
-      </template>
-    </CoreTitleView>
+    />
 
     <div class="history-layout">
       <section
@@ -285,9 +273,7 @@ import {
   watch,
 } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
 import CoreAlert from '@cornflow-ui/core/components/core/CoreAlert.vue'
-import CoreButton from '@cornflow-ui/core/components/core/CoreButton.vue'
 import CoreDescriptionList from '@cornflow-ui/core/components/core/CoreDescriptionList.vue'
 import CoreEmptyState from '@cornflow-ui/core/components/core/CoreEmptyState.vue'
 import CoreSkeleton from '@cornflow-ui/core/components/core/CoreSkeleton.vue'
@@ -387,7 +373,6 @@ function datesOfOption(option: DateOption | null, custom: CustomDates, today = n
 const NARROW_WIDTH = 860
 
 const { t, te, locale } = useI18n()
-const router = useRouter()
 const generalStore = useGeneralStore()
 const historyFilters = useExecutionHistoryFilters()
 const executionDetails = useExecutionDetails()
@@ -608,10 +593,6 @@ function dayTitle(date: string) {
     ...(day.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }),
   })
   return `${name} · ${short}`
-}
-
-function navigateToCreateExecution() {
-  router.push('/project-execution')
 }
 
 function selectExecution(id: string) {

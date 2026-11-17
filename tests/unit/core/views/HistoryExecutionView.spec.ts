@@ -85,7 +85,6 @@ const createWrapper = ({ keepAlive = false, attach = false } = {}) => {
           title: 'Execution History',
           description: 'View past executions',
           noData: 'No data available',
-          createNewExecution: 'Create new execution',
           list: {
             emptyTitle: 'No executions in these dates',
             emptyText: 'Executions you create appear here.',
@@ -166,11 +165,6 @@ const createWrapper = ({ keepAlive = false, attach = false } = {}) => {
         showSnackbar: mockShowSnackbar,
       },
       stubs: {
-        CoreTitleView: {
-          name: 'CoreTitleView',
-          template: '<div data-testid="core-title-view"><slot name="actions" /></div>',
-          props: ['icon', 'title', 'description', 'dropdownItems'],
-        },
         teleport: true,
         'v-col': { template: '<div><slot /></div>' },
         'v-text-field': {

@@ -476,7 +476,6 @@ export default {
     from: 'From',
     to: 'To',
     loading: 'Loading executions...',
-    createNewExecution: 'Create new execution',
     list: {
       emptyTitle: 'No executions in these dates',
       emptyText: 'Executions you create from New execution appear here.',
@@ -883,10 +882,6 @@ export default {
       detailParameters: {
         title: 'Parameters',
         text: 'The parameter values it was launched with.',
-      },
-      newExecution: {
-        title: 'A new execution',
-        text: 'Starts a new one from here too.',
       },
     },
     general: {

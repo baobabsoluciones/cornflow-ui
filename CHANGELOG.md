@@ -159,6 +159,12 @@
   *Contributors:* [@HelenaCA](#)  
   *Commit ID:* #274
 
+### Removed
+- **The "Create new execution" button of the history**  
+  - The title of the execution history no longer has the button: a new execution starts from "New execution" in the side menu, always at hand. Unlike the menu's, the button showed to roles that cannot create executions and led them to "Access denied"; they now see no way to create one. The history tour drops its last step, which pointed at it, and the `versionHistory.createNewExecution` text goes from the four languages
+  *Contributors:* [@david-hidalgo-baobab](#)  
+  *Commit ID:* #
+
 ### Fixed
 - **The data checks send the DAG of the instance or execution they check**  
   - A deployment closed to the DAGs of each user rejects a data check without `schema` (400, "The request does not specify a schema to use") and creates no check execution. `POST /data-check/instance/<id>/` sends the DAG of the instance just created next to the execution `config`, and `POST /data-check-kpis/execution/<id>/` sends the DAG of the execution, read from `GET /execution/<id>/`, both in the historical KPIs and when the execution files are regenerated. Neither takes the active DAG
