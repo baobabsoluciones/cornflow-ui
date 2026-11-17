@@ -117,6 +117,14 @@
 ⚠️ The load filters of a DAG's ETL come from the backend (`GET /external/frontend-config/`): `pre_etl: true` in the config schema is not read. An application that marks its load filters that way publishes them in the `query` of its backend's frontend config before upgrading (see **Changed**).
 
 ### Added
+- **Loading an execution opens its default view**  
+  - Picking an execution in the side menu's selector, or "Load execution" in the history, loads it and opens the page set by the new `executionDefaultView` (a route of the menu, e.g. `'plan-summary'`, or `'results'` / `'input-data'` for the first page of that group). Without it, the first page of the results opens; when the menu does not offer the results, the first page of the input data
+  - Only pages the side menu offers open, so a page the user's role or the active DAG leaves out is never opened. An execution without a solution never opens on a page of its results, and an execution that fails to load opens no page
+  - A user already on a page of the loaded execution (its input data, its results, its dashboards, an app section with `requiresSelectedExecution`) stays on it, now with the other execution, so the same table can be compared between executions
+  - "See the result", once an execution is launched, follows the same rules; it used to open the first results page whatever the user's role or the execution's solution
+  - `useExecutionLanding` (`composables/navigation`) holds the rules; README "Default view of an execution"
+  *Contributors:* [@david-hidalgo-baobab](#)  
+  *Commit ID:* #
 - **Premium modules can add pages to Administration**  
   - A `PremiumDrawerSection` with `parent: 'admin'` is listed as a page of the core's Administration group (next to Roles management) instead of a group of its own. The group shows for admins when it has a page, so it no longer depends on roles management being on
   *Contributors:* [@antoniogonzalezsuarez](#)  

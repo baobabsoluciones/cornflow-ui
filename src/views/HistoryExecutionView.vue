@@ -311,6 +311,7 @@ import {
 } from '@cornflow-ui/core/composables/project-execution/useExecutionDetails'
 import { isExecutionActive } from '@cornflow-ui/core/utils/executionStates'
 import { useLatestPlanController } from '@cornflow-ui/core/composables/project-execution/useLatestPlanController'
+import { useExecutionLanding } from '@cornflow-ui/core/composables/navigation/useExecutionLanding'
 import { EXECUTIONS_LIST_LIMIT } from '@cornflow-ui/core/repositories/ExecutionRepository'
 import { onTourReveal } from '@cornflow-ui/core/composables/onboarding/useTour'
 import { useGeneralStore } from '@cornflow-ui/core/stores/general'
@@ -392,6 +393,7 @@ const historyFilters = useExecutionHistoryFilters()
 const executionDetails = useExecutionDetails()
 // latest-plan controller injected by the premium module; inert when the module is absent.
 const latestPlan = useLatestPlanController()
+const { openSelectedExecution } = useExecutionLanding()
 const showSnackbar = inject<(message: string, type?: string) => void>('showSnackbar')!
 
 const root = useTemplateRef<HTMLElement>('root')
@@ -815,12 +817,14 @@ function formatData(rawData: HistoryExecution[]): HistoryDay[] {
   return Object.values(days)
 }
 
+/** Loads the execution, selects it and opens its default view, as the side menu does. */
 async function loadExecution(execution: HistoryExecution) {
   loadingExecutions.add(execution.id)
+  let loaded = false
   try {
-    const loadedResult = await generalStore.fetchLoadedExecution(execution.id)
+    loaded = Boolean(await generalStore.fetchLoadedExecution(execution.id))
 
-    if (loadedResult) {
+    if (loaded) {
       generalStore.setSelectedExecution(execution.id)
       showSnackbar(t('projectExecution.snackbar.successLoad'))
     } else {
@@ -831,6 +835,7 @@ async function loadExecution(execution: HistoryExecution) {
   } finally {
     loadingExecutions.delete(execution.id)
   }
+  if (loaded) await openSelectedExecution()
 }
 
 async function downloadExcel(execution: HistoryExecution) {
