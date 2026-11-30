@@ -216,6 +216,8 @@ export class CornflowApi {
   private readonly backendRoot: string
   private readonly pollMs: number
   private token: string | null = null
+  /** The id of the user the calls are made as, when known (see `useToken`). */
+  private userId: number | null = null
   private readonly instances = new Set<string>()
   private readonly executions = new Set<string>()
   private readonly users = new Set<number>()
@@ -291,6 +293,7 @@ export class CornflowApi {
       )
     }
     this.token = content.token
+    this.userId = content.id ?? null
     return content as Session
   }
 
@@ -381,9 +384,13 @@ export class CornflowApi {
     return false
   }
 
-  /** Acts as the user a token belongs to, such as the one a signed-in page holds. */
-  useToken(token: string): void {
+  /**
+   * Acts as the user a token belongs to, such as the one a signed-in page holds, with that user's
+   * id when it is known (the page keeps it as `userId`): `adoptExecutions` needs it.
+   */
+  useToken(token: string, userId?: number): void {
     this.token = token
+    this.userId = userId ?? null
   }
 
   /** Creates an instance of `schema` with `data`. Returns its id. */
@@ -487,25 +494,37 @@ export class CornflowApi {
   }
 
   /**
-   * Takes as this client's, to delete when it cleans up, the executions that appeared since
-   * `before` without the suite's name (`[e2e] …`): those the app had made by itself, as a
-   * recalculation does. Their instances too, when new. Returns them, the latest first.
+   * Takes as this client's, to delete when it cleans up, the executions of its user that appeared
+   * since `before`: those the app made by itself, as a recalculation does, whatever their name (a
+   * recalculation of `[e2e] …` keeps it). Their instances too, when new. Returns them, the latest
+   * first.
    *
-   * What another test makes in the meantime carries the suite's name and is left to it; a test
-   * that has the app make executions by itself runs alone (`test.describe.configure({ mode:
-   * 'serial' })`), so that none of another test's is taken.
+   * Only this client's user's: an admin sees everyone's executions, and one someone else makes in
+   * the meantime is not the test's. The suite runs one test at a time, so none is another test's.
    */
   async adoptExecutions(
     before: Seen,
   ): Promise<{ id: string; name: string; instanceId: string }[]> {
+    if (this.userId === null) {
+      throw new Error(
+        "[cornflow-e2e] adoptExecutions needs the id of the client's user: sign in with login(), " +
+          'or give useToken() the id with the token.',
+      )
+    }
     const executions = await this.request<
-      { id: string; name?: string; instance_id: string; created_at?: string }[]
+      {
+        id: string
+        name?: string
+        instance_id: string
+        user_id?: number
+        created_at?: string
+      }[]
     >('GET', '/execution/')
     const made = executions
       .filter(
         (execution) =>
-          !before.executions.has(execution.id) &&
-          !execution.name?.startsWith(E2E_PREFIX),
+          execution.user_id === this.userId &&
+          !before.executions.has(execution.id),
       )
       .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
     for (const execution of made) {
@@ -522,8 +541,12 @@ export class CornflowApi {
 
   /**
    * The plan in force of a DAG on the client's backend (`GET /external/plan-latest/`); null when
-   * there is none. `schema` goes as the app sends it: only when it works on several DAGs (see
-   * harness/premium.ts `externalSchema`).
+   * there is none. Throws a `CornflowApiError` when the backend does not answer the route (any
+   * status but 200 and 404), where the app turns the feature off. `schema` goes as the app sends
+   * it: only when it works on several DAGs (see harness/premium.ts `externalSchema`).
+   *
+   * `upToDate` is what the backend says; the app shows it only with
+   * `latestPlanConfig.enableUpToDateTracking`.
    */
   async latestPlan(schema?: string): Promise<LatestPlan | null> {
     const plan = await this.external<{

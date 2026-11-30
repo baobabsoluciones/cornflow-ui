@@ -125,11 +125,16 @@ test.describe('create execution', () => {
     api,
   }) => {
     const parameters = parametersFor(deployment, schema)
-    // As the app takes them: from the DAG's config schema in Cornflow, else from the app config.
-    const solverEnum = (await api.configSchema(schema)).properties?.solver?.enum
+    // As the app takes them (the store's getExecutionSolvers): the solver enum of the DAG's config
+    // schema in Cornflow. Without one, the app config's, which a config schema with properties has
+    // already replaced with its default solver alone (schemaUtils resolveSolverConfig).
+    const config = await api.configSchema(schema)
+    const solverEnum = config.properties?.solver?.enum
     const solvers: string[] = Array.isArray(solverEnum)
       ? solverEnum.map(String)
-      : (parameters.executionSolvers ?? [])
+      : config.properties
+        ? ['MIPModel.gurobi']
+        : (parameters.executionSolvers ?? [])
     const offered =
       parameters.configFieldsConfig?.showConfigFieldsStep !== false &&
       !!parameters.solverConfig?.showSolverStep &&

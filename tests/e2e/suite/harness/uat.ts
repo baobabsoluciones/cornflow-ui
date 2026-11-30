@@ -257,18 +257,16 @@ function readPremium(
     if (!isObject(etl)) {
       problems.push(`${at}.etl has to be { "files": […], "preEtlParams": {…} }`)
     } else {
+      // Empty, or left out, when only loading from the database is tested.
       const files: string[] = []
+      const listed: unknown = etl.files ?? []
       if (
-        etl.files !== undefined &&
-        (!Array.isArray(etl.files) || !etl.files.length)
+        !Array.isArray(listed) ||
+        listed.some((relative) => typeof relative !== 'string')
       ) {
         problems.push(`${at}.etl.files has to be a list of paths`)
       } else {
-        for (const relative of (etl.files ?? []) as unknown[]) {
-          if (typeof relative !== 'string') {
-            problems.push(`${at}.etl.files has to be a list of paths`)
-            continue
-          }
+        for (const relative of listed as string[]) {
           const absolute = path.resolve(dir, relative)
           if (!fs.existsSync(absolute))
             problems.push(`${at}.etl.files (${relative}) does not exist`)

@@ -6,7 +6,10 @@
  *   const agent = premiumModule(deployment, 'agent')
  *   test.skip(!agent.active, agent.reason)
  *
- * What makes each one on is what the module itself reads, so the suite agrees with the app.
+ * What makes each one on is what the module itself reads in the app config, so the suite agrees
+ * with the app. What the module also asks its backend at run time is not here: the plan in force
+ * is off, as well, where the backend does not answer `/plan-latest/` (`CornflowApi.latestPlan`
+ * throws then, for its spec to skip).
  */
 import type { Locator, Page } from '@playwright/test'
 import { openFromMenu } from './navigation'
@@ -26,7 +29,8 @@ const GATES: Record<PremiumModuleId, Gate> = {
     if (!agent) return 'the app config has no parameters.agent'
     return agent.enabled === false ? 'parameters.agent.enabled is off' : null
   },
-  // LatestPlanRepository: only with an external app, and not turned off.
+  // LatestPlanRepository: only with an external app, and not turned off (and a backend that
+  // answers, which the spec finds out).
   'latest-plan': ({ latestPlanConfig }, { hasExternalApp }) => {
     if (!hasExternalApp)
       return 'the app has no external backend (VITE_APP_EXTERNAL_APP), which the plan in force needs'

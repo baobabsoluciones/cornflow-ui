@@ -3,6 +3,7 @@
  * it): Playwright's, with what a test of a deployment needs.
  *
  *   import { test, expect } from '../harness/fixtures'
+ *   import { parametersFor } from '../harness/run'
  *
  *   test('…', async ({ page, deployment, uat, api }) => {
  *     test.skip(!parametersFor(deployment).solverConfig?.showSolverStep, 'no solver step here')
@@ -91,7 +92,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   api: async ({ sessionEntries, deployment, baseURL }, use) => {
     const api = cornflowApiFor(deployment, baseURL)
     const token = sessionEntries?.token
-    if (token) api.useToken(token)
+    if (token) api.useToken(token, Number(sessionEntries?.userId) || undefined)
     else {
       const { username, password, totpSecret } = credentials()
       await api.login(username, password, totpSecret)
