@@ -22,6 +22,9 @@ deployment, or in CI.
 
 ### 1. The Playwright config
 
+The app needs `@playwright/test` and `dotenv` among its own `devDependencies`: core uses them
+only to develop, so installing core does not bring them.
+
 `playwright.config.mjs` at the root of the app:
 
 ```js
@@ -42,7 +45,7 @@ Other options of the factory:
 | Option | What it does |
 | --- | --- |
 | `consumerSpecDir` | The app's own specs, run as the `chromium-app` project (see [Writing specs](#writing-specs)) |
-| `layers` | The suites of the packages between core and the app, each run as a project of its own: `{ name, sourceDir, mirrorName, modules? }` |
+| `layers` | Specs of packages between core and the app, each run as a project of its own: `{ name, sourceDir, mirrorName, modules? }`. Not needed for cornflow-ui-enterprise: the suite tests its premium modules |
 | `envDefaults` | Environment for what `.env.test` and the shell leave unset |
 | `overrides` | Any other Playwright setting |
 
