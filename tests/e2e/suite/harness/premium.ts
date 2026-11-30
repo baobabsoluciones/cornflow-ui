@@ -84,7 +84,7 @@ export function premiumModule(
 /**
  * The DAG the premium modules name in their calls to the client's backend (`?schema=`) for
  * `schema`: only when the app works on several; with one, none (harness/cornflowApi.ts
- * `latestPlan`, `checkUpToDate`).
+ * `latestPlan`, `setLatestPlan`).
  */
 export function externalSchema(
   deployment: Pick<Deployment, 'schemas'>,

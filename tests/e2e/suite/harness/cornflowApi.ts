@@ -582,23 +582,6 @@ export class CornflowApi {
   }
 
   /**
-   * Whether the plan in force of a DAG is up to date with the master data, as the client's backend
-   * says (`GET /external/check-up-to-date/`), and its message.
-   */
-  async checkUpToDate(
-    schema?: string,
-  ): Promise<{ upToDate: boolean; message: string | null }> {
-    const answer = await this.external<{
-      up_to_date?: boolean
-      message?: string | null
-    } | null>('GET', withSchema('/check-up-to-date/', schema))
-    return {
-      upToDate: answer?.up_to_date === true,
-      message: answer?.message ?? null,
-    }
-  }
-
-  /**
    * The user's conversations with the AI assistant (`GET /enterprise/agent/sessions/`, the routes
    * the assistant adds to Cornflow), about `dag` when given. Each user only has their own.
    */

@@ -28,13 +28,26 @@ export function readFromPage(
   page: Page,
   href: string,
 ): Promise<{ status: number; body: unknown }> {
-  return page.evaluate(async (href) => {
-    const response = await fetch(href, {
-      headers: { Authorization: `Bearer ${sessionStorage.getItem('token')}` },
-    })
-    return {
-      status: response.status,
-      body: await response.json().catch(() => null),
-    }
-  }, href)
+  return sendFromPage(page, 'GET', href)
+}
+
+/** Calls `href` with `method` from the page with the user's session: its status and JSON, if any. */
+export function sendFromPage(
+  page: Page,
+  method: string,
+  href: string,
+): Promise<{ status: number; body: unknown }> {
+  return page.evaluate(
+    async ({ method, href }) => {
+      const response = await fetch(href, {
+        method,
+        headers: { Authorization: `Bearer ${sessionStorage.getItem('token')}` },
+      })
+      return {
+        status: response.status,
+        body: await response.json().catch(() => null),
+      }
+    },
+    { method, href },
+  )
 }
