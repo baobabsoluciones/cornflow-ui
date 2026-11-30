@@ -17,9 +17,20 @@
 - **`window.cornflowUi.describe()`**  
   - What a running app is made of, as data: its config (`core`), schemas, sign-in type, developer mode, staging environment, languages, registered modules, sections, roles (`rolesConfig`), help files, dashboards, the backend it talks to (`backendUrl`), what the backend says about each DAG (`frontendConfig`), the master tables of frontend automation (`masterData`) and the first-level keys of its texts (`i18nNamespaces`). It only reads. The end-to-end suite reads it to know what to test
   - `parametersBySchema`: per DAG, its `parameters` as the app sets them when that DAG is picked (the app's, with its `schemaOverrides` entry on top), so a test reads the settings of the DAG it works on
+  - Each master table gives the data table it stands for (`modelTableName`, its `model_table_name`), which the create-execution review compares the loaded tables with
   - Published only on the pages of the end-to-end suite, which marks them (`window.__cornflowE2E`) before the app starts; anywhere else, as in production, there is no `window.cornflowUi`
   *Contributors:* [@david-hidalgo-baobab](#)  
   *Commit ID:* #292
+- **The end-to-end suite tests the premium modules of cornflow-ui-enterprise**  
+  - In an app built with cornflow-ui-enterprise, the suite also tests the modules it has on (`suite/specs/premium/`), and skips with the reason those it does not: the plan in force (its banner, its tab and its mark in the history, setting another one), replanning (the banner when the plan in force is out of date, a change of master data replanned, the data of an execution edited and launched again), the client's ETL (files and load filters, data from the database, its review and `/etl/update/`) and the AI assistant (who may use it, a question answered, a failure of its backend, the page suggestions)
+  - The data of a new execution compared with the master tables (`enableMasterTableMatching`), a core feature: as the master has it, a row left out and one added, and using the master's data
+  - The UAT file takes a `premium` section per DAG: the files and load filters of the ETL, and a question for the AI assistant
+  - The core tests run in an app with the premium modules: the AI assistant's page suggestions are closed when they show (`closePageSuggestions`), the pointer leaves the side menu out of the page, the tabs the app opens with are not counted, a loaded execution is found by its id, the data card loads with whichever button it has, and the Excel and CSV files are not loaded where the client's ETL reads them
+  - What the app makes by itself (replanning executions, conversations with the assistant) is deleted with the run. In `disposable` mode, the plan in force is set back after the test that changes it, and replanning works on a row of a master table that the test adds and deletes. A failure of the backend a test makes up (`simulatedFailure`) is not taken for an error of the app
+  - Test ids and state attributes for these flows: the current plan and replanning tags of the history, its rows' execution id (`data-execution-id`), in the source bar of a table its origin, the file or database choice and the state of the comparison with the master table, the counts of that comparison and of its dialog (`data-count`), and the warning of a load (`data-card-warning`). They change nothing the app does
+  - `tests/e2e/README.md`: the premium modules, the `premium` section of the UAT file, what changes data that is not the test's, and `E2E_USER` in `shared` mode against Cornflow 1.4.0rc1
+  *Contributors:* [@david-hidalgo-baobab](#)  
+  *Commit ID:* #TBD
 
 ### Removed
 - **The previous end-to-end suite**  

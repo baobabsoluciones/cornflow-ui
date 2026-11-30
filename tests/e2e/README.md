@@ -73,7 +73,11 @@ test-results/
       },
       "solution": "data/solution.json",
       "infeasible": { "dataset": "valid", "config": { "solver": "infeasible" } },
-      "failingSolver": { "dataset": "valid", "config": { "solver": "failing" } }
+      "failingSolver": { "dataset": "valid", "config": { "solver": "failing" } },
+      "premium": {
+        "etl": { "files": ["data/plan.xlsx"], "preEtlParams": { "week": "2026-W48" } },
+        "aiChat": { "question": "Which products are active?" }
+      }
     }
   }
 }
@@ -90,6 +94,9 @@ test-results/
 | `solution` | Optional, recommended. A solution of the `valid` dataset, as the DAG returns it (the `data` of a solved execution). See [Executions already solved](#executions-already-solved) |
 | `infeasible` | Optional. A dataset and the config to add for an execution that ends with no solution, without failing |
 | `failingSolver` | Optional. A dataset and the config to add for an execution whose solver fails |
+| `premium.etl.files` | Optional, for an app with the client's ETL (premium module `etl`). The files a user loads to create an execution through it, of any kind its ETL reads (Excel, CSV, zip…). Left out, loading files through the ETL is not tested |
+| `premium.etl.preEtlParams` | Optional. The values the user gives the load filters before loading, by key: texts, numbers, true or false, or lists of them. A choice is picked by the text it shows. A required filter left out skips the ETL tests |
+| `premium.aiChat.question` | Optional, for an app with the AI assistant (premium module `ai-chat`). A question it answers. Each run asks it, a call to its model that costs, so it is asked only when given; its conversation is deleted at the end |
 
 Datasets are JSON instance files. Paths are relative to the UAT file. Any dataset or case can be
 left out: the tests that need it are skipped, and the report says so.
@@ -103,7 +110,7 @@ problem listed.
 
 | Variable | What it is |
 | --- | --- |
-| `E2E_USER`, `E2E_PASSWORD` | The user the suite signs in as. In `disposable` mode, an admin; from Cornflow 1.4 on, a platform administrator (`platform_admin`), the only one that lists the roles |
+| `E2E_USER`, `E2E_PASSWORD` | The user the suite signs in as. In `disposable` mode, an admin; from Cornflow 1.4 on, a platform administrator (`platform_admin`), the only one that lists the roles. In `shared` mode, against Cornflow 1.4.0rc1, not a platform administrator: the executions of one are never solved there, and other users cannot read them |
 | `E2E_TOTP_SECRET` | Only if `E2E_USER` has two-factor authentication on (Cornflow 1.4, where the server requires it unless turned off): the secret of its authenticator, the text its QR code holds. The suite makes its codes with it, one per 30 seconds, as Cornflow takes each code once. The users the suite creates turn two-factor authentication on themselves when the server asks |
 | `E2E_BACKEND_URL` | Optional. The suite works on the backend the app talks to (`describe().backendUrl`). Set it only to reach that backend at another address |
 | `PLAYWRIGHT_BASE_URL` | Optional. Where the app under test is served, if not where `baseURL` says |
@@ -143,6 +150,17 @@ failed halfway. Two runs at the same time against the same backend do not touch 
 Each test deletes what it made when it ends. Some data waits for the end of the run: the instance
 of data checks that never got launched, or a launch the backend turned down.
 
+The executions and conversations the app makes by itself (a replanning, a chat with the AI
+assistant) are not named after the run: the test that has the app make them takes them as its own
+and they are deleted with the rest.
+
+Some tests of the premium modules change what is not theirs, and run only in `disposable` mode:
+
+- the plan in force is set to an execution of the test, and the one before is set back;
+- replanning after a change of master data adds a row of the test's own to a master table and
+  deletes it (through the API as well, if the test fails half-way). The rest of the table is not
+  touched, but the plan in force may be left out of date, as after any change of master data.
+
 ## Executions already solved
 
 The tests about executions that already exist (loading one, looking at its data, editing it, the
@@ -175,7 +193,8 @@ execution (`GET /execution/<id>/data/`).
 | Data of an execution | Every page and table tab of its input data and of its results shows the rows the table has in the backend, and no table the execution does not have. The validations show what the input data checks found, each with its rows, and only when they found something. Each table downloads to Excel as on screen, and the input data, the results and the validations download whole, a sheet per table with its rows. The results validations are not tested with checks: an execution made for a test has no solution checks A table the data has and its schema does not shows where `showTablesWithoutSchema` is on, and not where it is off. |
 | Data tables | On the input data of a loaded execution: the search leaves the rows that have the text, and clearing it brings them all back; a column orders its rows up and down, and a third click leaves the order of the data; a filter of a column of numbers leaves the rows in its range, and removing it brings them all back; full screen fills the window and goes back; the list of every table of the group finds one by its name and opens it, and in a narrow window the arrows move along the tabs. The columns are picked from the schema: free text to search and sort, numbers to filter |
 | Create execution | Load filters show only when the backend declares them. The solver can be picked only when the app lets the user pick one. Then, with each dataset: valid data solves and the solution shows; data with errors is caught by the checks, and stops the launch where `enableBlockAdvanceOnCheckErrors` says so; data with warnings is caught and still solves; an infeasible case ends with no solution; a failing solver ends in error Leaving with data loaded asks first: staying keeps it, saving keeps a draft (in the browser) that the page offers to resume or throw away on coming back, leaving without saving drops it. A data file that does not follow the schema is turned down, says how many errors it has, and they download to Excel, a row each. The detail of the data checks lists each check that found something, an error or a warning as its schema says, with its rows, as the backend finds them in the same data. Once launched, "Launch another" starts a new execution with nothing loaded |
-| Data from other files | Excel: the workbook the page gives for the data loads back as the same data, and the backend gets it; a workbook overwrites the data already loaded. CSV: a table from a CSV file, with the rest of the data as JSON, loads as the dataset, and the backend gets it. Each only where the page takes that format (`instanceFileFormats`). A solution file, in developer mode: a file that is not a solution is refused, and with the UAT file's `solution` the execution is created not run, with that solution, and its result shows it. The files are made from the valid dataset and its solution: an app needs no others |
+| Data from other files | Excel: the workbook the page gives for the data loads back as the same data, and the backend gets it; a workbook overwrites the data already loaded. CSV: a table from a CSV file, with the rest of the data as JSON, loads as the dataset, and the backend gets it. Each only where the page takes that format (`instanceFileFormats`), and not where the files go to the client's ETL, which reads them its own way. A solution file, in developer mode: a file that is not a solution is refused, and with the UAT file's `solution` the execution is created not run, with that solution, and its result shows it. The files are made from the valid dataset and its solution: an app needs no others |
+| Data compared with master tables | Where `enableMasterTableMatching` is on and a table of the valid dataset stands for a master table (by its `model_table_name` or its key). The data is the dataset with that table made of the master's own rows as the backend gives them now. As the master has them, the table says so, and the tables that stand for no master are not compared. With one of them left out and one of the test's own added, the bar over the table and "Compare" count one added and one removed, none changed. "Use the master's data" puts its rows in the table on screen (not with the ETL review, where the app does not offer it). Nothing is written to the master: "Save to the master" is not tested. A master given a page at a time skips the tests |
 | Editing data | On the create-execution page, with the valid dataset: a cell edited, two rows edited in bulk, a row deleted, a row added and a parameter changed (a yes/no or a whole number) stay pending and the review lists them; launching applies them, and the backend gets the data with them and the other tables as loaded. The review undoes a change, a row, a table and every change. Applying the changes puts them in the data, and a number past its schema's minimum or maximum is not applied: the review says why and the change stays pending. The data of an execution already made only shows, unless `enableSolutionRecalculation` is on (editing it to solve it again is the recalculation module's). What is edited is chosen from the dataset, with values it already has, so any schema takes them; a test whose dataset has nothing to edit is skipped with the reason |
 
 Create execution and editing data work on the schema the app opens with.
@@ -189,6 +208,27 @@ What the suite does not test yet:
   line only, not through its API;
 - what `sectionTitles` and the state texts (`executionStates`, `solutionStates`) say: they are
   text keys, whose translations are the app's. The check of untranslated texts covers them.
+
+## Premium modules (cornflow-ui-enterprise)
+
+An app built with cornflow-ui-enterprise runs the same suite, which also tests its premium
+modules (`suite/specs/premium/`). Each is tested where the app registers it (`describe().modules`)
+and has it on for the DAG the app opens with, as the module itself reads its config; elsewhere its
+tests are skipped with the reason (`premiumModule` in `suite/harness/premium.ts`). It needs the
+cornflow-ui-enterprise release after 4.0.0, which gives its components the test ids the suite
+finds them by.
+
+| Module | On with | Tests |
+| --- | --- | --- |
+| Plan in force (`latest-plan`) | `latestPlanConfig.enableLatestPlan` and an external backend (`VITE_APP_EXTERNAL_APP`) that answers `/plan-latest/` | Without a plan, the banner says so. With one: its tab with the star, its mark in the history (by its id: names may repeat) and its data; the button over an execution opens the dialog, and cancelled nothing changes. In `disposable` mode, with a plan to set back: another one is set from the history, and the one before is set back. The tests with a plan skip when the user does not see its execution |
+| Replanning (`recalculation`) | `enableRecalculationOnMasterEdit` or `enableSolutionRecalculation` | With a plan in force whose state the app tracks (`enableUpToDateTracking`), the app opens offering to replan exactly when the backend says it is out of date. In `disposable` mode: a row of the test's own added to a master table that adds and deletes rows has the app ask the backend, replanning makes an execution and the banner says how it ended, and the row is deleted; and the data of a loaded execution, edited and launched again, makes a new execution with the change |
+| ETL (`etl`) | `etl.useEtlBackend` or `etl.enableEtlMetadataAndReview` | The files of `premium.etl.files`, with the load filters, go to the ETL (and the DAG, when it has to be told): the data shown, its origin and the ETL's warning are what it answered, and so is the data of the execution launched. With no file (`etl.enableLoadFromDb`), the data comes from the database. With the review, a table switched to the other origin goes so to `/etl/update/`, and the execution gets what it answers. What the ETL got is read from the page's own requests: the suite never calls it. The switches of single parameters are not tested |
+| AI assistant (`ai-chat`) | A `parameters.aiChat` entry not turned off | It is for the roles of `aiChat.roles` (all, when it names none): they open it from the menu, the others have neither the entry nor the page. The question of `premium.aiChat.question` is answered in full with no error, and its backend keeps the conversation. A failure of its backend shows as such and the chat goes on. On a new execution with data it suggests what to ask; closed, the suggestions stay closed |
+
+The AI assistant's page suggestions float over the bottom right corner of the page, over the
+launch button of a new execution among others, until closed. Where the app has the assistant, the
+page of every test closes them when they show, as a user does (`closePageSuggestions`, on by
+default), so the other tests can go on.
 
 ## The report
 
@@ -244,7 +284,9 @@ found.
 
 Known faults go in `KNOWN_APP_ERRORS` (`suite/harness/appErrors.ts`), handled like the
 untranslated keys. A test that causes an error on purpose turns the check off with
-`test.use({ checkAppErrors: false })`.
+`test.use({ checkAppErrors: false })`. A test that makes up a failure of the backend to see how the
+app takes it answers with `simulatedFailure(status, body)` (`route.fulfill`): that response is not
+taken for an error, and any other still is.
 
 ## Writing specs
 
@@ -273,6 +315,7 @@ test('…', async ({ page, deployment, uat, api }) => {
 | `session` | The user the page is signed in as: `default`, a role (`test.use({ session: 'viewer' })`, `disposable` mode only), or `null` to start signed out |
 | `checkTranslations` | On by default |
 | `checkAppErrors` | On by default |
+| `closePageSuggestions` | On by default: the page closes the AI assistant's page suggestions when they show (see [Premium modules](#premium-modules-cornflow-ui-enterprise)). A test of the suggestions turns it off |
 
 Rules that keep a spec working on every app:
 
