@@ -40,6 +40,25 @@ export function rowsOnScreen(value: unknown): number {
 }
 
 /**
+ * Rows of a table of one record (parameters) listed a field a row, as the review of the premium
+ * ETL lists it, with a switch each: the fields its `schema` has, and those of the data, but the
+ * hidden ones (`visible: false`).
+ */
+export function fieldRows(
+  value: Record<string, unknown>,
+  schema: JsonSchema | undefined,
+): number {
+  const properties = schema?.properties ?? {}
+  const required = schema?.required ?? []
+  const shown = (key: string) => properties[key]?.visible !== false
+  return new Set([
+    ...required.filter(shown),
+    ...Object.keys(properties).filter(shown),
+    ...Object.keys(value).filter((key) => !key.startsWith('__') && shown(key)),
+  ]).size
+}
+
+/**
  * Rows per table, its header aside, of a whole download of `data` to Excel, as the app writes it
  * with the data's `schema`: a table the schema hides (`visible: false`) has no sheet, nor has an
  * empty one with no columns to head it; a table the schema says is one object (`type: object`)
