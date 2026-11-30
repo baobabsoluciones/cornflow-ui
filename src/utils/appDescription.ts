@@ -120,6 +120,11 @@ export interface MasterTableDescription {
   group: string | null
   /** The DAGs it is for; null for every DAG. */
   schemas: string[] | null
+  /**
+   * The table of the data it stands for (`model_table_name`), which the create-execution review
+   * matches the loaded tables with, as well as by its key; null when it has none.
+   */
+  modelTableName: string | null
   /** Each operation it allows, by name: its endpoint, HTTP method and parameters. */
   operations: Record<
     string,
@@ -182,6 +187,7 @@ function readMasterData(): MasterDataDescription | null {
           section: table?.section ?? null,
           group: table?._groupKey ?? null,
           schemas: Array.isArray(table?.schemas) ? [...table.schemas] : null,
+          modelTableName: table?.model_table_name ? String(table.model_table_name) : null,
           operations,
         },
       ]

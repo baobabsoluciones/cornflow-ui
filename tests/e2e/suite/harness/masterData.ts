@@ -211,3 +211,32 @@ export async function deleteMasterRow(
   )
   expect(status, `the backend deletes the row ${id}`).toBeLessThan(300)
 }
+
+/** A table name as the app compares it: snake_case, from kebab-case or camelCase, in lower case. */
+function tableName(name: string): string {
+  if (name.includes('_') || name.includes('-'))
+    return name.replaceAll('-', '_').toLowerCase()
+  if (name !== name.toLowerCase() && name !== name.toUpperCase())
+    return name.replaceAll(/([a-z])([A-Z])/g, '$1_$2').toLowerCase()
+  return name.toLowerCase()
+}
+
+/** Also without separators: `ENOLECTIVOSC` is `e_no_lectivos_c`. */
+const collapsed = (name: string) => tableName(name).replaceAll(/[_-]/g, '')
+
+/**
+ * The master table the create-execution review compares the data table `key` with, as the app
+ * matches them (useMasterTableMatch): by the master's data table (`model_table_name`) or its own
+ * key, with or without separators. Any master table, whatever DAG it is shown for.
+ */
+export function masterTableFor(
+  masterData: MasterData,
+  key: string,
+): [string, MasterTable] | undefined {
+  const same = (name: string | null) =>
+    !!name &&
+    (tableName(name) === tableName(key) || collapsed(name) === collapsed(key))
+  return Object.entries(masterData.tables).find(
+    ([masterKey, table]) => same(table.modelTableName) || same(masterKey),
+  )
+}

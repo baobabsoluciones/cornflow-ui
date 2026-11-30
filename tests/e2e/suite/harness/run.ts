@@ -68,6 +68,8 @@ export interface MasterTable {
   group: string | null
   /** The DAGs it is for; null for every DAG. */
   schemas: string[] | null
+  /** The table of the data it stands for (`model_table_name`); null when it has none. */
+  modelTableName: string | null
   /** Each operation it allows (`get_list`, `download_excel_table`…): endpoint, method, parameters. */
   operations: Record<
     string,

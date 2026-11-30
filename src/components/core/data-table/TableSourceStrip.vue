@@ -64,6 +64,7 @@
             :label="pill.label"
             :title="pill.title"
             :data-testid="`table-source-pill-${pill.key}`"
+            :data-count="pill.key === 'identical' ? 0 : master[pill.key as 'added' | 'removed' | 'modified']"
           />
         </span>
         <span class="table-source__actions">

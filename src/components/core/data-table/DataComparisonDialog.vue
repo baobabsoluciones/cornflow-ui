@@ -55,6 +55,7 @@
           class="data-comparison__card"
           :class="`is-${card.tone}`"
           :data-testid="`comparison-card-${card.bucket}`"
+          :data-count="counts[card.bucket]"
           @click="openBucket(card.bucket)"
         >
           <span class="data-comparison__card-title">

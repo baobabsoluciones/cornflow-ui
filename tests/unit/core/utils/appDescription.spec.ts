@@ -221,7 +221,7 @@ describe('describeApp', () => {
     expect(describeApp().masterData).toBeNull()
   })
 
-  test('gives each master table with its operations, and the sections and groups in order', () => {
+  test('gives each master table with its operations and the data table it stands for, and the sections and groups in order', () => {
     setActivePinia(createPinia())
     store.rawConfigurations = {
       masterData: {
@@ -231,6 +231,7 @@ describe('describeApp', () => {
           section: 'network',
           _groupKey: 'sites',
           schemas: ['planning'],
+          model_table_name: 'plant',
           get_list: {
             url: '/plants/',
             http_method: 'get',
@@ -267,6 +268,7 @@ describe('describeApp', () => {
           section: 'network',
           group: 'sites',
           schemas: ['planning'],
+          modelTableName: 'plant',
           operations: {
             get_list: {
               url: '/plants/',
@@ -299,6 +301,7 @@ describe('describeApp', () => {
           section: null,
           group: null,
           schemas: null,
+          modelTableName: null,
           operations: {
             get_list: { url: '/prices/', method: 'get', parameters: [] },
           },
