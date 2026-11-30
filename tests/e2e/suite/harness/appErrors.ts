@@ -12,7 +12,8 @@
  * (password recovery without e-mail, personal API keys), requests cut short by a navigation,
  * what the app itself logs with `console.error` for a failure it handles, and the development
  * server's own 504 when it finds a new dependency half-way through and reloads the page
- * ("Outdated Optimize Dep" of Vite, which a built app does not have).
+ * ("Outdated Optimize Dep" of Vite, which a built app does not have), and a failure a test makes
+ * up itself to see how the app takes it (`simulatedFailure`).
  *
  * Errors inside components are thrown only when the app runs in development mode, as the suite
  * starts it by default. Against a production build only `uncaught` and `server` are found.
@@ -32,6 +33,22 @@ export interface AppError {
 }
 
 const VUE_UNHANDLED = /^\[Vue warn\]: Unhandled error/
+
+/** The header of a response a test makes up (`simulatedFailure`), which is not the backend's. */
+const SIMULATED = 'x-e2e-simulated'
+
+/**
+ * A failure of the backend made up by the test, for `route.fulfill` (`page.route`): `status`
+ * with `body` as JSON. It is not taken for an error of the app's backend.
+ */
+export function simulatedFailure(status: number, body: unknown) {
+  return {
+    status,
+    contentType: 'application/json',
+    headers: { [SIMULATED]: '1' },
+    body: JSON.stringify(body),
+  }
+}
 
 /** Vite's development server answers 504 for a dependency it optimises anew, then reloads. */
 function isDevServerReoptimizing(status: number, url: string): boolean {
@@ -90,6 +107,7 @@ export function watchAppErrors(context: BrowserContext): () => AppError[] {
   context.on('response', (response) => {
     if (response.status() < 500 || response.status() === 501) return
     if (isDevServerReoptimizing(response.status(), response.url())) return
+    if (response.headers()[SIMULATED]) return
     let page: Page | null = null
     try {
       page = response.frame().page()
