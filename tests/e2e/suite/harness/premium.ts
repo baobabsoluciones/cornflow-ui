@@ -104,6 +104,24 @@ export async function openChat(page: Page): Promise<void> {
 }
 
 /**
+ * Closes the AI assistant's page suggestions whenever they show, as a user does who wants the
+ * page under them: they float over its bottom right corner (over the launch button of a new
+ * execution, for one) until closed, and stay closed for that kind of page in the session. Before
+ * each action of the test, Playwright closes them if they are there. Nothing where the app does
+ * not have the assistant.
+ */
+export async function closePageSuggestionsWhenShown(
+  page: Page,
+  deployment: Pick<Deployment, 'modules'>,
+): Promise<void> {
+  if (!deployment.modules.includes('ai-chat')) return
+  await page.addLocatorHandler(
+    page.getByTestId('page-suggestions'),
+    (suggestions) => suggestions.getByTestId('page-suggestions-close').click(),
+  )
+}
+
+/**
  * The banner `testId` at the top of the app (`latest-plan-banner`, `recalculation-banner`), once
  * the page has had what decides it: the modules ask their backend after the page loads, so until
  * then a banner that has to show is not there yet, and one that must not may still come.

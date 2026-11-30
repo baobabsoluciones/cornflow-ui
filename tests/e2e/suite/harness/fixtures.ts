@@ -24,6 +24,9 @@
  * - `checkAppErrors`: on by default. An uncaught error, an error inside a component or a 5xx
  *   response while the test runs fails it (harness/appErrors.ts), with the same handling of
  *   known faults. A test that causes one on purpose turns it off: `test.use({ checkAppErrors: false })`.
+ * - `closePageSuggestions`: on by default where the app has the AI assistant (cornflow-ui-enterprise).
+ *   Its page suggestions float over the page until closed, and the page closes them when they show,
+ *   as a user does (harness/premium.ts). A test of the suggestions turns it off.
  */
 import { test as base, expect } from '@playwright/test'
 import type { CornflowApi } from './cornflowApi'
@@ -37,6 +40,7 @@ import {
   uatFile,
 } from './run'
 import { watchContext } from './contextChecks'
+import { closePageSuggestionsWhenShown } from './premium'
 import {
   freshSessionStorage,
   markForTheSuite,
@@ -51,6 +55,7 @@ interface TestFixtures {
   sessionEntries: Record<string, string> | null
   checkTranslations: boolean
   checkAppErrors: boolean
+  closePageSuggestions: boolean
   api: CornflowApi
 }
 
@@ -68,6 +73,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   session: ['default', { option: true }],
   checkTranslations: [true, { option: true }],
   checkAppErrors: [true, { option: true }],
+  closePageSuggestions: [true, { option: true }],
 
   // Signed in again for each test: a saved session runs out, and its refresh token works once.
   sessionEntries: async ({ session, baseURL }, use) => {
@@ -91,6 +97,12 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     })
     await use(context)
     await finish()
+  },
+
+  page: async ({ page, deployment, closePageSuggestions }, use) => {
+    if (closePageSuggestions)
+      await closePageSuggestionsWhenShown(page, deployment)
+    await use(page)
   },
 
   api: async ({ sessionEntries, deployment, baseURL }, use) => {

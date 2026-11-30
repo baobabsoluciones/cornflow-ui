@@ -21,6 +21,15 @@ export const executionTabClose = (page: Page, id: string): Locator =>
 export const executionTabs = (page: Page): Locator =>
   page.getByTestId('execution-tab-bar').getByRole('tab')
 
+/**
+ * How many tabs the app opened by itself, once it has loaded what it opens with (the plan in force
+ * of a premium module loads with it, for one): a test counts the tabs it opens on top of them.
+ */
+export async function tabsAtStart(page: Page): Promise<number> {
+  await expect(page.getByTestId('initial-loading-overlay')).toHaveCount(0)
+  return executionTabs(page).count()
+}
+
 /** The "loaded execution" selector of the side menu (unfolded). */
 export const loadedExecutionSelector = (page: Page): Locator =>
   page.getByTestId('app-drawer-execution')

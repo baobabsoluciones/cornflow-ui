@@ -20,6 +20,7 @@ import {
   expectSelected,
   openExecutionView,
   openFromLatest,
+  tabsAtStart,
 } from '../../harness/loadedExecutions'
 
 test.describe('load an execution', () => {
@@ -37,10 +38,11 @@ test.describe('load an execution', () => {
     const execution = await solvedExecution(api, uat, schema, 'load from row')
 
     await openHistory(page)
+    const start = await tabsAtStart(page)
     await loadFromHistoryRow(page, execution.name)
 
     await expectSelected(page, execution.id, execution.name)
-    await expect(executionTabs(page)).toHaveCount(1)
+    await expect(executionTabs(page)).toHaveCount(start + 1)
   })
 
   test('from its detail in the history', async ({ page, api, uat }) => {
@@ -104,11 +106,12 @@ test.describe('tabs of the loaded executions', () => {
     const first = await solvedExecution(api, uat, schema, 'tab first')
     const second = await solvedExecution(api, uat, schema, 'tab second')
     await openHistory(page)
+    const start = await tabsAtStart(page)
     await loadFromHistoryRow(page, first.name)
     await expectSelected(page, first.id, first.name)
     await loadFromHistoryRow(page, second.name)
     await expectSelected(page, second.id, second.name)
-    await expect(executionTabs(page)).toHaveCount(2)
+    await expect(executionTabs(page)).toHaveCount(start + 2)
 
     await executionTab(page, first.id).click()
     await expectSelected(page, first.id, first.name)
@@ -119,7 +122,7 @@ test.describe('tabs of the loaded executions', () => {
 
     await executionTab(page, first.id).click()
     await expectNoneSelected(page)
-    await expect(executionTabs(page), 'both stay loaded').toHaveCount(2)
+    await expect(executionTabs(page), 'both stay loaded').toHaveCount(start + 2)
   })
 
   test('closing the selected one on its data goes back to the history, and the other stays', async ({
@@ -130,6 +133,7 @@ test.describe('tabs of the loaded executions', () => {
     const kept = await solvedExecution(api, uat, schema, 'tab kept')
     const closed = await solvedExecution(api, uat, schema, 'tab closed')
     await openHistory(page)
+    const start = await tabsAtStart(page)
     await loadFromHistoryRow(page, kept.name)
     await expectSelected(page, kept.id, kept.name)
     await loadFromHistoryRow(page, closed.name)
@@ -144,6 +148,9 @@ test.describe('tabs of the loaded executions', () => {
     await expectNoneSelected(page)
 
     await executionTabClose(page, kept.id).click()
-    await expect(executionTabs(page)).toHaveCount(0)
+    await expect(
+      executionTabs(page),
+      'the tabs the app opened with stay',
+    ).toHaveCount(start)
   })
 })

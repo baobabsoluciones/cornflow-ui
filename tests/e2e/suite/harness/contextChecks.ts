@@ -12,6 +12,7 @@ import {
   type Page,
 } from '@playwright/test'
 import { appErrorsMessage, knownAppIssueOf, watchAppErrors } from './appErrors'
+import { closePageSuggestionsWhenShown } from './premium'
 import type { Deployment } from './run'
 import { newSignedInContext } from './session'
 import {
@@ -73,7 +74,8 @@ export async function watchContext(
 
 /**
  * Runs `use` on a page signed in as one of the run's users, checked as the test's own pages are
- * (untranslated texts, errors of the app). The page is closed however `use` ends.
+ * (untranslated texts, errors of the app), and closing the AI assistant's page suggestions as they
+ * do (harness/premium.ts). The page is closed however `use` ends.
  */
 export async function asUser(
   browser: Browser,
@@ -85,6 +87,7 @@ export async function asUser(
   try {
     const finish = await watchContext(context, deployment)
     const page = await context.newPage()
+    await closePageSuggestionsWhenShown(page, deployment)
     await page.goto('/')
     await expect(page.getByTestId('app-drawer')).toBeAttached({
       timeout: 30_000,
