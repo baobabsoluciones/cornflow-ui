@@ -6,6 +6,7 @@
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../harness/fixtures'
+import { parametersFor } from '../../harness/run'
 import {
   ExecutionState,
   hasDataChecks,
@@ -121,9 +122,14 @@ test.describe('create execution', () => {
     page,
     deployment,
     uat,
+    api,
   }) => {
-    const parameters = deployment.core.parameters ?? {}
-    const solvers: string[] = parameters.executionSolvers ?? []
+    const parameters = parametersFor(deployment, schema)
+    // As the app takes them: from the DAG's config schema in Cornflow, else from the app config.
+    const solverEnum = (await api.configSchema(schema)).properties?.solver?.enum
+    const solvers: string[] = Array.isArray(solverEnum)
+      ? solverEnum.map(String)
+      : (parameters.executionSolvers ?? [])
     const offered =
       parameters.configFieldsConfig?.showConfigFieldsStep !== false &&
       !!parameters.solverConfig?.showSolverStep &&
@@ -185,7 +191,7 @@ test.describe('create execution', () => {
     test.skip(!(await hasDataChecks(page)), `${schema} has no data checks`)
 
     expect(await runDataChecks(page)).toBe('errors')
-    if (deployment.core.parameters?.enableBlockAdvanceOnCheckErrors) {
+    if (parametersFor(deployment, schema).enableBlockAdvanceOnCheckErrors) {
       await expect(resolveButton(page)).toBeDisabled()
       await expect(page.getByTestId('launch-panel-missing')).toBeVisible()
     } else {

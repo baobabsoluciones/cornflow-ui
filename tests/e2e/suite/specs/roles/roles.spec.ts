@@ -52,6 +52,7 @@ import {
   type Deployment,
   type RolePermissions,
   type RunInfo,
+  parametersFor,
 } from '../../harness/run'
 import { readDataset } from '../../harness/uat'
 
@@ -193,8 +194,8 @@ test.describe('roles and permissions', () => {
   }) => {
     const config = deployment.rolesConfig ?? {}
     const configuredDefault =
-      deployment.core.parameters?.defaultView || 'history-execution'
-    const rolesManagement = !!deployment.core.parameters?.enableRolesManagement
+      parametersFor(deployment).defaultView || 'history-execution'
+    const rolesManagement = !!parametersFor(deployment).enableRolesManagement
 
     for (const session of roleSessions(run)) {
       await test.step(`the user of ${session.name}`, async () => {
@@ -342,7 +343,7 @@ test.describe('roles and permissions', () => {
   test.describe('roles management', () => {
     test.beforeEach(({ deployment, run }) => {
       test.skip(
-        !deployment.core.parameters?.enableRolesManagement,
+        !parametersFor(deployment).enableRolesManagement,
         'enableRolesManagement is off: there is no roles management',
       )
       test.skip(!adminSession(run), 'no user of the run is an admin')
@@ -691,7 +692,7 @@ test.describe('roles and permissions', () => {
         await openRolesManagement(page)
         const add = page.getByTestId('roles-add')
 
-        if (!deployment.core.parameters?.allowEditRoles) {
+        if (!parametersFor(deployment).allowEditRoles) {
           test.info().annotations.push({
             type: 'note',
             description: 'allowEditRoles is off: roles are only listed',

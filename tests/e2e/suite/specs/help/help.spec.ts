@@ -9,6 +9,7 @@
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../harness/fixtures'
+import { parametersFor } from '../../harness/run'
 import { adminSession, openRolesManagement } from '../../harness/admin'
 import { asUser } from '../../harness/contextChecks'
 import {
@@ -237,7 +238,7 @@ test.describe('help', () => {
 
     await test.step('roles management', async () => {
       const admin = adminSession(run)
-      if (!deployment.core.parameters?.enableRolesManagement || !admin) return
+      if (!parametersFor(deployment).enableRolesManagement || !admin) return
       await asUser(browser, deployment, admin, async (adminPage) => {
         await openRolesManagement(adminPage)
         await followPageTour(adminPage, 'roles management')

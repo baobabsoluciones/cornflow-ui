@@ -571,10 +571,19 @@ export class CornflowApi {
     return (await this.schemas(dag)).instance_checks ?? {}
   }
 
+  /**
+   * The JSON schema of the config of an execution of a DAG (`config`): what the app takes the
+   * DAG's solvers and config fields from.
+   */
+  async configSchema(dag: string): Promise<JsonSchema> {
+    return (await this.schemas(dag)).config ?? {}
+  }
+
   private schemas(dag: string): Promise<{
     instance?: JsonSchema
     solution?: JsonSchema
     instance_checks?: JsonSchema
+    config?: JsonSchema
   }> {
     return this.request('GET', `/schema/${dag}/`)
   }

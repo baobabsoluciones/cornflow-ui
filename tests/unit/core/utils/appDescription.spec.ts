@@ -1,8 +1,13 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-const { runtime, store, messages } = vi.hoisted(() => ({
+const { runtime, store, messages, appCore } = vi.hoisted(() => ({
+  appCore: {
+    /** The DAG settings of the app config (`core.schemaOverrides`), when the test gives some. */
+    schemaOverrides: undefined as Record<string, { parameters?: Record<string, unknown> }> | undefined,
+  },
   store: {
+    appParametersBase: null as Record<string, unknown> | null,
     frontendConfig: null as Record<string, unknown> | null,
     rawConfigurations: null as Record<string, unknown> | null,
     masterDataSections: null as unknown[] | null,
@@ -34,6 +39,7 @@ vi.mock('@/app/config', () => ({
         solverConfig: { showSolverStep: false, defaultSolver: 'default' },
         createExecution: { component: null, proposeName: () => 'name' },
       },
+      ...(appCore.schemaOverrides ? { schemaOverrides: appCore.schemaOverrides } : {}),
     }),
     getLanguages: () => ['en', 'es'],
     getAppSections: () => [{ titleKey: 'app.reports', icon: 'mdi-chart', to: '/reports' }],
@@ -102,6 +108,8 @@ describe('plainData', () => {
 describe('describeApp', () => {
   beforeEach(() => {
     runtime.schemas = []
+    appCore.schemaOverrides = undefined
+    store.appParametersBase = null
     store.frontendConfig = null
     store.rawConfigurations = null
     store.masterDataSections = null
@@ -127,6 +135,13 @@ describe('describeApp', () => {
           createExecution: { component: null },
         },
       },
+      parametersBySchema: {
+        planning: {
+          enableDarkMode: true,
+          solverConfig: { showSolverStep: false, defaultSolver: 'default' },
+          createExecution: { component: null },
+        },
+      },
       appSections: [{ titleKey: 'app.reports', icon: 'mdi-chart', to: '/reports' }],
       rolesConfig: {
         viewer: { forbidden_views: ['project-execution'], defaultView: 'history-execution' },
@@ -136,6 +151,54 @@ describe('describeApp', () => {
       frontendConfig: null,
       masterData: null,
       i18nNamespaces: ['$vuetify', 'createExecution', 'general', 'reports'],
+    })
+  })
+
+  test("gives each DAG its parameters: the app's, with its schemaOverrides entry on top", () => {
+    runtime.schemas = ['planning', 'forecast']
+    appCore.schemaOverrides = {
+      forecast: { parameters: { solverConfig: { showSolverStep: true }, enableDarkMode: false } },
+    }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { parametersBySchema } = describeApp()
+    // Restoring the spy clears its calls: what it caught is kept first.
+    const warnings = warn.mock.calls.map(([message]) => message)
+    warn.mockRestore()
+    expect(warnings).toContainEqual(
+      expect.stringContaining('schemaOverrides.forecast.parameters.enableDarkMode is ignored'),
+    )
+    expect(parametersBySchema.planning.solverConfig).toEqual({
+      showSolverStep: false,
+      defaultSolver: 'default',
+    })
+    // An object merges key by key; enableDarkMode is the whole app's, which a DAG cannot set.
+    expect(parametersBySchema.forecast.solverConfig).toEqual({
+      showSolverStep: true,
+      defaultSolver: 'default',
+    })
+    expect(parametersBySchema.forecast.enableDarkMode).toBe(true)
+  })
+
+  test("once the store exists, starts from the app's own parameters, not those the active DAG set", () => {
+    setActivePinia(createPinia())
+    runtime.schemas = ['planning', 'forecast']
+    // The store keeps the app's parameters apart; core.parameters are the active DAG's.
+    store.appParametersBase = {
+      enableDarkMode: true,
+      solverConfig: { showSolverStep: true, defaultSolver: 'default' },
+      createExecution: { component: null },
+    }
+    appCore.schemaOverrides = {
+      forecast: { parameters: { solverConfig: { showSolverStep: false } } },
+    }
+    const { parametersBySchema } = describeApp()
+    expect(parametersBySchema.planning.solverConfig).toEqual({
+      showSolverStep: true,
+      defaultSolver: 'default',
+    })
+    expect(parametersBySchema.forecast.solverConfig).toEqual({
+      showSolverStep: false,
+      defaultSolver: 'default',
     })
   })
 

@@ -11,6 +11,7 @@
  */
 import type { Locator, Page } from '@playwright/test'
 import { test, expect } from '../../harness/fixtures'
+import { parametersFor } from '../../harness/run'
 import type { JsonSchema } from '../../harness/cornflowApi'
 import {
   launchAndWait,
@@ -520,7 +521,7 @@ test.describe('editing the data of an execution', () => {
     deployment,
   }) => {
     test.skip(
-      deployment.core.parameters?.enableSolutionRecalculation === true,
+      parametersFor(deployment, schema).enableSolutionRecalculation === true,
       'enableSolutionRecalculation lets the data of an execution made be edited, to solve it ' +
         'again with the recalculation module: its own suite tests it',
     )

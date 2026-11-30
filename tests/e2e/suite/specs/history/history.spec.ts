@@ -15,7 +15,7 @@ import {
   launchAndWait,
   nameExecution,
 } from '../../harness/createExecution'
-import type { Deployment } from '../../harness/run'
+import { type Deployment, parametersFor } from '../../harness/run'
 import {
   downloadFiles,
   expectWorkbook,
@@ -58,8 +58,8 @@ function skipOwnList(deployment: Deployment, schema: string): void {
  * rather than building its Excel in the browser: the tests of the Excel then do not apply, the
  * test of that option does.
  */
-const backendFiles = (deployment: Deployment): boolean =>
-  !!deployment.core.parameters?.useBackendExecutionFilesDownload
+const backendFiles = (deployment: Deployment, schema: string): boolean =>
+  !!parametersFor(deployment, schema).useBackendExecutionFilesDownload
 const BACKEND_FILES =
   'useBackendExecutionFilesDownload is on: the backend gives the file (its own test)'
 
@@ -271,7 +271,7 @@ test.describe('history', () => {
     api,
   }) => {
     skipOwnList(deployment, schema)
-    test.skip(backendFiles(deployment), BACKEND_FILES)
+    test.skip(backendFiles(deployment, schema), BACKEND_FILES)
     const execution = await solvedExecution(api, uat, schema, 'download')
     const instance = await api.instanceData(execution.instanceId)
     const solution = await api.executionData(execution.id)
@@ -310,7 +310,7 @@ test.describe('history', () => {
     const execution = await solvedExecution(api, uat, schema, 'detail')
     const config = uat.schemas[schema].config
     const solver = String(config.solver ?? '')
-    const parameters = deployment.core.parameters ?? {}
+    const parameters = parametersFor(deployment, schema)
     const columns = (parameters.showExtraProjectExecutionColumns ??
       {}) as ExtraColumns
     const showsUser = !!(columns.showUserFullName || columns.showUserName)
@@ -363,7 +363,7 @@ test.describe('history', () => {
     })
 
     await test.step('its Excel', async () => {
-      if (backendFiles(deployment)) {
+      if (backendFiles(deployment, schema)) {
         test
           .info()
           .annotations.push({ type: 'note', description: BACKEND_FILES })
@@ -427,7 +427,7 @@ test.describe('history', () => {
     api,
   }) => {
     test.skip(
-      !backendFiles(deployment),
+      !backendFiles(deployment, schema),
       'useBackendExecutionFilesDownload is off: the history builds the Excel itself (tested above)',
     )
     skipOwnList(deployment, schema)
@@ -498,7 +498,7 @@ test.describe('history', () => {
     api,
   }) => {
     skipOwnList(deployment, schema)
-    const parameters = deployment.core.parameters ?? {}
+    const parameters = parametersFor(deployment, schema)
     const execution = await solvedExecution(api, uat, schema, 'relaunched from')
     await load(page, execution)
     await openExecutionView(page, 'input-data')

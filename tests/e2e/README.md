@@ -254,10 +254,11 @@ or an app, it is the copy: `tests/e2e/.cornflow-core/harness/fixtures.ts`.
 
 ```ts
 import { test, expect } from '../.cornflow-core/harness/fixtures'
+import { parametersFor } from '../.cornflow-core/harness/run'
 
 test('…', async ({ page, deployment, uat, api }) => {
   test.skip(
-    !deployment.core.parameters?.solverConfig?.showSolverStep,
+    !parametersFor(deployment).solverConfig?.showSolverStep,
     'the solver is not offered here',
   )
   // …
@@ -277,6 +278,9 @@ Rules that keep a spec working on every app:
 
 - Read what to expect from `deployment`, and assume nothing about a schema: no table names, no
   row counts.
+- Read the app config through `parametersFor(deployment, schema)` (`suite/harness/run.ts`), with
+  the DAG the test works on: a DAG may set its own (`schemaOverrides`). `deployment.core.parameters`
+  are those of whichever DAG was active when the app described itself.
 - Skip with the reason what does not apply: `test.skip(condition, reason)`. The report lists it.
 - Name what you create with `api.name(label)`, so the clean-up finds it.
 - Find elements by `data-testid`, and move around the app through the side menu

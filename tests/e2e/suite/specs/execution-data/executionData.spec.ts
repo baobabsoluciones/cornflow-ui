@@ -7,6 +7,7 @@
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../harness/fixtures'
+import { parametersFor } from '../../harness/run'
 import type { CornflowApi } from '../../harness/cornflowApi'
 import {
   checkGroupTables,
@@ -193,7 +194,7 @@ test.describe('data of a loaded execution', () => {
     deployment,
   }) => {
     test.skip(
-      !!deployment.core.parameters?.useBackendExecutionFilesDownload,
+      !!parametersFor(deployment, schema).useBackendExecutionFilesDownload,
       'useBackendExecutionFilesDownload is on: they download as the backend gives them (tested in the history)',
     )
     const execution = await solvedExecution(api, uat, schema, 'whole excel')
@@ -222,7 +223,7 @@ test.describe('data of a loaded execution', () => {
     uat,
     deployment,
   }) => {
-    const on = !!deployment.core.parameters?.showTablesWithoutSchema
+    const on = !!parametersFor(deployment, schema).showTablesWithoutSchema
     const data = readDataset(uat, schema, 'valid')
     test.skip(!data, `the UAT file has no valid dataset for ${schema}`)
     const declared = (await api.instanceSchema(schema)).properties ?? {}

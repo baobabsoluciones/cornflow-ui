@@ -23,7 +23,10 @@ export interface Deployment {
   isStagingEnvironment: boolean
   languages: string[]
   modules: string[]
+  /** `parameters` are the DAG's active when read: use `parametersFor` to read a DAG's. */
   core: Record<string, any>
+  /** Per DAG, its `parameters`: the app's with its `schemaOverrides` on top (see `parametersFor`). */
+  parametersBySchema: Record<string, Record<string, any>>
   appSections: unknown[]
   /** Per role, the views it cannot open and where it lands (see `RolePermissions`). */
   rolesConfig: Record<string, RolePermissions>
@@ -36,6 +39,25 @@ export interface Deployment {
   i18nNamespaces: string[]
   /** The master tables of frontend automation (see `MasterData`); null until the user signs in. */
   masterData: MasterData | null
+}
+
+/**
+ * The `parameters` of the app config for `schema`, by default the DAG the app opens with: the
+ * app's, with that DAG's `schemaOverrides` on top, as the app sets them when it is picked. What
+ * Cornflow's schema config adds (solvers, config fields) is not in them: it is the DAG's config
+ * schema (`CornflowApi.configSchema`).
+ */
+export function parametersFor(
+  deployment: Pick<Deployment, 'parametersBySchema' | 'schemas'>,
+  schema: string = deployment.schemas[0],
+): Record<string, any> {
+  const parameters = deployment.parametersBySchema[schema]
+  if (!parameters) {
+    throw new Error(
+      `[cornflow-e2e] The app does not work on "${schema}": it works on ${deployment.schemas.join(', ')}.`,
+    )
+  }
+  return parameters
 }
 
 /** A master table, as the app took it from frontend automation. */

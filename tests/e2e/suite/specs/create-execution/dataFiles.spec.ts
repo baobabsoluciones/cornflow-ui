@@ -14,6 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../harness/fixtures'
+import { parametersFor } from '../../harness/run'
 import {
   acceptsFiles,
   downloadDataExcel,
@@ -285,7 +286,7 @@ test.describe('create execution from other files', () => {
     test.skip(!solution, `the UAT file has no solution for ${schema}`)
     const developerMode =
       deployment.isDeveloperMode ||
-      !!deployment.core.parameters?.isDeveloperMode
+      !!parametersFor(deployment, schema).isDeveloperMode
     await loadDataset(page, uat, schema, 'valid')
     if (!developerMode) {
       test.info().annotations.push({

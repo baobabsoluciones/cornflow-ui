@@ -23,6 +23,10 @@ import {
 } from '@cornflow-ui/core/plugins/languages'
 import { useGeneralStore } from '@cornflow-ui/core/stores/general'
 import type { FrontendConfig } from '@cornflow-ui/core/utils/frontendConfig'
+import {
+  resolveSchemaParameters,
+  type SchemaOverrides,
+} from '@cornflow-ui/core/utils/schemaOverrides'
 
 export interface AppDescription {
   name: string
@@ -42,8 +46,17 @@ export interface AppDescription {
   languages: string[]
   /** Ids of the modules registered at start-up (frontend automation, premium modules). */
   modules: string[]
-  /** The `core` block of the app config, data only. */
+  /**
+   * The `core` block of the app config, data only. Its `parameters` are those of the DAG active
+   * when it is read, with what that DAG's schema config in Cornflow adds (solvers, config fields).
+   */
   core: Record<string, unknown>
+  /**
+   * Per DAG of `schemas`, its `parameters`: the app's, with its `core.schemaOverrides` entry on
+   * top, as the app sets them when that DAG is picked. What its schema config in Cornflow adds is
+   * not in them: the app reads it only for the DAG active (`core.parameters`).
+   */
+  parametersBySchema: Record<string, Record<string, unknown>>
   appSections: unknown[]
   /**
    * Per role, what it cannot reach and where it lands (`@/app/rolesConfig`): `forbidden_views`,
@@ -187,6 +200,31 @@ function readFrontendConfig(): FrontendConfig | null {
   return plainData(useGeneralStore().frontendConfig) as FrontendConfig | null
 }
 
+/**
+ * The `parameters` of each DAG, as `applyAppConfigForSchema` of the store sets them: the app's own
+ * (before any DAG changed them) with the DAG's `schemaOverrides` entry on top.
+ */
+function readParametersBySchema(
+  schemas: string[],
+): Record<string, Record<string, unknown>> {
+  const core = appConfig.getCore() as {
+    parameters: Record<string, unknown>
+    schemaOverrides?: SchemaOverrides
+  }
+  const base = getActivePinia()
+    ? (useGeneralStore().appParametersBase as Record<string, unknown>)
+    : core.parameters
+  const overrides = core.schemaOverrides ?? {}
+  return Object.fromEntries(
+    schemas.map((schema) => [
+      schema,
+      plainData(
+        resolveSchemaParameters(base, schema, overrides[schema]?.parameters),
+      ) as Record<string, unknown>,
+    ]),
+  )
+}
+
 /** The first-level keys of the messages of every language, sorted. */
 function readI18nNamespaces(): string[] {
   const namespaces = new Set<string>()
@@ -213,6 +251,7 @@ export function describeApp(): AppDescription {
     ),
     modules: getRegisteredPremiumModules().map((module) => module.id),
     core: plainData(appConfig.getCore()) as Record<string, unknown>,
+    parametersBySchema: readParametersBySchema(schemas),
     appSections: plainData(fromAppConfig('getAppSections', [])) as unknown[],
     // The default export, by name: a project's `rolesConfig` may not have one, and then has none.
     rolesConfig: (plainData(

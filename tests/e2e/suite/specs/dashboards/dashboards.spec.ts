@@ -30,7 +30,7 @@ import {
   leaveMenu,
   openMenuGroup,
 } from '../../harness/navigation'
-import type { Deployment } from '../../harness/run'
+import { type Deployment, parametersFor } from '../../harness/run'
 import { readDataset } from '../../harness/uat'
 
 type Row = Record<string, unknown>
@@ -59,10 +59,11 @@ const TYPE_OF: Record<ExecutionGroup, DashboardType> = {
 /** The automatic dashboard of a table: whether it is on, and whether the app adds widgets of its own. */
 function dashboardOf(
   deployment: Deployment,
+  schema: string,
   type: DashboardType,
   table: string,
 ) {
-  const parameters = deployment.core.parameters ?? {}
+  const parameters = parametersFor(deployment, schema)
   const own = (parameters.tableDashboards?.[type]?.[table] ??
     {}) as TableDashboard
   const global =
@@ -149,7 +150,7 @@ test.describe('dashboards', () => {
     for (const group of ['input-data', 'results'] as const) {
       const type = TYPE_OF[group]
       await forEachTable(page, group, async (table) => {
-        const { auto, custom } = dashboardOf(deployment, type, table)
+        const { auto, custom } = dashboardOf(deployment, schema, type, table)
         const widgets = widgetsOf(page)
         if (!auto && !custom) {
           await expect(widgets, `"${table}" has no dashboard`).toHaveCount(0)
@@ -211,7 +212,7 @@ test.describe('dashboards', () => {
     uat,
     deployment,
   }) => {
-    const on = !!deployment.core.parameters?.showDashboardMainView
+    const on = !!parametersFor(deployment, schema).showDashboardMainView
     const execution = await solvedExecution(api, uat, schema, 'dashboard page')
     await load(page, execution)
     const links = await groupLinks(page, 'results')
@@ -253,7 +254,7 @@ test.describe('dashboards', () => {
     deployment,
   }) => {
     test.skip(
-      !deployment.core.parameters?.showDashboardMainView,
+      !parametersFor(deployment, schema).showDashboardMainView,
       'showDashboardMainView is off: there is no Dashboard page',
     )
     const data = readDataset(uat, schema, 'valid')

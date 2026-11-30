@@ -5,7 +5,7 @@
  *   import { test, expect } from '../harness/fixtures'
  *
  *   test('…', async ({ page, deployment, uat, api }) => {
- *     test.skip(!deployment.core.parameters?.solverConfig?.showSolverStep, 'no solver step here')
+ *     test.skip(!parametersFor(deployment).solverConfig?.showSolverStep, 'no solver step here')
  *     …
  *   })
  *

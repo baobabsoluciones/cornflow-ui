@@ -38,7 +38,7 @@ import {
   menuLinks,
   unfoldMenu,
 } from '../../harness/navigation'
-import type { Deployment } from '../../harness/run'
+import { type Deployment, parametersFor } from '../../harness/run'
 import {
   activeSchema,
   openSchemaPicker,
@@ -150,7 +150,7 @@ test.describe('several DAGs', () => {
     expect(await openSchemaPicker(page), 'the DAGs offered').toEqual(usable)
     // Each by its label (`schemaLabels`), or its name. A label that is a text key shows its
     // translation, the app's own: the check of untranslated texts covers it.
-    const labels = (deployment.core.parameters?.schemaLabels ?? {}) as Record<
+    const labels = (parametersFor(deployment).schemaLabels ?? {}) as Record<
       string,
       string
     >
@@ -206,7 +206,7 @@ test.describe('several DAGs', () => {
     const solution = uat.schemas[second].solution
     const developerMode =
       deployment.isDeveloperMode ||
-      !!deployment.core.parameters?.isDeveloperMode
+      !!parametersFor(deployment, second).isDeveloperMode
     if (developerMode && solution) {
       expect(await pickSolution(page, solution)).toBe('taken')
     }
