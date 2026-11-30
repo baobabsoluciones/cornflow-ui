@@ -659,6 +659,8 @@ export class CornflowApi {
     config: Record<string, unknown>
     instanceId: string
     solutionStatus: number
+    /** When it was made, as Cornflow gives it (UTC, without a zone). */
+    createdAt: string
   } | null> {
     const executions = await this.request<
       {
@@ -669,6 +671,7 @@ export class CornflowApi {
         config?: Record<string, unknown> | null
         instance_id: string
         log?: { status_code?: number } | null
+        created_at: string
       }[]
     >('GET', '/execution/')
     const execution = executions.find((candidate) => candidate.id === id)
@@ -680,6 +683,7 @@ export class CornflowApi {
       config: execution.config ?? {},
       instanceId: execution.instance_id,
       solutionStatus: execution.log?.status_code ?? -3,
+      createdAt: execution.created_at,
     }
   }
 

@@ -31,6 +31,7 @@ import {
   historySearch,
   loadFromHistoryRow,
   openHistory,
+  skipOwnList,
 } from '../../harness/history'
 import {
   expectSelected,
@@ -39,19 +40,6 @@ import {
 import { executionTimeout } from '../../harness/timing'
 import { readDataset, type Uat } from '../../harness/uat'
 import { readSheets } from '../../harness/xlsx'
-
-/**
- * Skips a test that needs executions made in Cornflow listed, when the schema lists its
- * executions from the backend's own endpoint instead.
- */
-function skipOwnList(deployment: Deployment, schema: string): void {
-  const ownList = deployment.frontendConfig?.executions?.[schema]?.get_list
-  test.skip(
-    !!ownList,
-    `${schema} lists its executions from the backend's own ${ownList}, where executions ` +
-      'made in Cornflow may not show',
-  )
-}
 
 /**
  * Whether the app downloads an execution as the backend gives it (`useBackendExecutionFilesDownload`)

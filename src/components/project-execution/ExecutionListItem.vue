@@ -8,6 +8,7 @@
   <div
     :class="['execution-row', { 'is-selected': selected }]"
     data-testid="history-row"
+    :data-execution-id="execution.id"
   >
     <button
       type="button"
