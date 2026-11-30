@@ -33,19 +33,19 @@ const MENU_DELAYS = 400
  *
  * The pointer rests by the right edge of the page, before what a premium module docks there (the
  * AI assistant's rail, the room core leaves it as `--app-right-offset`): on the rail it would
- * unfold that over the page.
+ * unfold that over the page. The menu reads that room as the rest of the signed-in layout does
+ * (the app's root holds another `v-app`, without it).
  */
 export async function leaveMenu(page: Page): Promise<void> {
   const drawer = page.getByTestId('app-drawer')
   const size = page.viewportSize() ?? { width: 1280, height: 720 }
   const away = async () => {
-    const docked = await page.evaluate(() => {
-      const app = document.querySelector('.v-application')
-      const offset = app
-        ? getComputedStyle(app).getPropertyValue('--app-right-offset')
-        : ''
-      return parseFloat(offset) || 0
-    })
+    const docked = await drawer.evaluate(
+      (menu) =>
+        parseFloat(
+          getComputedStyle(menu).getPropertyValue('--app-right-offset'),
+        ) || 0,
+    )
     await page.mouse.move(size.width - docked - 20, Math.round(size.height / 2))
   }
   // Unfolded by the pointer it floats; pinned it does not, and stays when the pointer leaves.
