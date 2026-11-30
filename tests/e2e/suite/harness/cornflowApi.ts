@@ -202,6 +202,18 @@ export interface Seen {
   instances: Set<string>
 }
 
+/** A conversation of the user with the AI assistant, as its backend lists it. */
+export interface ChatSession {
+  id: string
+  title: string
+  /** The DAG it is about; null for none. */
+  dag: string | null
+  messageCount: number
+}
+
+/** Where the AI assistant's conversations are, among Cornflow's routes (cornflow-ui-enterprise). */
+const CHAT_SESSIONS = '/enterprise/agent/sessions/'
+
 /** The plan in force of a DAG on the client's backend: an execution. */
 export interface LatestPlan {
   executionId: string
@@ -221,6 +233,8 @@ export class CornflowApi {
   private readonly instances = new Set<string>()
   private readonly executions = new Set<string>()
   private readonly users = new Set<number>()
+  /** Conversations with the AI assistant to delete when cleaning up (see `adoptChats`). */
+  private readonly chatIds = new Set<string>()
 
   constructor(private readonly options: CornflowApiOptions) {
     this.backendRoot = options.backendUrl.replace(/\/+$/, '')
@@ -582,6 +596,54 @@ export class CornflowApi {
       upToDate: answer?.up_to_date === true,
       message: answer?.message ?? null,
     }
+  }
+
+  /**
+   * The user's conversations with the AI assistant (`GET /enterprise/agent/sessions/`, the routes
+   * the assistant adds to Cornflow), about `dag` when given. Each user only has their own.
+   */
+  async chats(dag?: string): Promise<ChatSession[]> {
+    const query = dag ? `?dag=${encodeURIComponent(dag)}` : ''
+    const sessions = await this.request<
+      {
+        id: string
+        title?: string
+        dag?: string | null
+        message_count?: number
+      }[]
+    >('GET', `${CHAT_SESSIONS}${query}`)
+    return sessions.map((session) => ({
+      id: session.id,
+      title: session.title ?? '',
+      dag: session.dag ?? null,
+      messageCount: session.message_count ?? 0,
+    }))
+  }
+
+  /** The ids of the user's conversations with the AI assistant now, for `adoptChats` afterwards. */
+  async seenChats(): Promise<Set<string>> {
+    return new Set((await this.chats()).map(({ id }) => id))
+  }
+
+  /**
+   * Takes as this client's, to delete when it cleans up, the conversations with the AI assistant
+   * that the user started since `before`: those a test had the page start. Returns them.
+   */
+  async adoptChats(before: Set<string>): Promise<ChatSession[]> {
+    const started = (await this.chats()).filter(({ id }) => !before.has(id))
+    for (const { id } of started) this.chatIds.add(id)
+    return started
+  }
+
+  /** Deletes a conversation with the AI assistant. Gone already is fine. */
+  async deleteChat(id: string): Promise<void> {
+    await this.request(
+      'DELETE',
+      `${CHAT_SESSIONS}${encodeURIComponent(id)}/`,
+      undefined,
+      [404],
+    )
+    this.chatIds.delete(id)
   }
 
   /**
@@ -952,8 +1014,9 @@ export class CornflowApi {
   }
 
   /**
-   * Deletes everything this run created: its executions, its instances and then its users. Goes on
-   * after a failure so that one leftover does not keep the rest, and reports them all at the end.
+   * Deletes everything this run created: its conversations with the AI assistant, its executions,
+   * its instances and then its users. Goes on after a failure so that one leftover does not keep
+   * the rest, and reports them all at the end.
    */
   async cleanup(): Promise<void> {
     const failures: string[] = []
@@ -968,6 +1031,8 @@ export class CornflowApi {
         failures.push(`${what} ${id}: ${(error as Error).message}`)
       }
     }
+    for (const id of [...this.chatIds])
+      await remove('conversation', id, (i) => this.deleteChat(i))
     for (const id of [...this.executions])
       await remove('execution', id, (i) => this.deleteExecution(i))
     for (const id of [...this.instances])

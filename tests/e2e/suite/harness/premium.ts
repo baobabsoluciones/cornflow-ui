@@ -3,19 +3,24 @@
  * registered and on for a DAG, the DAG its calls name, its page and its banners. A spec of a module
  * skips, with the reason, where it is not on:
  *
- *   const agent = premiumModule(deployment, 'agent')
- *   test.skip(!agent.active, agent.reason)
+ *   const chat = premiumModule(deployment, 'ai-chat')
+ *   test.skip(!chat.active, chat.reason)
  *
  * What makes each one on is what the module itself reads in the app config, so the suite agrees
- * with the app. What the module also asks its backend at run time is not here: the plan in force
- * is off, as well, where the backend does not answer `/plan-latest/` (`CornflowApi.latestPlan`
- * throws then, for its spec to skip).
+ * with the app. What depends on the user or on the backend at run time is not here, for the spec
+ * to find out: the plan in force is off, as well, where the backend does not answer
+ * `/plan-latest/` (`CornflowApi.latestPlan` throws then); the AI assistant is only for the roles
+ * of `aiChat.roles`, and the ones its backend lets chat.
  */
 import type { Locator, Page } from '@playwright/test'
 import { openFromMenu } from './navigation'
 import { type Deployment, parametersFor } from './run'
 
-export type PremiumModuleId = 'agent' | 'latest-plan' | 'recalculation' | 'etl'
+export type PremiumModuleId =
+  | 'ai-chat'
+  | 'latest-plan'
+  | 'recalculation'
+  | 'etl'
 
 type Gate = (
   parameters: Record<string, any>,
@@ -24,10 +29,10 @@ type Gate = (
 
 /** Per module, why it is not on for a DAG with these parameters, or null when it is. */
 const GATES: Record<PremiumModuleId, Gate> = {
-  // The module's `isEnabled`: an `agent` entry not turned off.
-  agent: ({ agent }) => {
-    if (!agent) return 'the app config has no parameters.agent'
-    return agent.enabled === false ? 'parameters.agent.enabled is off' : null
+  // The AI assistant's `isEnabled` (aiChatAccess): an `aiChat` entry not turned off.
+  'ai-chat': ({ aiChat }) => {
+    if (!aiChat) return 'the app config has no parameters.aiChat'
+    return aiChat.enabled === false ? 'parameters.aiChat.enabled is off' : null
   },
   // LatestPlanRepository: only with an external app, and not turned off (and a backend that
   // answers, which the spec finds out).
@@ -88,18 +93,14 @@ export function externalSchema(
   return deployment.schemas.length > 1 ? schema : undefined
 }
 
-/** The route of the agent's page (`/agent`), as the module builds it from `agent.routePath`. */
-export function agentRoute(deployment: Deployment): string {
-  const routePath = parametersFor(deployment).agent?.routePath ?? '/agent'
-  return `/${String(routePath).trim().replace(/^\//, '')}`
-}
+/** The route of the AI assistant's page. */
+export const CHAT_ROUTE = '/ai-chat'
 
-/** Opens the agent's page from the side menu, which links to it when the user's role may see it. */
-export async function openAgent(
-  page: Page,
-  deployment: Deployment,
-): Promise<void> {
-  await openFromMenu(page, agentRoute(deployment))
+/**
+ * Opens the AI assistant's page from the side menu, which links to it for the users who may chat.
+ */
+export async function openChat(page: Page): Promise<void> {
+  await openFromMenu(page, CHAT_ROUTE)
 }
 
 /**

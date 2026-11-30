@@ -19,7 +19,7 @@
  *         "failingSolver": { "dataset": "valid", "config": { "solver": "..." } },
  *         "premium": {
  *           "etl": { "files": ["data/plan.xlsx"], "preEtlParams": { "week": "2026-W48" } },
- *           "agent": { "question": "..." }
+ *           "aiChat": { "question": "..." }
  *         }
  *       }
  *     }
@@ -43,8 +43,9 @@
  *     to the UAT file (any kind: Excel, CSV, zip…). Left out, loading files is not tested.
  *   - `etl.preEtlParams`: the values the user gives the load filters before loading (texts,
  *     numbers, true or false, or lists of them), by key.
- *   - `agent.question`: a question the agent answers. Each run asks it (a call to its model, and a
- *     session left in the client's backend), so the agent is tested only when it is given.
+ *   - `aiChat.question`: a question the AI assistant answers. Each run asks it, a call to its model
+ *     that costs, so the assistant is asked only when it is given; its conversation is deleted at
+ *     the end.
  *
  * The credentials are never in the file: `E2E_USER` and `E2E_PASSWORD` (an admin in `disposable`).
  */
@@ -87,7 +88,7 @@ export interface PremiumData {
     files: string[]
     preEtlParams: Record<string, FilterValue>
   }
-  agent?: { question: string }
+  aiChat?: { question: string }
 }
 
 export interface Uat {
@@ -252,7 +253,7 @@ function readPremium(
     return premium
   }
 
-  const { etl, agent } = value
+  const { etl, aiChat } = value
   if (etl !== undefined) {
     if (!isObject(etl)) {
       problems.push(`${at}.etl has to be { "files": […], "preEtlParams": {…} }`)
@@ -296,14 +297,14 @@ function readPremium(
     }
   }
 
-  if (agent !== undefined) {
+  if (aiChat !== undefined) {
     if (
-      !isObject(agent) ||
-      typeof agent.question !== 'string' ||
-      !agent.question.trim()
+      !isObject(aiChat) ||
+      typeof aiChat.question !== 'string' ||
+      !aiChat.question.trim()
     )
-      problems.push(`${at}.agent has to be { "question": "…" }`)
-    else premium.agent = { question: agent.question }
+      problems.push(`${at}.aiChat has to be { "question": "…" }`)
+    else premium.aiChat = { question: aiChat.question }
   }
   return premium
 }

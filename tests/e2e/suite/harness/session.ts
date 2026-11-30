@@ -15,6 +15,7 @@ import { type CornflowApi, CornflowApiError, type Session } from './cornflowApi'
 import { claimTotpCode } from './totp'
 import {
   cornflowApiFor,
+  credentials,
   type Deployment,
   readDeployment,
   readSessionCredentials,
@@ -285,6 +286,18 @@ export async function loginWithinLimit(
       await new Promise((resolve) => setTimeout(resolve, 61_000))
     }
   }
+}
+
+/**
+ * Signs `api` in as the user the suite signs in with (`credentials()`), as `loginWithinLimit`
+ * does, without the wait counting towards the test's time: a test that starts signed out (the
+ * sign-in tests) comes after others that signed in many times in the same minute.
+ */
+export function signInWithinLimit(api: CornflowApi): Promise<Session> {
+  const { username, password, totpSecret } = credentials()
+  return outsideTheTestTime(() =>
+    loginWithinLimit(api, username, password, totpSecret),
+  )
 }
 
 /**

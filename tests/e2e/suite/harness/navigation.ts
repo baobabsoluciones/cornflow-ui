@@ -30,12 +30,24 @@ const MENU_DELAYS = 400
  * When a click in the menu changes the page under the pointer, the browser at times does not tell
  * the menu that the pointer left, and the menu stays open, or opens just after. A user then passes
  * over it again and leaves, and so does this.
+ *
+ * The pointer rests by the right edge of the page, before what a premium module docks there (the
+ * AI assistant's rail, the room core leaves it as `--app-right-offset`): on the rail it would
+ * unfold that over the page.
  */
 export async function leaveMenu(page: Page): Promise<void> {
   const drawer = page.getByTestId('app-drawer')
   const size = page.viewportSize() ?? { width: 1280, height: 720 }
-  const away = () =>
-    page.mouse.move(size.width - 20, Math.round(size.height / 2))
+  const away = async () => {
+    const docked = await page.evaluate(() => {
+      const app = document.querySelector('.v-application')
+      const offset = app
+        ? getComputedStyle(app).getPropertyValue('--app-right-offset')
+        : ''
+      return parseFloat(offset) || 0
+    })
+    await page.mouse.move(size.width - docked - 20, Math.round(size.height / 2))
+  }
   // Unfolded by the pointer it floats; pinned it does not, and stays when the pointer leaves.
   const floating = () =>
     drawer.evaluate((menu) => menu.classList.contains('is-floating'))

@@ -29,7 +29,6 @@ import { test as base, expect } from '@playwright/test'
 import type { CornflowApi } from './cornflowApi'
 import {
   cornflowApiFor,
-  credentials,
   type Deployment,
   readDeployment,
   readRun,
@@ -38,7 +37,12 @@ import {
   uatFile,
 } from './run'
 import { watchContext } from './contextChecks'
-import { freshSessionStorage, markForTheSuite, restoreSession } from './session'
+import {
+  freshSessionStorage,
+  markForTheSuite,
+  restoreSession,
+  signInWithinLimit,
+} from './session'
 import { loadUat, type Uat } from './uat'
 
 interface TestFixtures {
@@ -93,10 +97,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     const api = cornflowApiFor(deployment, baseURL)
     const token = sessionEntries?.token
     if (token) api.useToken(token, Number(sessionEntries?.userId) || undefined)
-    else {
-      const { username, password, totpSecret } = credentials()
-      await api.login(username, password, totpSecret)
-    }
+    else await signInWithinLimit(api)
     await use(api)
     await api.cleanup()
   },
