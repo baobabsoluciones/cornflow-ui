@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [4.2.1] - 30-11-2026
 
 ### Added
 - **Executions read in parts**  
@@ -9,7 +9,7 @@
   - A running execution that finishes is read again for the value it shows, and the Excel download has the part on screen. An answer without `data_filter` shows as before
   - `FilterChip` takes `searchable`, with `searchPlaceholder` and `emptyText`
   *Contributors:* [@HelenaCA](#)  
-  *Commit ID:* —
+  *Commit ID:* #294
 
 ## [4.2.0] - 27-11-2026
 
