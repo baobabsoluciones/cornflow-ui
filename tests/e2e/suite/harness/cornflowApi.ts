@@ -120,6 +120,11 @@ export function newRunId(now: Date = new Date()): string {
   return `${stamp}-${randomHex(4)}`
 }
 
+/** `path` with `?schema=<schema>` when a DAG is given, as the premium modules send it. */
+function withSchema(path: string, schema?: string): string {
+  return schema ? `${path}?schema=${encodeURIComponent(schema)}` : path
+}
+
 /** The checks Cornflow stored for an instance or an execution: rows by check name. */
 export type Checks = Record<string, Record<string, unknown>[]>
 
@@ -191,9 +196,24 @@ export class BackendUnreachableError extends Error {
   }
 }
 
+/** The executions and instances a user sees at a moment: what `adoptExecutions` compares with. */
+export interface Seen {
+  executions: Set<string>
+  instances: Set<string>
+}
+
+/** The plan in force of a DAG on the client's backend: an execution. */
+export interface LatestPlan {
+  executionId: string
+  /** Whether its data is the master data's now; null when the backend does not track it. */
+  upToDate: boolean | null
+}
+
 export class CornflowApi {
   readonly runId: string
   private readonly baseUrl: string
+  /** The backend's root, where the client's own routes (`/external/…`) are. */
+  private readonly backendRoot: string
   private readonly pollMs: number
   private token: string | null = null
   private readonly instances = new Set<string>()
@@ -201,8 +221,8 @@ export class CornflowApi {
   private readonly users = new Set<number>()
 
   constructor(private readonly options: CornflowApiOptions) {
-    this.baseUrl =
-      options.backendUrl.replace(/\/+$/, '') + (options.cornflowPath ?? '')
+    this.backendRoot = options.backendUrl.replace(/\/+$/, '')
+    this.baseUrl = this.backendRoot + (options.cornflowPath ?? '')
     this.runId = options.runId ?? newRunId()
     this.pollMs = options.pollMs ?? 1000
   }
@@ -452,6 +472,93 @@ export class CornflowApi {
     this.executions.add(found.id)
     this.instances.add(found.instance_id)
     return { id: found.id, instanceId: found.instance_id }
+  }
+
+  /** The executions and instances the user sees now, to give `adoptExecutions` afterwards. */
+  async seen(): Promise<Seen> {
+    const [executions, instances] = await Promise.all([
+      this.request<{ id: string }[]>('GET', '/execution/'),
+      this.request<{ id: string }[]>('GET', '/instance/'),
+    ])
+    return {
+      executions: new Set(executions.map(({ id }) => id)),
+      instances: new Set(instances.map(({ id }) => id)),
+    }
+  }
+
+  /**
+   * Takes as this client's, to delete when it cleans up, the executions that appeared since
+   * `before` without the suite's name (`[e2e] …`): those the app had made by itself, as a
+   * recalculation does. Their instances too, when new. Returns them, the latest first.
+   *
+   * What another test makes in the meantime carries the suite's name and is left to it; a test
+   * that has the app make executions by itself runs alone (`test.describe.configure({ mode:
+   * 'serial' })`), so that none of another test's is taken.
+   */
+  async adoptExecutions(
+    before: Seen,
+  ): Promise<{ id: string; name: string; instanceId: string }[]> {
+    const executions = await this.request<
+      { id: string; name?: string; instance_id: string; created_at?: string }[]
+    >('GET', '/execution/')
+    const made = executions
+      .filter(
+        (execution) =>
+          !before.executions.has(execution.id) &&
+          !execution.name?.startsWith(E2E_PREFIX),
+      )
+      .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
+    for (const execution of made) {
+      this.executions.add(execution.id)
+      if (!before.instances.has(execution.instance_id))
+        this.instances.add(execution.instance_id)
+    }
+    return made.map((execution) => ({
+      id: execution.id,
+      name: execution.name ?? '',
+      instanceId: execution.instance_id,
+    }))
+  }
+
+  /**
+   * The plan in force of a DAG on the client's backend (`GET /external/plan-latest/`); null when
+   * there is none. `schema` goes as the app sends it: only when it works on several DAGs (see
+   * harness/premium.ts `externalSchema`).
+   */
+  async latestPlan(schema?: string): Promise<LatestPlan | null> {
+    const plan = await this.external<{
+      execution_id?: string | null
+      up_to_date?: boolean | null
+    } | null>('GET', withSchema('/plan-latest/', schema), undefined, [404])
+    if (!plan?.execution_id) return null
+    return { executionId: plan.execution_id, upToDate: plan.up_to_date ?? null }
+  }
+
+  /**
+   * Sets the plan in force of a DAG on the client's backend (`POST /external/plan-latest/`): to
+   * put back the one there was after a test that changed it. There is no way to leave none.
+   */
+  async setLatestPlan(executionId: string, schema?: string): Promise<void> {
+    await this.external('POST', withSchema('/plan-latest/', schema), {
+      execution_id: executionId,
+    })
+  }
+
+  /**
+   * Whether the plan in force of a DAG is up to date with the master data, as the client's backend
+   * says (`GET /external/check-up-to-date/`), and its message.
+   */
+  async checkUpToDate(
+    schema?: string,
+  ): Promise<{ upToDate: boolean; message: string | null }> {
+    const answer = await this.external<{
+      up_to_date?: boolean
+      message?: string | null
+    } | null>('GET', withSchema('/check-up-to-date/', schema))
+    return {
+      upToDate: answer?.up_to_date === true,
+      message: answer?.message ?? null,
+    }
   }
 
   /**
@@ -851,12 +958,44 @@ export class CornflowApi {
     }
   }
 
-  private async request<T = unknown>(
+  /** A call to Cornflow, as this client's user. */
+  private request<T = unknown>(
     method: string,
     path: string,
     body?: unknown,
     allowedStatuses: number[] = [],
     token: string | null = this.token,
+  ): Promise<T> {
+    return this.send(this.baseUrl, method, path, body, allowedStatuses, token)
+  }
+
+  /**
+   * A call to the client's own backend in front of Cornflow (`<backend>/external/…`), as the app
+   * makes it: with the user's Cornflow session, whether or not Cornflow is behind `/cornflow`.
+   */
+  private external<T = unknown>(
+    method: string,
+    path: string,
+    body?: unknown,
+    allowedStatuses: number[] = [],
+  ): Promise<T> {
+    return this.send(
+      this.backendRoot,
+      method,
+      `/external${path}`,
+      body,
+      allowedStatuses,
+      this.token,
+    )
+  }
+
+  private async send<T>(
+    base: string,
+    method: string,
+    path: string,
+    body: unknown,
+    allowedStatuses: number[],
+    token: string | null,
   ): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json' }
     if (body !== undefined) headers['Content-Type'] = 'application/json'
@@ -864,13 +1003,13 @@ export class CornflowApi {
 
     let response: Response
     try {
-      response = await fetch(this.baseUrl + path, {
+      response = await fetch(base + path, {
         method,
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
       })
     } catch (error) {
-      throw new BackendUnreachableError(this.baseUrl, method, path, error)
+      throw new BackendUnreachableError(base, method, path, error)
     }
     const text = await response.text()
     let content: unknown = text
