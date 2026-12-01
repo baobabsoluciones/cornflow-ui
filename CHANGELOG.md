@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [4.2.2] - 01-12-2026
 
 ### Added
 - **End-to-end suite that each app runs against its own deployment**  
