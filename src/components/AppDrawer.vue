@@ -446,7 +446,7 @@ const moduleItems = computed(() =>
 
 function pickModule(item: { key: string }) {
   moduleMenuOpen.value = false
-  void modules.request(item.key)
+  modules.request(item.key)
 }
 
 /**
@@ -495,13 +495,13 @@ watch(
 watch(
   () => [store.getSchemaName, store.selectedExecution?.executionId],
   ([schema]) => {
-    if (schema) void executions.refresh()
+    if (schema) executions.refresh()
   },
   { immediate: true },
 )
 
 watch(selectorOpen, (open) => {
-  if (open) void executions.refresh()
+  if (open) executions.refresh()
 })
 
 async function openExecution(execution: DrawerExecution) {
@@ -511,7 +511,7 @@ async function openExecution(execution: DrawerExecution) {
 function goToHistory() {
   selectorOpen.value = false
   closeOnNarrow()
-  void router.push('/history-execution')
+  router.push('/history-execution')
 }
 
 /** A new execution starts afresh: the views kept alive, the create screen among them, reset. */
@@ -522,7 +522,7 @@ function startExecution() {
 
 function goToSettings() {
   closeOnNarrow()
-  void router.push('/user-settings')
+  router.push('/user-settings')
 }
 
 async function signOut() {
@@ -530,7 +530,7 @@ async function signOut() {
   try {
     const auth = await getAuthService()
     await auth.logout()
-    void router.push('/sign-in')
+    await router.push('/sign-in')
     showSnackbar(t('logOut.snackbar_message_success'), 'success')
   } catch (error) {
     console.error('Logout error:', error)

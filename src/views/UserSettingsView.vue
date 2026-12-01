@@ -494,7 +494,7 @@ async function signInAgain(messageKey: string) {
   showSnackbar(t(messageKey), 'success')
   const auth = await getSpecificAuthService('cornflow')
   auth?.logout()
-  void router.push('/sign-in')
+  await router.push('/sign-in')
 }
 
 // ── Two-factor authentication ────────────────────────────────────────────────

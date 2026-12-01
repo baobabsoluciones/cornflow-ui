@@ -205,9 +205,7 @@ export function getMergedPremiumLocales(): PremiumLocaleMessages {
 export async function runPremiumInitialDataHooks(): Promise<void> {
   const ctx = getExtensionContext()
   await Promise.all(
-    enabledModules(ctx).map((m) =>
-      m.onInitialDataLoaded ? m.onInitialDataLoaded(ctx) : undefined,
-    ),
+    enabledModules(ctx).map((m) => Promise.resolve(m.onInitialDataLoaded?.(ctx))),
   )
 }
 
@@ -220,9 +218,7 @@ export async function runPremiumActiveSchemaChangedHooks(
 ): Promise<void> {
   const ctx = getExtensionContext()
   await Promise.all(
-    enabledModules(ctx).map((m) =>
-      m.onActiveSchemaChanged ? m.onActiveSchemaChanged(schema, ctx) : undefined,
-    ),
+    enabledModules(ctx).map((m) => Promise.resolve(m.onActiveSchemaChanged?.(schema, ctx))),
   )
 }
 

@@ -178,6 +178,25 @@ const isRouteGatedOut = (
   )
 }
 
+/**
+ * A password that has expired or must be renewed keeps a signed-in user on the settings page,
+ * where it is changed, until it is.
+ */
+const mustChangePasswordFirst = (to: { path: string }, isAuthenticated: boolean): boolean =>
+  isAuthenticated &&
+  sessionStorage.getItem('pwdChangeRequired') === 'true' &&
+  to.path !== '/user-settings'
+
+/**
+ * Whether the route sends the user to their default view: signed in and going to the sign-in
+ * page or the root, or going to an admin page without being an admin or with roles management off.
+ */
+const goesToDefaultView = (to: { path: string; meta?: Record<string, unknown> }, isAuthenticated: boolean): boolean => {
+  if (isAuthenticated && (to.path === '/sign-in' || to.path === '/')) return true
+  if (!to.meta?.requiresAdmin) return false
+  return sessionStorage.getItem('isAdmin') !== 'true' || !getAppParameters().enableRolesManagement
+}
+
 // Factory for the repeated keep-alive child route shape (path + name + component + keepAlive,
 // with an optional meta). Keeps the route table DRY while producing identical records.
 const keepAliveRoute = (
@@ -298,13 +317,7 @@ export function createAppRouter(): Router {
         return
       }
 
-      // A password that has expired or must be renewed keeps the user on the settings page, where
-      // it is changed, until it is.
-      if (
-        isAuthenticated &&
-        sessionStorage.getItem('pwdChangeRequired') === 'true' &&
-        to.path !== '/user-settings'
-      ) {
+      if (mustChangePasswordFirst(to, isAuthenticated)) {
         next({ path: '/user-settings', query: { changePassword: 'true' } })
         return
       }
@@ -314,18 +327,7 @@ export function createAppRouter(): Router {
 
       const defaultView = resolveDefaultView(roleNames)
 
-      // Redirect to default view when:
-      // - authenticated and going to the login page
-      // - authenticated and going to the root
-      // - target requires admin and the user is not admin
-      // - target requires admin but the feature is disabled
-      const requiresAdmin = Boolean(to.meta?.requiresAdmin)
-      const redirectToDefault =
-        (isAuthenticated && isSignInPage) ||
-        (isAuthenticated && to.path === '/') ||
-        (requiresAdmin && sessionStorage.getItem('isAdmin') !== 'true') ||
-        (requiresAdmin && !getAppParameters().enableRolesManagement)
-      if (redirectToDefault) {
+      if (goesToDefaultView(to, isAuthenticated)) {
         next(defaultView)
         return
       }

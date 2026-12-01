@@ -287,6 +287,42 @@ const etlParameterSwitchesSignature = computed(() => {
     .join('|')
 })
 
+/** The table of an object-type key (parameters, requirements, penalties…). */
+function objectKeyTable(tableKey: string, objectData: Record<string, any>, instanceSchemaRoot: any) {
+  if (etlState.value?.parameterTableNames?.has(tableKey)) {
+    return createParameterTableVertical(tableKey, objectData, instanceSchemaRoot, {
+      t,
+      instanceSchema: props.execution?.instance?.schema,
+      etlFlow: etlState.value,
+    })
+  }
+  return createObjectTableObject(tableKey, objectData, instanceSchemaRoot, {
+    instanceSchema: props.execution?.instance?.schema,
+  })
+}
+
+/**
+ * The table of an array-type key. In Excel mode it has all the base rows (pending deletes are
+ * styled red) plus the pending creates (styled green). A table matched to a master table takes
+ * the master's config (types, joinFrom, columnsToJoin, choices).
+ */
+function arrayKeyTable(tableKey: string, baseData: any[], schema: any) {
+  const tableData = props.enableExcelMode
+    ? [...baseData].concat(
+        tableChanges.getPendingCreates(tableKey).map((c) => ({ ...c.data, id: c.tempId })),
+      )
+    : baseData
+  const match = props.masterTableMatches?.find((m: any) => m.tableKey === tableKey)
+  const effectiveConfig = match?.masterTableConfig ?? schema?.[tableKey]
+  const tableObject = createTableObject(tableKey, tableData, schema, effectiveConfig, {
+    applyFilters: applyFiltersAndSearch,
+  })
+  if (tableObject && etlState.value?.parameterTableNames?.has(tableKey)) {
+    injectParameterSwitchColumns(tableObject, tableKey, { t, etlFlow: etlState.value })
+  }
+  return tableObject
+}
+
 // Computed
 const instanceTables = computed(() => {
   // Read the signature so this recomputes when ETL parameter switches change.
@@ -378,55 +414,12 @@ const instanceTables = computed(() => {
       !Array.isArray(baseData)
     // Object-type keys (parameters, requirements, penalties, etc.)
     if (isSchemaObjectKey || (hasObjectSchema && isPlainObject)) {
-      const objectData = isPlainObject ? { ...baseData } : {}
-      const isParameterTableWithEtl =
-        etlState.value &&
-        etlState.value.parameterTableNames?.has(tableKey)
-      const table = isParameterTableWithEtl
-        ? createParameterTableVertical(tableKey, objectData, instanceSchemaRoot, {
-            t,
-            instanceSchema: props.execution?.instance?.schema,
-            etlFlow: etlState.value,
-          })
-        : createObjectTableObject(tableKey, objectData, instanceSchemaRoot, {
-            instanceSchema: props.execution?.instance?.schema,
-          })
-      tables.push(table)
+      tables.push(objectKeyTable(tableKey, isPlainObject ? { ...baseData } : {}, instanceSchemaRoot))
       return
     }
     if (!Array.isArray(baseData)) return
-    // In Excel mode, show all base rows (including pending deletes, styled red) plus pending creates (styled green)
-    let tableData = baseData
-    if (props.enableExcelMode) {
-      const creates = tableChanges.getPendingCreates(tableKey)
-      tableData = [...baseData].concat(
-        creates.map((c) => ({ ...c.data, id: c.tempId })),
-      )
-    }
-    // When table matches a master table, use master config (types, joinFrom, columnsToJoin, choices)
-    const match = props.masterTableMatches?.find(
-      (m: any) => m.tableKey === tableKey,
-    )
-    const effectiveConfig = match?.masterTableConfig ?? schema?.[tableKey]
-    const tableObject = createTableObject(
-      tableKey,
-      tableData,
-      schema,
-      effectiveConfig,
-      { applyFilters: applyFiltersAndSearch },
-    )
-    if (tableObject) {
-      if (
-        etlState.value &&
-        etlState.value.parameterTableNames?.has(tableKey)
-      ) {
-        injectParameterSwitchColumns(tableObject, tableKey, {
-          t,
-          etlFlow: etlState.value,
-        })
-      }
-      tables.push(tableObject)
-    }
+    const tableObject = arrayKeyTable(tableKey, baseData, schema)
+    if (tableObject) tables.push(tableObject)
   })
 
   // Tab order: master-matched tables first using the same hierarchy order as AppDrawer

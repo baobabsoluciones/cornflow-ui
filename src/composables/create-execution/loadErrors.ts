@@ -78,10 +78,53 @@ function describe(error: AjvLikeError, t: Translate): string {
   }
 }
 
+/** Where an error points: its table, its row index (as written in the path) and its column. */
+interface ErrorPlace {
+  table: string
+  index: string | undefined
+  column: string | undefined
+}
+
+/**
+ * The table, row and column of an error. A `required` error points at the row, not at the missing
+ * column, so the column comes from `params.missingProperty`.
+ */
+function errorPlace(error: AjvLikeError): ErrorPlace {
+  const [table = '', index, ...rest] = (error.instancePath ?? '')
+    .replace(/^\//, '')
+    .split('/')
+    .filter((part) => part !== '')
+  if (error.keyword === 'required') {
+    return { table, index, column: error.params?.missingProperty }
+  }
+  if (rest.length > 0) return { table, index, column: rest.join('.') }
+  return { table, index, column: isRowIndex(index) ? '' : index }
+}
+
+function isRowIndex(part: string | undefined): part is string {
+  return part !== undefined && /^\d+$/.test(part)
+}
+
+/** The line the user reads for one error: its row, its column and what is wrong. */
+function errorLine(error: AjvLikeError, place: ErrorPlace, schema: any, data: any, t: Translate): string {
+  const { table, index, column } = place
+  const subject = column ? columnTitle(schema, table, column) : ''
+  const message = describe(error, t)
+  const text = subject
+    ? t('createExecution.loadErrors.columnMessage', { column: subject, message })
+    : message
+  if (!isRowIndex(index)) return text
+  const row = Number(index) + 1
+  const label = rowLabel(data, table, Number(index))
+  const where = label
+    ? t('createExecution.loadErrors.rowWithLabel', { row, label })
+    : t('createExecution.loadErrors.row', { row })
+  return `${where}: ${text}`
+}
+
 /**
  * `errors` are the Ajv errors of the instance, `schema` its JSON schema and `data` the data that
- * failed (for the row labels). A `required` error points at the row, not at the missing column,
- * so the column comes from `params.missingProperty`.
+ * failed (for the row labels).
  */
 export function groupLoadErrors(
   errors: AjvLikeError[],
@@ -92,64 +135,33 @@ export function groupLoadErrors(
   const groups = new Map<string, LoadErrorGroup & { total: number }>()
 
   for (const error of errors) {
-    const [table = '', index, ...rest] = (error.instancePath ?? '')
-      .replace(/^\//, '')
-      .split('/')
-      .filter((part) => part !== '')
-    const column =
-      error.keyword === 'required'
-        ? error.params?.missingProperty
-        : rest.length > 0
-          ? rest.join('.')
-          : /^\d+$/.test(index ?? '')
-            ? ''
-            : index
-
-    let group = groups.get(table)
+    const place = errorPlace(error)
+    let group = groups.get(place.table)
     if (!group) {
       group = {
-        table,
-        title: table
-          ? tableTitle(schema, table)
+        table: place.table,
+        title: place.table
+          ? tableTitle(schema, place.table)
           : t('createExecution.loadErrors.general'),
         items: [],
         total: 0,
       }
-      groups.set(table, group)
+      groups.set(place.table, group)
     }
     group.total += 1
-    if (group.items.length >= LOAD_ERRORS_PER_TABLE) continue
-
-    const parts: string[] = []
-    if (index !== undefined && /^\d+$/.test(index)) {
-      const label = rowLabel(data, table, Number(index))
-      parts.push(
-        label
-          ? t('createExecution.loadErrors.rowWithLabel', {
-              row: Number(index) + 1,
-              label,
-            })
-          : t('createExecution.loadErrors.row', { row: Number(index) + 1 }),
-      )
+    if (group.items.length < LOAD_ERRORS_PER_TABLE) {
+      group.items.push(errorLine(error, place, schema, data, t))
     }
-    const subject = column ? columnTitle(schema, table, column) : ''
-    const message = describe(error, t)
-    const text = subject
-      ? t('createExecution.loadErrors.columnMessage', { column: subject, message })
-      : message
-    group.items.push(parts.length ? `${parts[0]}: ${text}` : text)
   }
 
-  const result: LoadErrorGroup[] = []
-  for (const group of groups.values()) {
-    const items = [...group.items]
-    if (group.total > items.length) {
-      items.push(
-        t('createExecution.loadErrors.more', { count: group.total - items.length }),
-      )
-    }
-    result.push({ table: group.table, title: group.title, items })
-  }
+  const result = [...groups.values()].map(({ table, title, items, total }) => ({
+    table,
+    title,
+    items:
+      total > items.length
+        ? [...items, t('createExecution.loadErrors.more', { count: total - items.length })]
+        : [...items],
+  }))
   return { count: errors.length, groups: result }
 }
 

@@ -12,17 +12,24 @@ const STORAGE_KEY = 'returnTo'
 /** Routes that are not worth coming back to: the ones that end or start a session. */
 const SESSION_ROUTES = new Set(['/sign-in', '/sign-out', '/logout'])
 
+/** `path` without the slashes at its end. */
+function withoutTrailingSlashes(path: string): string {
+  let end = path.length
+  while (end > 0 && path[end - 1] === '/') end -= 1
+  return path.slice(0, end)
+}
+
 /** True for a relative path of this app (`/path?query#hash`) that is not a sign-in/out route. */
 export function isReturnable(path: unknown): path is string {
   if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) return false
   // Backslashes and control characters are read as slashes by some browsers (`/\evil.com`)
   if (/[\\\u0000-\u001f\u007f]/.test(path)) return false
   try {
-    if (new URL(path, 'http://app.invalid').origin !== 'http://app.invalid') return false
+    if (new URL(path, 'https://app.invalid').origin !== 'https://app.invalid') return false
   } catch {
     return false
   }
-  const pathname = path.split(/[?#]/)[0].replace(/\/+$/, '') || '/'
+  const pathname = withoutTrailingSlashes(path.split(/[?#]/)[0]) || '/'
   return !SESSION_ROUTES.has(pathname.toLowerCase())
 }
 

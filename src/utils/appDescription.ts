@@ -239,7 +239,7 @@ function readI18nNamespaces(): string[] {
       namespaces.add(key)
     }
   }
-  return [...namespaces].sort()
+  return [...namespaces].sort((a, b) => a.localeCompare(b))
 }
 
 export function describeApp(): AppDescription {

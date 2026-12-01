@@ -416,7 +416,7 @@ const emptyText = computed(() => {
 /** The review's Excel actions: download the data, or overwrite it with a workbook. */
 function excelAction(action: 'download' | 'upload') {
   excelOpen.value = false
-  if (action === 'download') void review.value?.downloadExcel()
+  if (action === 'download') review.value?.downloadExcel()
   else review.value?.uploadExcel()
 }
 

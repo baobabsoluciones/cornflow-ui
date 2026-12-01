@@ -129,7 +129,7 @@ function tokenFromFragment(): string {
 const fragmentToken = tokenFromFragment()
 const token = ref(fragmentToken || String(route.query.token ?? ''))
 if (fragmentToken || route.query.token) {
-  void router.replace({ path: route.path, query: {}, hash: '' })
+  router.replace({ path: route.path, query: {}, hash: '' })
 }
 
 const newPassword = ref('')
@@ -148,7 +148,7 @@ async function submit() {
     const result = await auth?.resetPassword?.(token.value, newPassword.value)
     if (result?.success) {
       showSnackbar(t('resetPassword.success'), 'success')
-      void router.push('/sign-in')
+      await router.push('/sign-in')
     } else if (result?.linkInvalid) {
       linkExpired.value = true
     } else {
