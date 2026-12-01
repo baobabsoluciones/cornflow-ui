@@ -48,12 +48,14 @@
         icon="mdi-star"
         :label="$t('latestPlan.chip.current')"
         :title="$t('latestPlan.actions.isCurrentPlan')"
+        data-testid="history-detail-current-plan"
       />
       <CoreBadge
         v-if="replanning"
         tone="info"
         icon="mdi-calendar-sync"
         :label="$t('executionTable.replanning')"
+        data-testid="history-detail-replanning"
       />
     </div>
 
