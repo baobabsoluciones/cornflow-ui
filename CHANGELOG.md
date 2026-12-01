@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- **Dashboard building blocks**  
+  - `CoreCard`, `CoreStat` and `CoreRangeSlider` in `components/core/`; `CoreStatusBanner`, `CoreRangeFilter`, `CoreFigureGrid` and `CoreChart` in `components/core/dashboard/`; `useChartTheme` in `composables/`. Styled with the design tokens, without Vuetify, each with its block in the catalog (Dashboards section)
+  - `CoreChart` keeps the functions in its options (axis and tooltip formatters, events) when they change, drawing the chart again; series updates go through `vue3-apexcharts`, which the app installs
+  - New texts `common.from`, `common.to` and `dashboard.range.shown`. No existing component changes
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #291
+
 ## [4.2.1] - 30-11-2026
 
 ### Added
