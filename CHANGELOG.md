@@ -30,7 +30,13 @@
   - Test ids and state attributes for these flows: the current plan and replanning tags of the history, its rows' execution id (`data-execution-id`), in the source bar of a table its origin, the file or database choice and the state of the comparison with the master table, the counts of that comparison and of its dialog (`data-count`), and the warning of a load (`data-card-warning`). They change nothing the app does
   - `tests/e2e/README.md`: the premium modules, the `premium` section of the UAT file, what changes data that is not the test's, and `E2E_USER` in `shared` mode against Cornflow 1.4.0rc1
   *Contributors:* [@david-hidalgo-baobab](#)  
-  *Commit ID:* #TBD
+  *Commit ID:* #296
+- **Dashboard building blocks**  
+  - `CoreCard`, `CoreStat` and `CoreRangeSlider` in `components/core/`; `CoreStatusBanner`, `CoreRangeFilter`, `CoreFigureGrid` and `CoreChart` in `components/core/dashboard/`; `useChartTheme` in `composables/`. Styled with the design tokens, without Vuetify, each with its block in the catalog (Dashboards section)
+  - `CoreChart` keeps the functions in its options (axis and tooltip formatters, events) when they change, drawing the chart again; series updates go through `vue3-apexcharts`, which the app installs
+  - New texts `common.from`, `common.to` and `dashboard.range.shown`. No existing component changes
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #291
 
 ### Removed
 - **The previous end-to-end suite**  
@@ -39,6 +45,17 @@
   - **Breaking for apps that ran it:** the credentials are now `E2E_USER` and `E2E_PASSWORD` (they were `PLAYWRIGHT_TEST_USER` and `PLAYWRIGHT_TEST_PASSWORD`; the suite says so when it finds the old names). `PLAYWRIGHT_BACKEND_URL` becomes the optional `E2E_BACKEND_URL`, and `PLAYWRIGHT_AUTH_TYPE`, `PLAYWRIGHT_TEST_TEMP_PASSWORD` and the `REPORT_*` variables are no longer read. Each app needs its UAT file (`tests/e2e/uat.json`, README "The UAT file"): without it the run stops before anything. Update `tests/e2e/.env.test.example` from core's
   *Contributors:* [@david-hidalgo-baobab](#)  
   *Commit ID:* #292
+
+## [4.2.1] - 30-11-2026
+
+### Added
+- **Executions read in parts**  
+  - An answer of `get_data` or `get_instance_data` can carry `data_filter`: the tables it narrows to one value, that value, the values that can be picked and the query parameter that picks one
+  - Over those tables, the input data and the results show a bar with the value and a searchable selector; picking another value reads the execution again for it and keeps the tables, filters and dashboard picked on it
+  - A running execution that finishes is read again for the value it shows, and the Excel download has the part on screen. An answer without `data_filter` shows as before
+  - `FilterChip` takes `searchable`, with `searchPlaceholder` and `emptyText`
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #294
 
 ## [4.2.0] - 27-11-2026
 
