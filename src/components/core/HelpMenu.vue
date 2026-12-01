@@ -114,8 +114,8 @@ const backendVersion = computed(() => `Cornflow version: ${store.cornflowVersion
 
 function pick(item: CoreMenuItem) {
   menuOpen.value = false
-  if (item.key === 'tour') void tours.start(GENERAL_TOUR)
-  else if (item.key === 'page-tour' && pageTour.value) void tours.start(pageTour.value)
+  if (item.key === 'tour') tours.start(GENERAL_TOUR)
+  else if (item.key === 'page-tour' && pageTour.value) tours.start(pageTour.value)
   else if (item.key === 'help') helpOpen.value = true
   else licencesOpen.value = true
 }

@@ -324,8 +324,22 @@ const note = computed(() => {
   return null
 })
 
+/** The text of an HTML fragment, each tag read as a space. */
+function textOfHtml(html: string): string {
+  let text = ''
+  let from = 0
+  while (from < html.length) {
+    const open = html.indexOf('<', from)
+    const close = open === -1 ? -1 : html.indexOf('>', open + 2)
+    if (close === -1) return text + html.slice(from)
+    text += `${html.slice(from, open)} `
+    from = close + 1
+  }
+  return text
+}
+
 const solutionErrors = computed(() =>
-  (props.draft.solution.errors ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+  textOfHtml(props.draft.solution.errors ?? '').replace(/\s+/g, ' ').trim(),
 )
 
 function flash(target: string) {
@@ -362,7 +376,7 @@ function onSolutionPicked(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0] ?? null
   input.value = ''
-  if (file) void props.draft.setSolutionFile(file)
+  if (file) props.draft.setSolutionFile(file)
 }
 </script>
 

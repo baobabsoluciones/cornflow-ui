@@ -503,6 +503,43 @@ async function arraySheetToCsvBlob(
 }
 
 /**
+ * The CSV of one table for the ZIP-of-CSVs, or null when the table has nothing to write.
+ *
+ * An empty table still gets its header row, ordered by `required`, exactly as the xlsx paths do
+ * through `prepareSheetData`, so the csv-zip fallback keeps the tables the xlsx download keeps.
+ * Object-type tables are tiny (parameter dicts) and are written in one go; array-type tables
+ * honour the schema's visibility and column order.
+ */
+async function sheetToCsv(
+  sheetName: string,
+  rawSheetData: any,
+  schema: Record<string, any> | null,
+  preferSchemaColumnOrder: boolean,
+): Promise<string | Blob | null> {
+  const rows = Array.isArray(rawSheetData) ? rawSheetData : [rawSheetData]
+  if (rows.length === 0) {
+    const itemSchema = schema?.properties?.[sheetName]?.items
+    const emptyHeaders = resolveTableColumnOrder(
+      null,
+      itemSchema?.properties,
+      itemSchema?.required,
+    ).filter((key) => isFieldVisible(key, schema, sheetName, false))
+    return emptyHeaders.length > 0 ? emptyHeaders.join(',') : null
+  }
+  if (!rows[0] || typeof rows[0] !== 'object') return null
+  if (schema?.properties?.[sheetName]?.type === 'object') return objectSheetToCsv(rows[0])
+
+  const headers = getArrayTypeExportHeaders(
+    sheetName,
+    schema,
+    rows[0] as Record<string, any>,
+    preferSchemaColumnOrder,
+  )
+  if (headers.length === 0) return ''
+  return arraySheetToCsvBlob(rows, headers)
+}
+
+/**
  * Streams the data to a ZIP-of-CSVs on the main thread. Memory profile is
  * essentially the source `data` plus the zip's intermediate Blobs (which
  * Chrome can spill to disk — they don't sit in the JS heap). 1k-row chunks
@@ -530,46 +567,9 @@ async function buildAsCsvZip(
       continue
     }
 
-    const normalizedData = Array.isArray(rawSheetData)
-      ? rawSheetData
-      : [rawSheetData]
-
     const filename = `${sanitizeSheetName(sheetName)}.csv`
-
-    // An empty table still gets its header row, ordered by `required`, exactly as the xlsx
-    // paths do through `prepareSheetData`. Skipping it here would make the csv-zip fallback
-    // drop tables that the xlsx download keeps.
-    if (normalizedData.length === 0) {
-      const itemSchema = schema?.properties?.[sheetName]?.items
-      const emptyHeaders = resolveTableColumnOrder(
-        null,
-        itemSchema?.properties,
-        itemSchema?.required,
-      ).filter((key) => isFieldVisible(key, schema, sheetName, false))
-      if (emptyHeaders.length > 0) zip.file(filename, emptyHeaders.join(','))
-      continue
-    }
-    if (!normalizedData[0] || typeof normalizedData[0] !== 'object') continue
-
-    if (schema?.properties?.[sheetName]?.type === 'object') {
-      // Object-type sheets are tiny (parameter dicts) — one-shot is fine.
-      zip.file(filename, objectSheetToCsv(normalizedData[0]))
-      continue
-    }
-
-    // Honour schema visibility and column order for array-type sheets.
-    const headers = getArrayTypeExportHeaders(
-      sheetName,
-      schema,
-      normalizedData[0] as Record<string, any>,
-      preferSchemaColumnOrder,
-    )
-    if (headers.length === 0) {
-      zip.file(filename, '')
-      continue
-    }
-
-    zip.file(filename, await arraySheetToCsvBlob(normalizedData, headers))
+    const csv = await sheetToCsv(sheetName, rawSheetData, schema, preferSchemaColumnOrder)
+    if (csv !== null) zip.file(filename, csv)
   }
 
   const blob = await zip.generateAsync({

@@ -46,6 +46,15 @@
   *Contributors:* [@david-hidalgo-baobab](#)  
   *Commit ID:* #292
 
+### Fixed
+- **Security alerts and quality gate**  
+  - Dependencies with security advisories updated, so `npm audit` finds none: `vue` 3.5.46, `vue-i18n` 11.4.24 (with `@intlify/*`), `vite` 8.1.7, `vitest` and `@vitest/coverage-v8` 4.1.12, `markdown-it` 14.3.3 and `dompurify` 3.4.18. Overrides: `glob` 14.0.7, `minimatch` 11.0.10 under `editorconfig`, `fast-uri` 3.1.9 and `fast-xml-parser` 5.12.1 raised; `undici` 7.30.2 and `brace-expansion` 2.1.8 under `readdir-glob` added
+  - The pull request checks workflow runs with a read-only token (`permissions: contents: read`)
+  - Regular expressions that could take quadratic time on long input replaced by linear scans: the tags of a solution's errors, the file name of a project locale and the trailing slashes of a return path; the return path is parsed against an `https` base
+  - Functions above the cognitive complexity limit split into steps (the router guard, the grouping of load errors, the execution timeline, the filter chip value, the CSV-zip export, the tables of an execution's data and the configuration of a section), promise aggregators given promises only, the namespaces of the texts sorted with `localeCompare`, and the `void` operator left out of calls whose promise is not awaited. Nothing changes in what the app does
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #302
+
 ## [4.2.1] - 30-11-2026
 
 ### Added

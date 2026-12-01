@@ -259,6 +259,34 @@ export function useExecutionDetails() {
       }))
   }
 
+  /** The run step of an execution that is no longer queued or running: failed, skipped or done. */
+  function endedRunStep(
+    state: HistoryExecution['state'],
+    status: ReturnType<typeof executionStatus>,
+    created: number | null,
+    finished: number | null,
+  ): TimelineStep {
+    const label = t('versionHistory.timeline.execution')
+    if (state === ExecutionState.NotStarted) {
+      return {
+        key: 'run',
+        label,
+        description: t('versionHistory.timeline.notStarted'),
+        status: 'failed',
+        tone: status.tone,
+        icon: status.icon,
+      }
+    }
+    if (state === ExecutionState.NotRun || state === ExecutionState.SolutionLoaded) {
+      return { key: 'run', label, description: status.message, status: 'skipped' }
+    }
+    const took =
+      created !== null && finished !== null
+        ? t('versionHistory.timeline.took', { time: formatDuration((finished - created) / 1000) })
+        : undefined
+    return { key: 'run', label, description: took, status: 'done' }
+  }
+
   /** Queued → running → how it ended. The backend gives no start time, only creation and end. */
   function timelineSteps(
     execution: HistoryExecution,
@@ -339,38 +367,9 @@ export function useExecutionDetails() {
       ]
     }
 
-    const run: TimelineStep =
-      state === ExecutionState.NotStarted
-        ? {
-            key: 'run',
-            label: t('versionHistory.timeline.execution'),
-            description: t('versionHistory.timeline.notStarted'),
-            status: 'failed',
-            tone: status.tone,
-            icon: status.icon,
-          }
-        : state === ExecutionState.NotRun || state === ExecutionState.SolutionLoaded
-          ? {
-              key: 'run',
-              label: t('versionHistory.timeline.execution'),
-              description: status.message,
-              status: 'skipped',
-            }
-          : {
-              key: 'run',
-              label: t('versionHistory.timeline.execution'),
-              description:
-                created !== null && finished !== null
-                  ? t('versionHistory.timeline.took', {
-                      time: formatDuration((finished - created) / 1000),
-                    })
-                  : undefined,
-              status: 'done',
-            }
-
     return [
       queued,
-      run,
+      endedRunStep(state, status, created, finished),
       {
         key: 'end',
         label: status.label,

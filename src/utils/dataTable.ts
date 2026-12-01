@@ -424,6 +424,12 @@ function rangeChipValue(from: string, to: string, kind: FilterKind, t: Translate
   return from ? `≥ ${from}` : `≤ ${to}`
 }
 
+/** The first value picked and how many more: "Pending +2". */
+function listChipValue(values: unknown[], show: (value: unknown) => string): string {
+  if (values.length === 0) return ''
+  return values.length > 1 ? `${show(values[0])} +${values.length - 1}` : show(values[0])
+}
+
 /** The value part of a filter chip: "≥ 10", "10 – 50", "Pending +2", "contains «north»". */
 export function filterChipValue(
   filter: DataFilter,
@@ -434,11 +440,7 @@ export function filterChipValue(
   const kind = filterKindOf(column.type)
   const show = (value: unknown, asColumn = column) =>
     formatCellValue(value, asColumn, locale, t) ?? cellText(value)
-  if (kind === 'list') {
-    const values = filter.values ?? []
-    if (values.length === 0) return ''
-    return values.length > 1 ? `${show(values[0])} +${values.length - 1}` : show(values[0])
-  }
+  if (kind === 'list') return listChipValue(filter.values ?? [], show)
   if (kind === 'boolean') return filter.value === 'true' ? t('table.yes') : t('table.no')
   if (kind === 'range' || kind === 'dates') {
     const asColumn = kind === 'dates' ? { ...column, type: 'date' as const } : column

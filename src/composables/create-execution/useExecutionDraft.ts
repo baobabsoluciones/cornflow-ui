@@ -439,13 +439,17 @@ export function useExecutionDraft() {
     fromDataKeys.value = result.fromData
   }
 
+  /** The label of `value` among the options of a load filter field. */
+  function optionLabel(field: any, value: unknown) {
+    return (field.options ?? []).find((o: any) => o.value === value)?.label
+  }
+
   function filterLabels(): string[] {
     return loadFilterFields.value
       .filter((field: any) => field.type === 'select' || field.options?.length)
       .map((field) => {
         const value = filters.value[field.key]
-        const labelOf = (v: unknown) =>
-          (field.options ?? []).find((o: any) => o.value === v)?.label
+        const labelOf = (v: unknown) => optionLabel(field, v)
         if (Array.isArray(value)) {
           const labels = value.map(labelOf).filter((label) => label !== undefined)
           return labels.length > 0 ? pickedSummary(labels.map(String)) : ''
