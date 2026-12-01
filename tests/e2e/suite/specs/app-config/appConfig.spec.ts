@@ -7,6 +7,7 @@
  *   (`/external/warnings/`), read only, and downloads them all; off, there is no bell.
  */
 import { test, expect } from '../../harness/fixtures'
+import { parametersFor } from '../../harness/run'
 import { CREATE_EXECUTION } from '../../harness/createExecution'
 import { download } from '../../harness/executionData'
 import { externalUrl, readFromPage } from '../../harness/external'
@@ -42,7 +43,7 @@ test.describe('app config', () => {
     page,
     deployment,
   }) => {
-    const on = !!deployment.core.parameters?.enableWarnings
+    const on = !!parametersFor(deployment).enableWarnings
     await openHistory(page)
     const bell = page.getByTestId('warnings-trigger')
     if (!on) {

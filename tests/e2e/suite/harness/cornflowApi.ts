@@ -120,6 +120,11 @@ export function newRunId(now: Date = new Date()): string {
   return `${stamp}-${randomHex(4)}`
 }
 
+/** `path` with `?schema=<schema>` when a DAG is given, as the premium modules send it. */
+function withSchema(path: string, schema?: string): string {
+  return schema ? `${path}?schema=${encodeURIComponent(schema)}` : path
+}
+
 /** The checks Cornflow stored for an instance or an execution: rows by check name. */
 export type Checks = Record<string, Record<string, unknown>[]>
 
@@ -191,18 +196,49 @@ export class BackendUnreachableError extends Error {
   }
 }
 
+/** The executions and instances a user sees at a moment: what `adoptExecutions` compares with. */
+export interface Seen {
+  executions: Set<string>
+  instances: Set<string>
+}
+
+/** A conversation of the user with the AI assistant, as its backend lists it. */
+export interface ChatSession {
+  id: string
+  title: string
+  /** The DAG it is about; null for none. */
+  dag: string | null
+  messageCount: number
+}
+
+/** Where the AI assistant's conversations are, among Cornflow's routes (cornflow-ui-enterprise). */
+const CHAT_SESSIONS = '/enterprise/agent/sessions/'
+
+/** The plan in force of a DAG on the client's backend: an execution. */
+export interface LatestPlan {
+  executionId: string
+  /** Whether its data is the master data's now; null when the backend does not track it. */
+  upToDate: boolean | null
+}
+
 export class CornflowApi {
   readonly runId: string
   private readonly baseUrl: string
+  /** The backend's root, where the client's own routes (`/external/…`) are. */
+  private readonly backendRoot: string
   private readonly pollMs: number
   private token: string | null = null
+  /** The id of the user the calls are made as, when known (see `useToken`). */
+  private userId: number | null = null
   private readonly instances = new Set<string>()
   private readonly executions = new Set<string>()
   private readonly users = new Set<number>()
+  /** Conversations with the AI assistant to delete when cleaning up (see `adoptChats`). */
+  private readonly chatIds = new Set<string>()
 
   constructor(private readonly options: CornflowApiOptions) {
-    this.baseUrl =
-      options.backendUrl.replace(/\/+$/, '') + (options.cornflowPath ?? '')
+    this.backendRoot = options.backendUrl.replace(/\/+$/, '')
+    this.baseUrl = this.backendRoot + (options.cornflowPath ?? '')
     this.runId = options.runId ?? newRunId()
     this.pollMs = options.pollMs ?? 1000
   }
@@ -271,6 +307,7 @@ export class CornflowApi {
       )
     }
     this.token = content.token
+    this.userId = content.id ?? null
     return content as Session
   }
 
@@ -361,9 +398,13 @@ export class CornflowApi {
     return false
   }
 
-  /** Acts as the user a token belongs to, such as the one a signed-in page holds. */
-  useToken(token: string): void {
+  /**
+   * Acts as the user a token belongs to, such as the one a signed-in page holds, with that user's
+   * id when it is known (the page keeps it as `userId`): `adoptExecutions` needs it.
+   */
+  useToken(token: string, userId?: number): void {
     this.token = token
+    this.userId = userId ?? null
   }
 
   /** Creates an instance of `schema` with `data`. Returns its id. */
@@ -454,6 +495,140 @@ export class CornflowApi {
     return { id: found.id, instanceId: found.instance_id }
   }
 
+  /** The executions and instances the user sees now, to give `adoptExecutions` afterwards. */
+  async seen(): Promise<Seen> {
+    const [executions, instances] = await Promise.all([
+      this.request<{ id: string }[]>('GET', '/execution/'),
+      this.request<{ id: string }[]>('GET', '/instance/'),
+    ])
+    return {
+      executions: new Set(executions.map(({ id }) => id)),
+      instances: new Set(instances.map(({ id }) => id)),
+    }
+  }
+
+  /**
+   * Takes as this client's, to delete when it cleans up, the executions of its user that appeared
+   * since `before`: those the app made by itself, as a recalculation does, whatever their name (a
+   * recalculation of `[e2e] …` keeps it). Their instances too, when new. Returns them, the latest
+   * first.
+   *
+   * Only this client's user's: an admin sees everyone's executions, and one someone else makes in
+   * the meantime is not the test's. The suite runs one test at a time, so none is another test's.
+   */
+  async adoptExecutions(
+    before: Seen,
+  ): Promise<{ id: string; name: string; instanceId: string }[]> {
+    if (this.userId === null) {
+      throw new Error(
+        "[cornflow-e2e] adoptExecutions needs the id of the client's user: sign in with login(), " +
+          'or give useToken() the id with the token.',
+      )
+    }
+    const executions = await this.request<
+      {
+        id: string
+        name?: string
+        instance_id: string
+        user_id?: number
+        created_at?: string
+      }[]
+    >('GET', '/execution/')
+    const made = executions
+      .filter(
+        (execution) =>
+          execution.user_id === this.userId &&
+          !before.executions.has(execution.id),
+      )
+      .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
+    for (const execution of made) {
+      this.executions.add(execution.id)
+      if (!before.instances.has(execution.instance_id))
+        this.instances.add(execution.instance_id)
+    }
+    return made.map((execution) => ({
+      id: execution.id,
+      name: execution.name ?? '',
+      instanceId: execution.instance_id,
+    }))
+  }
+
+  /**
+   * The plan in force of a DAG on the client's backend (`GET /external/plan-latest/`); null when
+   * there is none. Throws a `CornflowApiError` when the backend does not answer the route (any
+   * status but 200 and 404), where the app turns the feature off. `schema` goes as the app sends
+   * it: only when it works on several DAGs (see harness/premium.ts `externalSchema`).
+   *
+   * `upToDate` is what the backend says; the app shows it only with
+   * `latestPlanConfig.enableUpToDateTracking`.
+   */
+  async latestPlan(schema?: string): Promise<LatestPlan | null> {
+    const plan = await this.external<{
+      execution_id?: string | null
+      up_to_date?: boolean | null
+    } | null>('GET', withSchema('/plan-latest/', schema), undefined, [404])
+    if (!plan?.execution_id) return null
+    return { executionId: plan.execution_id, upToDate: plan.up_to_date ?? null }
+  }
+
+  /**
+   * Sets the plan in force of a DAG on the client's backend (`POST /external/plan-latest/`): to
+   * put back the one there was after a test that changed it. There is no way to leave none.
+   */
+  async setLatestPlan(executionId: string, schema?: string): Promise<void> {
+    await this.external('POST', withSchema('/plan-latest/', schema), {
+      execution_id: executionId,
+    })
+  }
+
+  /**
+   * The user's conversations with the AI assistant (`GET /enterprise/agent/sessions/`, the routes
+   * the assistant adds to Cornflow), about `dag` when given. Each user only has their own.
+   */
+  async chats(dag?: string): Promise<ChatSession[]> {
+    const query = dag ? `?dag=${encodeURIComponent(dag)}` : ''
+    const sessions = await this.request<
+      {
+        id: string
+        title?: string
+        dag?: string | null
+        message_count?: number
+      }[]
+    >('GET', `${CHAT_SESSIONS}${query}`)
+    return sessions.map((session) => ({
+      id: session.id,
+      title: session.title ?? '',
+      dag: session.dag ?? null,
+      messageCount: session.message_count ?? 0,
+    }))
+  }
+
+  /** The ids of the user's conversations with the AI assistant now, for `adoptChats` afterwards. */
+  async seenChats(): Promise<Set<string>> {
+    return new Set((await this.chats()).map(({ id }) => id))
+  }
+
+  /**
+   * Takes as this client's, to delete when it cleans up, the conversations with the AI assistant
+   * that the user started since `before`: those a test had the page start. Returns them.
+   */
+  async adoptChats(before: Set<string>): Promise<ChatSession[]> {
+    const started = (await this.chats()).filter(({ id }) => !before.has(id))
+    for (const { id } of started) this.chatIds.add(id)
+    return started
+  }
+
+  /** Deletes a conversation with the AI assistant. Gone already is fine. */
+  async deleteChat(id: string): Promise<void> {
+    await this.request(
+      'DELETE',
+      `${CHAT_SESSIONS}${encodeURIComponent(id)}/`,
+      undefined,
+      [404],
+    )
+    this.chatIds.delete(id)
+  }
+
   /**
    * An execution as the user's list of executions has it: its name, state, config and the state
    * of its solution (`status_code` of its log; -3, as the interface takes it, without a log).
@@ -467,6 +642,8 @@ export class CornflowApi {
     config: Record<string, unknown>
     instanceId: string
     solutionStatus: number
+    /** When it was made, as Cornflow gives it (UTC, without a zone). */
+    createdAt: string
   } | null> {
     const executions = await this.request<
       {
@@ -477,6 +654,7 @@ export class CornflowApi {
         config?: Record<string, unknown> | null
         instance_id: string
         log?: { status_code?: number } | null
+        created_at: string
       }[]
     >('GET', '/execution/')
     const execution = executions.find((candidate) => candidate.id === id)
@@ -488,6 +666,7 @@ export class CornflowApi {
       config: execution.config ?? {},
       instanceId: execution.instance_id,
       solutionStatus: execution.log?.status_code ?? -3,
+      createdAt: execution.created_at,
     }
   }
 
@@ -571,10 +750,19 @@ export class CornflowApi {
     return (await this.schemas(dag)).instance_checks ?? {}
   }
 
+  /**
+   * The JSON schema of the config of an execution of a DAG (`config`): what the app takes the
+   * DAG's solvers and config fields from.
+   */
+  async configSchema(dag: string): Promise<JsonSchema> {
+    return (await this.schemas(dag)).config ?? {}
+  }
+
   private schemas(dag: string): Promise<{
     instance?: JsonSchema
     solution?: JsonSchema
     instance_checks?: JsonSchema
+    config?: JsonSchema
   }> {
     return this.request('GET', `/schema/${dag}/`)
   }
@@ -813,8 +1001,9 @@ export class CornflowApi {
   }
 
   /**
-   * Deletes everything this run created: its executions, its instances and then its users. Goes on
-   * after a failure so that one leftover does not keep the rest, and reports them all at the end.
+   * Deletes everything this run created: its conversations with the AI assistant, its executions,
+   * its instances and then its users. Goes on after a failure so that one leftover does not keep
+   * the rest, and reports them all at the end.
    */
   async cleanup(): Promise<void> {
     const failures: string[] = []
@@ -829,6 +1018,8 @@ export class CornflowApi {
         failures.push(`${what} ${id}: ${(error as Error).message}`)
       }
     }
+    for (const id of [...this.chatIds])
+      await remove('conversation', id, (i) => this.deleteChat(i))
     for (const id of [...this.executions])
       await remove('execution', id, (i) => this.deleteExecution(i))
     for (const id of [...this.instances])
@@ -842,12 +1033,44 @@ export class CornflowApi {
     }
   }
 
-  private async request<T = unknown>(
+  /** A call to Cornflow, as this client's user. */
+  private request<T = unknown>(
     method: string,
     path: string,
     body?: unknown,
     allowedStatuses: number[] = [],
     token: string | null = this.token,
+  ): Promise<T> {
+    return this.send(this.baseUrl, method, path, body, allowedStatuses, token)
+  }
+
+  /**
+   * A call to the client's own backend in front of Cornflow (`<backend>/external/…`), as the app
+   * makes it: with the user's Cornflow session, whether or not Cornflow is behind `/cornflow`.
+   */
+  private external<T = unknown>(
+    method: string,
+    path: string,
+    body?: unknown,
+    allowedStatuses: number[] = [],
+  ): Promise<T> {
+    return this.send(
+      this.backendRoot,
+      method,
+      `/external${path}`,
+      body,
+      allowedStatuses,
+      this.token,
+    )
+  }
+
+  private async send<T>(
+    base: string,
+    method: string,
+    path: string,
+    body: unknown,
+    allowedStatuses: number[],
+    token: string | null,
   ): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json' }
     if (body !== undefined) headers['Content-Type'] = 'application/json'
@@ -855,13 +1078,13 @@ export class CornflowApi {
 
     let response: Response
     try {
-      response = await fetch(this.baseUrl + path, {
+      response = await fetch(base + path, {
         method,
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
       })
     } catch (error) {
-      throw new BackendUnreachableError(this.baseUrl, method, path, error)
+      throw new BackendUnreachableError(base, method, path, error)
     }
     const text = await response.text()
     let content: unknown = text

@@ -6,6 +6,8 @@
 import { expect, test, type Page } from '@playwright/test'
 import { ExecutionState, isExecutionActive } from './cornflowApi'
 import { openFromMenu } from './navigation'
+import { premiumModule } from './premium'
+import type { Deployment } from './run'
 import { allowFor } from './timing'
 import type { DatasetKind, Uat } from './uat'
 
@@ -37,6 +39,27 @@ export async function openCreateExecution(page: Page): Promise<boolean> {
   )
 }
 
+/**
+ * Whether the page sends the files it loads to the client's ETL for `schema` (premium module
+ * `etl`), which reads them its own way, instead of reading them in the browser.
+ */
+export function filesGoToEtl(deployment: Deployment, schema: string): boolean {
+  return premiumModule(deployment, 'etl', schema).active
+}
+
+/**
+ * Whether the data card shows the review of the client's ETL (premium module `etl`): each table
+ * says where it came from, and a table of one record is listed a field a row.
+ */
+export async function showsEtlReview(page: Page): Promise<boolean> {
+  return (
+    (await page
+      .getByTestId('data-card')
+      .getByTestId('table-source-origin')
+      .count()) > 0
+  )
+}
+
 /** Whether the page loads data from files (JSON among them) here. */
 export async function loadsJsonFiles(page: Page): Promise<boolean> {
   const input = page.getByTestId('data-card-file-input')
@@ -45,13 +68,20 @@ export async function loadsJsonFiles(page: Page): Promise<boolean> {
   return !accept || accept.toLowerCase().includes('.json')
 }
 
+/**
+ * The button that loads the data picked: in the card's header, or, where the data may also come
+ * from the database (premium ETL), the one in its middle until there is data.
+ */
+export const loadButton = (page: Page) =>
+  page.getByTestId('data-card-load').or(page.getByTestId('data-card-get-data'))
+
 /** Picks a data file and loads it. Returns whether it ended loaded or with errors. */
 export async function loadDataFile(
   page: Page,
   file: string,
 ): Promise<'loaded' | 'error'> {
   await page.getByTestId('data-card-file-input').setInputFiles(file)
-  await page.getByTestId('data-card-load').click()
+  await loadButton(page).click()
   const card = page.getByTestId('data-card')
   await expect(card).toHaveAttribute('data-load-status', /^(loaded|error)$/, {
     timeout: 60_000,
@@ -238,7 +268,7 @@ export async function loadDataFiles(
   files: string[],
 ): Promise<'loaded' | 'error'> {
   await page.getByTestId('data-card-file-input').setInputFiles(files)
-  await page.getByTestId('data-card-load').click()
+  await loadButton(page).click()
   const card = page.getByTestId('data-card')
   await expect(card).toHaveAttribute('data-load-status', /^(loaded|error)$/, {
     timeout: 60_000,

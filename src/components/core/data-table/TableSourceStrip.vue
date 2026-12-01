@@ -21,6 +21,7 @@
       class="table-source__origin"
       :class="`is-${origin.variant}`"
       data-testid="table-source-origin"
+      :data-variant="origin.variant"
     >
       <CoreIcon :name="ORIGINS[origin.variant].icon" :size="16" class="table-source__icon" />
       <b class="table-source__label">{{ $t(`dataTable.source.variants.${origin.variant}.label`) }}</b>
@@ -31,11 +32,17 @@
         :options="choiceOptions"
         size="small"
         class="table-source__choice"
+        data-testid="table-source-choice"
         @update:model-value="emit('update:sourceChoice', String($event))"
       />
     </div>
 
-    <div v-if="master" class="table-source__master" data-testid="table-source-master">
+    <div
+      v-if="master"
+      class="table-source__master"
+      data-testid="table-source-master"
+      :data-state="master.state"
+    >
       <template v-if="master.state === 'comparing'">
         <CoreSpinner :size="14" />
         <span class="table-source__muted">{{ $t('dataTable.source.master.comparing') }}</span>
@@ -57,6 +64,7 @@
             :label="pill.label"
             :title="pill.title"
             :data-testid="`table-source-pill-${pill.key}`"
+            :data-count="pill.key === 'identical' ? 0 : master[pill.key as 'added' | 'removed' | 'modified']"
           />
         </span>
         <span class="table-source__actions">

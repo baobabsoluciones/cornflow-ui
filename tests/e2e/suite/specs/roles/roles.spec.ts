@@ -42,6 +42,7 @@ import {
   goToRoute,
   leaveMenu,
   openFromMenu,
+  openMenuGroup,
   unfoldMenu,
 } from '../../harness/navigation'
 import {
@@ -52,6 +53,7 @@ import {
   type Deployment,
   type RolePermissions,
   type RunInfo,
+  parametersFor,
 } from '../../harness/run'
 import { readDataset } from '../../harness/uat'
 
@@ -193,8 +195,8 @@ test.describe('roles and permissions', () => {
   }) => {
     const config = deployment.rolesConfig ?? {}
     const configuredDefault =
-      deployment.core.parameters?.defaultView || 'history-execution'
-    const rolesManagement = !!deployment.core.parameters?.enableRolesManagement
+      parametersFor(deployment).defaultView || 'history-execution'
+    const rolesManagement = !!parametersFor(deployment).enableRolesManagement
 
     for (const session of roleSessions(run)) {
       await test.step(`the user of ${session.name}`, async () => {
@@ -240,11 +242,31 @@ test.describe('roles and permissions', () => {
             page.getByTestId('app-drawer-new-execution'),
             `${session.name} ${mayOpen(config, roles, 'project-execution') ? 'can' : 'cannot'} start a new execution`,
           ).toHaveCount(mayOpen(config, roles, 'project-execution') ? 1 : 0)
-          // A platform administrator counts as an admin.
-          await expect(
-            page.getByTestId('drawer-group-admin'),
-            `${session.name} ${admin ? 'has' : 'has no'} administration`,
-          ).toHaveCount(admin && rolesManagement ? 1 : 0)
+          // Administration is for admins only (a platform administrator counts as one). It holds
+          // roles management when that is on, and the pages premium modules add there (the AI
+          // assistant's, for a platform administrator): an admin may have it without the first.
+          const adminGroup = page.getByTestId('drawer-group-admin')
+          if (!admin) {
+            await expect(
+              adminGroup,
+              `${session.name} has no administration`,
+            ).toHaveCount(0)
+          } else if (rolesManagement) {
+            await expect(
+              adminGroup,
+              `${session.name} has administration`,
+            ).toHaveCount(1)
+          } else if (await adminGroup.count()) {
+            const pages = await openMenuGroup(
+              page,
+              'admin',
+              'the administration group',
+            )
+            await expect(
+              pages.and(page.locator(`a[href$="${ROLES_MANAGEMENT}"]`)),
+              `${session.name} has no roles management, which is off`,
+            ).toHaveCount(0)
+          }
           await leaveMenu(page)
 
           // Nor does the address of a forbidden view open it.
@@ -342,7 +364,7 @@ test.describe('roles and permissions', () => {
   test.describe('roles management', () => {
     test.beforeEach(({ deployment, run }) => {
       test.skip(
-        !deployment.core.parameters?.enableRolesManagement,
+        !parametersFor(deployment).enableRolesManagement,
         'enableRolesManagement is off: there is no roles management',
       )
       test.skip(!adminSession(run), 'no user of the run is an admin')
@@ -691,7 +713,7 @@ test.describe('roles and permissions', () => {
         await openRolesManagement(page)
         const add = page.getByTestId('roles-add')
 
-        if (!deployment.core.parameters?.allowEditRoles) {
+        if (!parametersFor(deployment).allowEditRoles) {
           test.info().annotations.push({
             type: 'note',
             description: 'allowEditRoles is off: roles are only listed',

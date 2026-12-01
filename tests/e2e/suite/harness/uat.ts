@@ -16,7 +16,11 @@
  *         },
  *         "solution": "data/solution.json",
  *         "infeasible": { "dataset": "valid", "config": { "solver": "..." } },
- *         "failingSolver": { "dataset": "valid", "config": { "solver": "..." } }
+ *         "failingSolver": { "dataset": "valid", "config": { "solver": "..." } },
+ *         "premium": {
+ *           "etl": { "files": ["data/plan.xlsx"], "preEtlParams": { "week": "2026-W48" } },
+ *           "aiChat": { "question": "..." }
+ *         }
  *       }
  *     }
  *   }
@@ -33,6 +37,15 @@
  *   instead of solving (see harness/executions.ts); without it, they solve for real.
  * - `infeasible` and `failingSolver` (optional): a dataset and the config to add to `config` for an
  *   execution that ends with no solution, and for one whose solver fails.
+ * - `premium` (optional): what the premium modules of cornflow-ui-enterprise need to be tested
+ *   with, where the app has them on (harness/premium.ts):
+ *   - `etl.files`: the files a user loads to create an execution through the client's ETL, relative
+ *     to the UAT file (any kind: Excel, CSV, zip…). Left out, loading files is not tested.
+ *   - `etl.preEtlParams`: the values the user gives the load filters before loading (texts,
+ *     numbers, true or false, or lists of them), by key.
+ *   - `aiChat.question`: a question the AI assistant answers. Each run asks it, a call to its model
+ *     that costs, so the assistant is asked only when it is given; its conversation is deleted at
+ *     the end.
  *
  * The credentials are never in the file: `E2E_USER` and `E2E_PASSWORD` (an admin in `disposable`).
  */
@@ -58,6 +71,24 @@ export interface SchemaData {
   solution?: string
   infeasible?: ExecutionCase
   failingSolver?: ExecutionCase
+  /** What the premium modules are tested with; empty when the app gave nothing for them. */
+  premium: PremiumData
+}
+
+/** A value of a load filter, as the user gives it. */
+export type FilterValue =
+  | string
+  | number
+  | boolean
+  | (string | number | boolean)[]
+
+export interface PremiumData {
+  etl?: {
+    /** Absolute paths of the files to load; empty when only loading from the database is tested. */
+    files: string[]
+    preEtlParams: Record<string, FilterValue>
+  }
+  aiChat?: { question: string }
 }
 
 export interface Uat {
@@ -116,7 +147,7 @@ export function loadUat(file: string): Uat {
           problems.push(`${at} has to be an object`)
           continue
         }
-        const data: SchemaData = { config: {}, datasets: {} }
+        const data: SchemaData = { config: {}, datasets: {}, premium: {} }
         if (isObject(value.config)) data.config = value.config
         else
           problems.push(
@@ -185,6 +216,14 @@ export function loadUat(file: string): Uat {
             }
           }
         }
+
+        if (value.premium !== undefined)
+          data.premium = readPremium(
+            value.premium,
+            `${at}.premium`,
+            dir,
+            problems,
+          )
         uat.schemas[schema] = data
       }
     }
@@ -196,6 +235,78 @@ export function loadUat(file: string): Uat {
     )
   }
   return uat
+}
+
+const isScalar = (value: unknown): value is string | number | boolean =>
+  ['string', 'number', 'boolean'].includes(typeof value)
+
+/** The `premium` section of a schema, adding to `problems` what is wrong in it. */
+function readPremium(
+  value: unknown,
+  at: string,
+  dir: string,
+  problems: string[],
+): PremiumData {
+  const premium: PremiumData = {}
+  if (!isObject(value)) {
+    problems.push(`${at} has to be an object`)
+    return premium
+  }
+
+  const { etl, aiChat } = value
+  if (etl !== undefined) {
+    if (!isObject(etl)) {
+      problems.push(`${at}.etl has to be { "files": […], "preEtlParams": {…} }`)
+    } else {
+      // Empty, or left out, when only loading from the database is tested.
+      const files: string[] = []
+      const listed: unknown = etl.files ?? []
+      if (
+        !Array.isArray(listed) ||
+        listed.some((relative) => typeof relative !== 'string')
+      ) {
+        problems.push(`${at}.etl.files has to be a list of paths`)
+      } else {
+        for (const relative of listed as string[]) {
+          const absolute = path.resolve(dir, relative)
+          if (!fs.existsSync(absolute))
+            problems.push(`${at}.etl.files (${relative}) does not exist`)
+          else files.push(absolute)
+        }
+      }
+
+      const preEtlParams: Record<string, FilterValue> = {}
+      if (etl.preEtlParams !== undefined && !isObject(etl.preEtlParams)) {
+        problems.push(
+          `${at}.etl.preEtlParams has to be an object of values by key`,
+        )
+      } else {
+        for (const [key, param] of Object.entries(etl.preEtlParams ?? {})) {
+          if (
+            isScalar(param) ||
+            (Array.isArray(param) && param.every(isScalar))
+          )
+            preEtlParams[key] = param
+          else
+            problems.push(
+              `${at}.etl.preEtlParams.${key} has to be a text, a number, true or false, or a list of them`,
+            )
+        }
+      }
+      premium.etl = { files, preEtlParams }
+    }
+  }
+
+  if (aiChat !== undefined) {
+    if (
+      !isObject(aiChat) ||
+      typeof aiChat.question !== 'string' ||
+      !aiChat.question.trim()
+    )
+      problems.push(`${at}.aiChat has to be { "question": "…" }`)
+    else premium.aiChat = { question: aiChat.question }
+  }
+  return premium
 }
 
 /** Why a dataset file cannot be used, or nothing when it can. */

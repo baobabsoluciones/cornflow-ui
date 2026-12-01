@@ -182,6 +182,7 @@
         tone="warning"
         :title="$t('createExecution.data.warningTitle')"
         :message="draft.loadWarning"
+        data-testid="data-card-warning"
       />
     </header>
 

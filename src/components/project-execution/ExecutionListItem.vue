@@ -8,6 +8,7 @@
   <div
     :class="['execution-row', { 'is-selected': selected }]"
     data-testid="history-row"
+    :data-execution-id="execution.id"
   >
     <button
       type="button"
@@ -31,6 +32,7 @@
             tone="info"
             icon="mdi-calendar-sync"
             :label="$t('executionTable.replanning')"
+            data-testid="history-row-replanning"
           />
           <CoreBadge
             v-if="currentPlan"
@@ -38,6 +40,7 @@
             tone="warning"
             icon="mdi-star"
             :label="$t('latestPlan.chip.current')"
+            data-testid="history-row-current-plan"
           />
           <span
             v-if="execution.description"

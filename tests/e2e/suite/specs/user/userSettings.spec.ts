@@ -6,6 +6,7 @@
  * Cornflow), so one test goes through it all: the change the server asks for, and the change itself.
  */
 import { test, expect } from '../../harness/fixtures'
+import { parametersFor } from '../../harness/run'
 import { CREATE_EXECUTION } from '../../harness/createExecution'
 import { newPassword } from '../../harness/cornflowApi'
 import { HISTORY, openHistory } from '../../harness/history'
@@ -78,7 +79,7 @@ test.describe('user settings', () => {
     const theme = page.locator('body')
     await openSettings(page)
     const control = page.getByTestId('settings-theme')
-    if (!deployment.core.parameters?.enableDarkMode) {
+    if (!parametersFor(deployment).enableDarkMode) {
       test.info().annotations.push({
         type: 'note',
         description: 'enableDarkMode is off: the app stays light',

@@ -21,12 +21,14 @@ import { fileURLToPath } from 'node:url'
  * The dev server, `.env.test` and the saved sessions are always the app's, so the suite runs
  * against the app's backend, schemas and settings.
  *
- * Packages between core and the app add their own specs as layers (`options.layers`), each
- * copied next to the core suite and run as a project of its own, so one run covers them all:
+ * The suite tests the premium modules of cornflow-ui-enterprise too (`suite/specs/premium/`): an
+ * app built on enterprise needs no layer for them. A package between core and the app may still
+ * add specs of its own as a layer (`options.layers`), copied next to the core suite and run as a
+ * project of its own, so one run covers them all:
  *
- *   core suite          (this package)            → projects `chromium` and `chromium-auth-tests`
- *   enterprise premium  (@cornflow-ui/enterprise)  → project `chromium-enterprise`
- *   the app's own specs                            → project `chromium-app`
+ *   core suite, premium modules included  (this package) → projects `chromium` and `chromium-auth-tests`
+ *   a package's own specs (a layer)                      → the project it names
+ *   the app's own specs                                  → project `chromium-app`
  *
  * Every authenticated project depends on `setup`, which runs once before them and signs the run's
  * users in; `teardown` runs once after them and deletes what the run created.
@@ -96,9 +98,9 @@ function loadConsumerEnv(consumerDir) {
 
 /**
  * @typedef {{
- *   name: string,         // project name, e.g. 'chromium-enterprise'
+ *   name: string,         // project name, e.g. 'chromium-mypackage'
  *   sourceDir: string,    // absolute path of the specs shipped by that layer
- *   mirrorName: string,   // folder under tests/e2e/ to copy them into, e.g. '.cornflow-enterprise'
+ *   mirrorName: string,   // folder under tests/e2e/ to copy them into, e.g. '.cornflow-mypackage'
  *   modules?: string[],   // subset of subfolders to run (e.g. ['latest-plan']); omit for all,
  *                         // pass [] when the app uses none of that layer's modules
  * }} E2ELayer
@@ -110,7 +112,7 @@ function loadConsumerEnv(consumerDir) {
  *   devCommand?: string,       // command that starts the app under test (defaults to its dev server)
  *   baseURL?: string,
  *   consumerSpecDir?: string,  // the app's own specs, run authenticated
- *   layers?: E2ELayer[],       // suites of the packages between core and the app (enterprise…)
+ *   layers?: E2ELayer[],       // specs of packages between core and the app (not needed for enterprise)
  *   envDefaults?: Record<string, string>, // environment for what .env.test and the shell leave unset
  *   overrides?: object,        // any other Playwright setting
  * }} [options]

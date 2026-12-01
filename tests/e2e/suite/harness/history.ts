@@ -2,10 +2,24 @@
  * The execution history of the schema the app is on, as a user goes through it: open it, find an
  * execution by its name, and load it, from its row or from its detail.
  */
-import { expect, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { openFromMenu } from './navigation'
+import type { Deployment } from './run'
 
 export const HISTORY = '/history-execution'
+
+/**
+ * Skips a test that needs executions made in Cornflow listed, when the schema lists its
+ * executions from the backend's own endpoint instead.
+ */
+export function skipOwnList(deployment: Deployment, schema: string): void {
+  const ownList = deployment.frontendConfig?.executions?.[schema]?.get_list
+  test.skip(
+    !!ownList,
+    `${schema} lists its executions from the backend's own ${ownList}, where executions ` +
+      'made in Cornflow may not show',
+  )
+}
 
 /** Opens the history from the side menu and waits until it has loaded. */
 export async function openHistory(page: Page): Promise<void> {
@@ -19,14 +33,17 @@ export const historySearch = (page: Page): Locator =>
 
 /**
  * Looks for `name` in the history (open) and returns its row, once it is the only one: the
- * suite's names are unique.
+ * suite's names are unique. An execution the suite did not make (the plan in force, say) may share
+ * its name with others: given its `id`, the row is that execution's.
  */
 export async function findInHistory(
   page: Page,
   name: string,
+  id?: string,
 ): Promise<Locator> {
   await historySearch(page).fill(name)
-  const row = page.getByTestId('history-row').filter({ hasText: name })
+  let row = page.getByTestId('history-row').filter({ hasText: name })
+  if (id) row = row.and(page.locator(`[data-execution-id="${id}"]`))
   await expect(row, `the history lists "${name}"`).toHaveCount(1)
   return row
 }

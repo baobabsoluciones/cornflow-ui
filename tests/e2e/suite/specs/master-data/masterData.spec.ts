@@ -10,7 +10,6 @@
  * Nothing is changed: master tables are reference data others use, with rules the suite does not
  * know. Where the backend has no frontend automation, the tests are skipped.
  */
-import type { Page } from '@playwright/test'
 import { test, expect } from '../../harness/fixtures'
 import {
   downloadTable,
@@ -21,55 +20,15 @@ import { openHistory } from '../../harness/history'
 import {
   backendList,
   liveMasterData,
+  masterMenuGroups,
+  masterMenuPages,
+  openMasterPage,
   tablesOn,
   urlFriendly,
 } from '../../harness/masterData'
-import { leaveMenu, openMenuGroup, unfoldMenu } from '../../harness/navigation'
+import { leaveMenu } from '../../harness/navigation'
 import type { MasterData, MasterTable } from '../../harness/run'
 import { activeSchema } from '../../harness/schemas'
-
-/** The groups of the side menu with master tables, in their order. */
-async function masterGroups(page: Page): Promise<string[]> {
-  await unfoldMenu(page)
-  return page
-    .getByTestId('app-drawer-general-block')
-    .locator('[data-testid^="drawer-group-master-data"]')
-    .evaluateAll((groups) =>
-      groups.map((group) =>
-        group.getAttribute('data-testid')!.slice('drawer-group-'.length),
-      ),
-    )
-}
-
-/**
- * The pages of master tables of a group of the menu: a page of its own, or its pages, leaving out
- * the app's own pages of a section (`/configuration/section/…`). Opens the group.
- */
-async function pagesOfGroup(page: Page, group: string): Promise<string[]> {
-  await unfoldMenu(page)
-  const own = page.getByTestId(`drawer-group-${group}`).locator(':scope > a')
-  const links = (await own.count()) ? own : await openMenuGroup(page, group)
-  const hrefs = await links.evaluateAll((all) =>
-    all.map((link) => link.getAttribute('href') ?? ''),
-  )
-  return hrefs.filter((href) => !href.includes('/configuration/section/'))
-}
-
-/** Opens a page of a group of the menu, as the user does. */
-async function openPage(
-  page: Page,
-  group: string,
-  href: string,
-): Promise<void> {
-  await unfoldMenu(page)
-  const own = page.getByTestId(`drawer-group-${group}`).locator(':scope > a')
-  const link = (await own.count())
-    ? own
-    : (await openMenuGroup(page, group)).and(page.locator(`a[href="${href}"]`))
-  await link.click()
-  await page.waitForURL((url) => url.href.includes(href))
-  await leaveMenu(page)
-}
 
 test.describe('master tables', () => {
   let masterData: MasterData
@@ -95,7 +54,7 @@ test.describe('master tables', () => {
       tables.some(([, table]) => table.section === id),
     )
     const outside = tables.some(([, table]) => table.section === null)
-    const groups = await masterGroups(page)
+    const groups = await masterMenuGroups(page)
 
     if (!inSections.length) {
       expect(groups, 'one group of master data').toEqual(['master-data'])
@@ -122,10 +81,10 @@ test.describe('master tables', () => {
     )
     const seen = new Set<string>()
 
-    for (const group of await masterGroups(page)) {
-      for (const href of await pagesOfGroup(page, group)) {
+    for (const group of await masterMenuGroups(page)) {
+      for (const href of await masterMenuPages(page, group)) {
         await leaveMenu(page)
-        await openPage(page, group, href)
+        await openMasterPage(page, group, href)
         await forEachTab(page, async (address) => {
           const found = byAddress.get(address)
           expect(
