@@ -14,7 +14,6 @@ Object.defineProperty(import.meta, 'env', {
     VITE_APP_USE_HASH_MODE: 'false',
     VITE_APP_DEFAULT_LANGUAGE: 'en',
     VITE_APP_IS_DEVELOPER_MODE: 'false',
-    VITE_APP_ENABLE_SIGNUP: 'false',
     VITE_APP_AUTH_TYPE: 'cornflow',
   },
   writable: true,
@@ -31,7 +30,6 @@ vi.mock('@cornflow-ui/core/config', () => ({
     useHashMode: false,
     defaultLanguage: 'en',
     isDeveloperMode: false,
-    enableSignup: false,
     valuesJsonPath: '/values.json',
     auth: {
       type: 'cornflow',
@@ -78,8 +76,6 @@ vi.mock('@/app/config', () => ({
 vi.mock('@cornflow-ui/core/utils/assets', () => ({
   mainLogo: 'logo.png',
   fullLogo: 'full_logo.png',
-  baobabLogo: 'baobab_full_logo.png',
-  baobabLogoSmall: 'baobab_logo.png',
   companyLogo: 'company_logo.png',
   googleLogo: 'google_logo.png',
   microsoftLogo: 'microsoft_logo.png',
@@ -141,12 +137,14 @@ const mockExecutionRepository = vi.hoisted(() => ({
 const mockInstanceRepository = vi.hoisted(() => ({
   getInstance: vi.fn(),
   createInstance: vi.fn(),
+  deleteInstance: vi.fn(),
   launchInstanceDataChecks: vi.fn(),
 }))
 
 const mockUserRepository = vi.hoisted(() => ({
   getUserById: vi.fn(),
   changePassword: vi.fn(),
+  resetMfa: vi.fn(),
 }))
 
 const mockLicenceRepository = vi.hoisted(() => ({
@@ -195,6 +193,33 @@ vi.mock('@cornflow-ui/core/repositories/VersionRepository', () => ({
 
 // Mock utility modules - keeping only the ones that exist
 
+/** A loaded execution the backend gives in parts by plant, showing `value`; or not in parts with null. */
+function executionInParts(executionId: string, value: string | null): LoadedExecution {
+  return new LoadedExecution({
+    experiment: {} as any,
+    executionId,
+    name: 'In parts',
+    description: '',
+    createdAt: '2023-01-01T00:00:00Z',
+    state: 1,
+    message: '',
+    config: {},
+    dataFilter:
+      value === null
+        ? null
+        : {
+            param: 'plant',
+            title: 'Plant',
+            value,
+            options: [
+              { value: 'P1', label: 'North' },
+              { value: 'P2', label: 'South' },
+            ],
+            tables: { instance: ['demand'], solution: [] },
+          },
+  })
+}
+
 describe('General Store', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -218,7 +243,6 @@ describe('General Store', () => {
       expect(store.autoLoadInterval).toBeNull()
       expect(store.isDrawerPinned).toBe(false)
       expect(store.uploadComponentKey).toBe(0)
-      expect(store.tabBarKey).toBe(0)
       expect(store.cornflowVersion).toBe('')
       expect(store.configurations).toBeNull()
       expect(store.rawConfigurations).toBeNull()
@@ -291,16 +315,49 @@ describe('General Store', () => {
     })
 
     test('changeUserPassword successfully', async () => {
-      mockUserRepository.changePassword.mockResolvedValue(true)
+      mockUserRepository.changePassword.mockResolvedValue({ success: true })
+      sessionStorage.setItem('pwdChangeRequired', 'true')
 
       const store = useGeneralStore()
-      const result = await store.changeUserPassword('user123', 'newpassword')
+      const result = await store.changeUserPassword('user123', 'newpassword', 'oldpassword')
 
-      expect(result).toBe(true)
+      expect(result).toEqual({ success: true })
       expect(mockUserRepository.changePassword).toHaveBeenCalledWith(
         'user123',
         'newpassword',
+        'oldpassword',
       )
+      expect(sessionStorage.getItem('pwdChangeRequired')).toBeNull()
+    })
+
+    test('changeUserPassword refused keeps a forced change pending', async () => {
+      mockUserRepository.changePassword.mockResolvedValue({ success: false, message: 'Reused' })
+      sessionStorage.setItem('pwdChangeRequired', 'true')
+
+      const store = useGeneralStore()
+      const result = await store.changeUserPassword('user123', 'newpassword', 'oldpassword')
+
+      expect(result).toEqual({ success: false, message: 'Reused' })
+      expect(sessionStorage.getItem('pwdChangeRequired')).toBe('true')
+      sessionStorage.removeItem('pwdChangeRequired')
+    })
+
+    test('resetUserMfa turns off the two-factor authentication of a user', async () => {
+      mockUserRepository.resetMfa.mockResolvedValue(true)
+
+      const store = useGeneralStore()
+
+      expect(await store.resetUserMfa('7')).toBe(true)
+      expect(mockUserRepository.resetMfa).toHaveBeenCalledWith('7')
+    })
+
+    test('resetUserMfa that fails resolves to false', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      mockUserRepository.resetMfa.mockRejectedValue(new Error('offline'))
+
+      const store = useGeneralStore()
+
+      expect(await store.resetUserMfa('7')).toBe(false)
     })
 
     test('setSchema successfully', async () => {
@@ -331,6 +388,7 @@ describe('General Store', () => {
         'test_dag',
         '2023-01-01T00:00:00.000Z',
         '2023-01-01T23:59:59.999Z',
+        {},
       )
     })
 
@@ -349,7 +407,28 @@ describe('General Store', () => {
         'test_dag',
         null,
         null,
+        {},
       )
+    })
+
+    test('fetchRecentExecutions asks for the latest without dates nor history filters, newest first', async () => {
+      mockExecutionRepository.getExecutions.mockResolvedValue([
+        { id: 'old', createdAt: '2026-10-19T08:50:00Z' },
+        { id: 'new', createdAt: '2026-10-26T10:42:00Z' },
+      ])
+
+      const store = useGeneralStore()
+      const result = await store.fetchRecentExecutions()
+
+      expect(result.map((e: any) => e.id)).toEqual(['new', 'old'])
+      expect(mockExecutionRepository.getExecutions).toHaveBeenCalledWith('test_dag', null, null)
+    })
+
+    test('fetchRecentExecutions gives an empty list when the request fails', async () => {
+      mockExecutionRepository.getExecutions.mockRejectedValue(new Error('down'))
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      expect(await useGeneralStore().fetchRecentExecutions()).toEqual([])
     })
 
     test('fetchLoadedExecution successfully', async () => {
@@ -405,6 +484,18 @@ describe('General Store', () => {
         '123',
         { solution: 'data' },
       )
+    })
+
+    test('deleteInstance tells whether the instance was deleted', async () => {
+      const store = useGeneralStore()
+
+      mockInstanceRepository.deleteInstance.mockResolvedValue(true)
+      expect(await store.deleteInstance('abc')).toBe(true)
+      expect(mockInstanceRepository.deleteInstance).toHaveBeenCalledWith('abc')
+
+      mockInstanceRepository.deleteInstance.mockRejectedValue(new Error('network down'))
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      expect(await store.deleteInstance('abc')).toBe(false)
     })
 
     test('deleteExecution and update store state', async () => {
@@ -526,15 +617,16 @@ describe('General Store', () => {
       mockInstanceRepository.getInstance.mockResolvedValue(mockInstance)
 
       const store = useGeneralStore()
-      const result = await store.getInstanceDataChecksById('123', {
+      const result = await store.getInstanceDataChecksById('123', 'dag_a', {
         horizon_days: 3,
       })
 
       expect(result).toEqual(mockInstance)
-      // The execution config is passed straight through to the data-check request.
+      // The instance's DAG and the execution config are passed straight through to the
+      // data-check request.
       expect(
         mockInstanceRepository.launchInstanceDataChecks,
-      ).toHaveBeenCalledWith('123', { horizon_days: 3 })
+      ).toHaveBeenCalledWith('123', 'dag_a', { horizon_days: 3 })
       expect(mockExecutionRepository.loadExecution).toHaveBeenCalledWith(
         'exec123',
       )
@@ -560,7 +652,7 @@ describe('General Store', () => {
       // Use fake timers to control setTimeout
       vi.useFakeTimers()
 
-      const resultPromise = store.getInstanceDataChecksById('123')
+      const resultPromise = store.getInstanceDataChecksById('123', 'dag_a')
 
       // Advance timers to trigger the timeout
       await vi.advanceTimersByTimeAsync(3000)
@@ -585,7 +677,7 @@ describe('General Store', () => {
       const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
       const store = useGeneralStore()
-      const result = await store.getInstanceDataChecksById('123')
+      const result = await store.getInstanceDataChecksById('123', 'dag_a')
 
       expect(result).toBeNull()
       expect(consoleSpy).toHaveBeenCalledWith(
@@ -603,7 +695,7 @@ describe('General Store', () => {
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
       const store = useGeneralStore()
-      const result = await store.getInstanceDataChecksById('123')
+      const result = await store.getInstanceDataChecksById('123', 'dag_a')
 
       expect(result).toBeNull()
       expect(consoleSpy).toHaveBeenCalledWith(
@@ -659,16 +751,6 @@ describe('General Store', () => {
       store.incrementUploadComponentKey()
 
       expect(store.uploadComponentKey).toBe(initialKey + 1)
-    })
-
-    test('incrementTabBarKey increments and returns key', () => {
-      const store = useGeneralStore()
-      const initialKey = store.tabBarKey
-
-      const returnedKey = store.incrementTabBarKey()
-
-      expect(returnedKey).toBe(initialKey)
-      expect(store.tabBarKey).toBe(initialKey + 1)
     })
   })
 
@@ -762,54 +844,17 @@ describe('General Store', () => {
       expect(solvers).toEqual(['solver1', 'solver2'])
     })
 
-    test('getLoadedExecutionTabs returns formatted execution tabs with correct icons and loading states', () => {
+    test('getLoadedExecutionTabs gives each loaded execution its id, name, state and solution state', () => {
       const store = useGeneralStore()
       store.loadedExecutions = [
-        { executionId: '1', name: 'Completed', state: 1 },
-        { executionId: '2', name: 'Running', state: 0 },
-        { executionId: '3', name: 'Failed', state: -1 },
-        { executionId: '4', name: 'Not Run', state: -4 },
-        { executionId: '5', name: 'Queued', state: -7 },
+        { executionId: '1', name: 'Finished', state: 1, solutionState: { status_code: 2 } },
+        { executionId: '2', name: 'Running', state: 0, solutionState: null },
       ] as LoadedExecution[]
 
-      const tabs = store.getLoadedExecutionTabs
-
-      expect(tabs).toHaveLength(5)
-      expect(tabs[0]).toEqual({
-        value: '1',
-        text: 'Completed',
-        icon: 'mdi-checkbox-marked',
-        loading: false,
-        selected: false,
-      })
-      expect(tabs[1]).toEqual({
-        value: '2',
-        text: 'Running',
-        icon: 'mdi-loading',
-        loading: true,
-        selected: false,
-      })
-      expect(tabs[2]).toEqual({
-        value: '3',
-        text: 'Failed',
-        icon: 'mdi-close-box',
-        loading: false,
-        selected: false,
-      })
-      expect(tabs[3]).toEqual({
-        value: '4',
-        text: 'Not Run',
-        icon: 'mdi-checkbox-marked',
-        loading: false,
-        selected: false,
-      })
-      expect(tabs[4]).toEqual({
-        value: '5',
-        text: 'Queued',
-        icon: 'mdi-loading',
-        loading: true,
-        selected: false,
-      })
+      expect(store.getLoadedExecutionTabs).toEqual([
+        { value: '1', text: 'Finished', state: 1, solutionStatusCode: 2 },
+        { value: '2', text: 'Running', state: 0, solutionStatusCode: null },
+      ])
     })
 
     test('getNotifications returns notifications array', () => {
@@ -928,9 +973,9 @@ describe('General Store', () => {
       )
 
       const store = useGeneralStore()
-      const result = await store.changeUserPassword('user123', 'newpassword')
+      const result = await store.changeUserPassword('user123', 'newpassword', 'oldpassword')
 
-      expect(result).toBe(false)
+      expect(result).toEqual({ success: false })
       expect(consoleSpy).toHaveBeenCalledWith(
         'Error changing password',
         expect.any(Error),
@@ -1025,26 +1070,17 @@ describe('General Store', () => {
       consoleSpy.mockRestore()
     })
 
-    test('createExecution handles error and returns false', async () => {
+    test('createExecution passes on the error of the backend', async () => {
       const store = useGeneralStore()
-      const consoleError = vi
-        .spyOn(console, 'error')
-        .mockImplementation(() => {})
       const execution = { id: '1', name: 'Test Execution' }
 
       mockExecutionRepository.createExecution.mockRejectedValue(
-        new Error('Failed to create'),
+        new Error('The orchestrator is not reachable'),
       )
 
-      const result = await store.createExecution(execution)
-
-      expect(result).toBe(false)
-      expect(consoleError).toHaveBeenCalledWith(
-        'Error creating execution',
-        expect.any(Error),
+      await expect(store.createExecution(execution)).rejects.toThrow(
+        'The orchestrator is not reachable',
       )
-
-      consoleError.mockRestore()
     })
 
     test('uploadSolutionData handles error', async () => {
@@ -1091,6 +1127,7 @@ describe('General Store', () => {
         '123',
         false,
         false,
+        null,
       )
     })
 
@@ -1104,6 +1141,7 @@ describe('General Store', () => {
         '123',
         true,
         false,
+        null,
       )
     })
 
@@ -1117,6 +1155,7 @@ describe('General Store', () => {
         '123',
         false,
         true,
+        null,
       )
     })
 
@@ -1162,6 +1201,7 @@ describe('General Store', () => {
       )
       expect(mockExecutionRepository.loadExecution).toHaveBeenCalledWith(
         execution.executionId,
+        null,
       )
       expect(store.loadedExecutions[0]).toEqual(updatedExecution)
     })
@@ -1256,6 +1296,25 @@ describe('General Store', () => {
         'admin',
       ])
       expect(store.isAdmin).toBe(true)
+      expect(store.isPlatformAdmin).toBe(false)
+    })
+
+    test('a platform administrator is an administrator too', async () => {
+      const store = useGeneralStore()
+      const session = await import('@cornflow-ui/core/services/AuthService')
+      vi.mocked(session.default.getUserId).mockReturnValue('7' as any)
+      mockUserRepository.getUserById.mockResolvedValue({ id: '7', roles: [] })
+      store.roleRepository = {
+        getAllUserRoleAssignments: vi.fn().mockResolvedValue([
+          { user_id: 7, role_id: 903, role: 'platform_admin' },
+        ]),
+      } as any
+
+      await store.fetchUser()
+
+      expect(store.isAdmin).toBe(true)
+      expect(store.isPlatformAdmin).toBe(true)
+      sessionStorage.removeItem('isPlatformAdmin')
     })
   })
 
@@ -1278,10 +1337,48 @@ describe('General Store', () => {
       expect(store.historical.errorMessage).toBe('create-hist-fail')
     })
 
+    test('starts the data-check KPIs with the DAG of the execution it created', async () => {
+      const store = useGeneralStore()
+      const execRepo = {
+        createHistoricalKpisExecution: vi.fn().mockResolvedValue('h1'),
+        getExecutionSchema: vi.fn().mockResolvedValue('dag_b'),
+        startDataCheckKpisForExecution: vi.fn().mockResolvedValue(undefined),
+        loadExecution: vi.fn().mockResolvedValue({ state: -1 }),
+      }
+      store.executionRepository = execRepo as any
+
+      await store.runHistoricalKpiFlow('2024-01-01', '2024-01-31')
+
+      expect(execRepo.getExecutionSchema).toHaveBeenCalledWith('h1')
+      expect(execRepo.startDataCheckKpisForExecution).toHaveBeenCalledWith(
+        'h1',
+        'dag_b',
+      )
+    })
+
+    test('an execution whose DAG cannot be read sets error banner', async () => {
+      const store = useGeneralStore()
+      const execRepo = {
+        createHistoricalKpisExecution: vi.fn().mockResolvedValue('h1'),
+        getExecutionSchema: vi
+          .fn()
+          .mockRejectedValue(new Error('schema-fail')),
+        startDataCheckKpisForExecution: vi.fn(),
+      }
+      store.executionRepository = execRepo as any
+
+      await store.runHistoricalKpiFlow('2024-01-01', '2024-01-31')
+
+      expect(execRepo.startDataCheckKpisForExecution).not.toHaveBeenCalled()
+      expect(store.historical.bannerMode).toBe('error')
+      expect(store.historical.errorMessage).toBe('schema-fail')
+    })
+
     test('data-check error sets error banner', async () => {
       const store = useGeneralStore()
       const execRepo = {
         createHistoricalKpisExecution: vi.fn().mockResolvedValue('h1'),
+        getExecutionSchema: vi.fn().mockResolvedValue('dag_a'),
         startDataCheckKpisForExecution: vi
           .fn()
           .mockRejectedValue(new Error('dc-fail')),
@@ -1298,6 +1395,7 @@ describe('General Store', () => {
       const store = useGeneralStore()
       const execRepo = {
         createHistoricalKpisExecution: vi.fn().mockResolvedValue('h1'),
+        getExecutionSchema: vi.fn().mockResolvedValue('dag_a'),
         startDataCheckKpisForExecution: vi.fn().mockResolvedValue(undefined),
         loadExecution: vi.fn().mockResolvedValue({
           state: 1,
@@ -1320,6 +1418,7 @@ describe('General Store', () => {
       const store = useGeneralStore()
       const execRepo = {
         createHistoricalKpisExecution: vi.fn().mockResolvedValue('h1'),
+        getExecutionSchema: vi.fn().mockResolvedValue('dag_a'),
         startDataCheckKpisForExecution: vi.fn().mockResolvedValue(undefined),
         loadExecution: vi.fn().mockResolvedValue({ state: -1 }),
       }
@@ -1335,6 +1434,7 @@ describe('General Store', () => {
       const store = useGeneralStore()
       const execRepo = {
         createHistoricalKpisExecution: vi.fn().mockResolvedValue('h1'),
+        getExecutionSchema: vi.fn().mockResolvedValue('dag_a'),
         startDataCheckKpisForExecution: vi.fn().mockResolvedValue(undefined),
         loadExecution: vi.fn().mockResolvedValue({
           state: 1,
@@ -1357,6 +1457,7 @@ describe('General Store', () => {
       const store = useGeneralStore()
       const execRepo = {
         createHistoricalKpisExecution: vi.fn().mockResolvedValue('h1'),
+        getExecutionSchema: vi.fn().mockResolvedValue('dag_a'),
         startDataCheckKpisForExecution: vi.fn().mockResolvedValue(undefined),
         loadExecution: vi.fn().mockResolvedValue({
           state: 1,
@@ -1378,6 +1479,7 @@ describe('General Store', () => {
       const store = useGeneralStore()
       const execRepo = {
         createHistoricalKpisExecution: vi.fn().mockResolvedValue('h1'),
+        getExecutionSchema: vi.fn().mockResolvedValue('dag_a'),
         startDataCheckKpisForExecution: vi.fn().mockResolvedValue(undefined),
         loadExecution: vi
           .fn()
@@ -1481,6 +1583,104 @@ describe('General Store', () => {
       expect(stopSpy).toHaveBeenCalled()
       consoleSpy.mockRestore()
     })
+
+    test('reads an execution given in parts for the value it shows', async () => {
+      const store = useGeneralStore()
+      const execRepo = {
+        getExecutionState: vi.fn().mockResolvedValue({ state: 1 }),
+        loadExecution: vi.fn().mockResolvedValue({ executionId: 'r1', state: 1 }),
+      }
+      store.executionRepository = execRepo as any
+      vi.spyOn(store, 'addLoadedExecution').mockImplementation(() => {})
+
+      await store.refreshRunningExecution(
+        executionInParts('r1', 'P2'),
+      )
+
+      expect(execRepo.loadExecution).toHaveBeenCalledWith('r1', {
+        param: 'plant',
+        value: 'P2',
+      })
+    })
+  })
+
+  describe('setExecutionDataFilterValue', () => {
+    test('reads the execution again for the value picked, with the tables picked on it', async () => {
+      const store = useGeneralStore()
+      const current = executionInParts('e1', 'P1')
+      current.setSelectedTablePreference('demand', 'instance')
+      const reread = executionInParts('e1', 'P2')
+      const execRepo = { loadExecution: vi.fn().mockResolvedValue(reread) }
+      store.executionRepository = execRepo as any
+      vi.spyOn(store, 'autoLoadExecutions').mockImplementation(async () => {})
+      store.loadedExecutions = [current]
+      store.selectedExecution = current
+
+      const result = await store.setExecutionDataFilterValue('e1', 'P2')
+
+      expect(result).toBe(true)
+      expect(execRepo.loadExecution).toHaveBeenCalledWith('e1', {
+        param: 'plant',
+        value: 'P2',
+      })
+      expect(store.loadedExecutions).toEqual([reread])
+      expect(store.selectedExecution).toBe(reread)
+      expect(reread.getSelectedTablePreference('instance')).toBe('demand')
+    })
+
+    test('does not read the value it already shows', async () => {
+      const store = useGeneralStore()
+      const execRepo = { loadExecution: vi.fn() }
+      store.executionRepository = execRepo as any
+      store.loadedExecutions = [executionInParts('e1', 'P1')]
+
+      await expect(store.setExecutionDataFilterValue('e1', 'P1')).resolves.toBe(true)
+      expect(execRepo.loadExecution).not.toHaveBeenCalled()
+    })
+
+    test('an execution not given in parts is not read again', async () => {
+      const store = useGeneralStore()
+      const execRepo = { loadExecution: vi.fn() }
+      store.executionRepository = execRepo as any
+      store.loadedExecutions = [executionInParts('e1', null)]
+
+      await expect(store.setExecutionDataFilterValue('e1', 'P2')).resolves.toBe(false)
+      expect(execRepo.loadExecution).not.toHaveBeenCalled()
+    })
+
+    test('keeps the execution as it was when it cannot be read', async () => {
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const store = useGeneralStore()
+      const current = executionInParts('e1', 'P1')
+      store.executionRepository = {
+        loadExecution: vi.fn().mockRejectedValue(new Error('read-fail')),
+      } as any
+      store.loadedExecutions = [current]
+      store.selectedExecution = current
+
+      const result = await store.setExecutionDataFilterValue('e1', 'P2')
+
+      expect(result).toBe(false)
+      expect(store.selectedExecution?.dataFilter?.value).toBe('P1')
+      expect(store.loadedExecutions.map((e) => e.dataFilter?.value)).toEqual(['P1'])
+      expect(consoleSpy).toHaveBeenCalled()
+      consoleSpy.mockRestore()
+    })
+
+    test('downloads the part an execution shows', async () => {
+      const store = useGeneralStore()
+      store.loadedExecutions = [executionInParts('e1', 'P2')]
+      mockExecutionRepository.getDataToDownload.mockResolvedValue(undefined)
+
+      await store.getDataToDownload('e1', true, false)
+
+      expect(mockExecutionRepository.getDataToDownload).toHaveBeenCalledWith(
+        'e1',
+        true,
+        false,
+        { param: 'plant', value: 'P2' },
+      )
+    })
   })
 
   describe('User access getters', () => {
@@ -1532,25 +1732,78 @@ describe('General Store', () => {
       store.applySchemaConfigToAppConfig()
       expect(store.appConfig.parameters.executionSolvers).toBe(before)
     })
+
+    describe('with app config fields that read from the instance', () => {
+      const timeLimitFromInstance = {
+        key: 'phaseTimeLimit',
+        title: 'configParams.phaseTimeLimit',
+        type: 'number',
+        source: 'parameters',
+        param: 'time_limit',
+        lookupType: 'arrayByValue',
+        lookupParam: 'PARAM_ID',
+        lookupValue: 'VALUE',
+      }
+      const schemaConfig = {
+        config: {
+          properties: {
+            solver: { enum: ['mip.gurobi'] },
+            timeLimit: { type: 'number' },
+            cornflow: { type: 'boolean' },
+          },
+        },
+      } as any
+
+      test('keeps them next to the schema fields', () => {
+        const store = useGeneralStore()
+        store.appConfigFields = [timeLimitFromInstance]
+        store.schemaConfig = schemaConfig
+
+        store.applySchemaConfigToAppConfig()
+
+        expect(
+          store.appConfig.parameters.configFields.map((f: any) => f.key),
+        ).toEqual(['timeLimit', 'cornflow', 'phaseTimeLimit'])
+        expect(store.appConfig.parameters.configFields[2]).toEqual(
+          timeLimitFromInstance,
+        )
+      })
+
+      test('gives the same fields when the schema is applied again', () => {
+        const store = useGeneralStore()
+        store.appConfigFields = [timeLimitFromInstance]
+        store.schemaConfig = schemaConfig
+
+        store.applySchemaConfigToAppConfig()
+        const firstFields = store.appConfig.parameters.configFields
+        store.applySchemaConfigToAppConfig()
+
+        expect(store.appConfig.parameters.configFields).toEqual(firstFields)
+      })
+    })
   })
 
   describe('setConfigurations', () => {
-    test('builds raw configurations from the premium master-data hook + schema repo', async () => {
+    test('builds raw configurations from the premium master-data hook + the loaded schema', async () => {
       const store = useGeneralStore()
       mockLoadPremiumMasterDataConfig.mockResolvedValue({
         config: { md: { title: 'MD' } },
         sections: [{ key: 's', order: 1 }],
         groups: [{ key: 'g', order: 1 }],
       })
-      const repo = {
-        getInstanceTables: vi.fn().mockResolvedValue({ in: {} }),
-        getSolutionTables: vi.fn().mockResolvedValue({ out: {} }),
-      }
-      store.schemaRepository = repo as any
+      const table = { type: 'array', items: { type: 'object', properties: {} } }
+      store.schemaConfig = {
+        name: 'test_dag',
+        instanceSchema: { properties: { in: table } },
+        solutionSchema: { properties: { out: table } },
+      } as any
 
       await store.setConfigurations()
 
-      expect(store.rawConfigurations).toBeTruthy()
+      expect(Object.keys(store.rawConfigurations?.inputData ?? {})).toEqual(['in'])
+      expect(Object.keys(store.rawConfigurations?.resultsData ?? {})).toEqual([
+        'out',
+      ])
       expect(store.masterDataSections).toEqual([{ key: 's', order: 1 }])
       expect(store.masterDataGroups).toEqual([{ key: 'g', order: 1 }])
       expect(store.configurations).not.toBeNull()
@@ -1560,11 +1813,6 @@ describe('General Store', () => {
       const store = useGeneralStore()
       // No frontend-automation module registered: hook returns null.
       mockLoadPremiumMasterDataConfig.mockResolvedValue(null)
-      const repo = {
-        getInstanceTables: vi.fn().mockResolvedValue({ in: {} }),
-        getSolutionTables: vi.fn().mockResolvedValue({ out: {} }),
-      }
-      store.schemaRepository = repo as any
 
       await store.setConfigurations()
 
@@ -1573,15 +1821,10 @@ describe('General Store', () => {
       expect(store.masterDataGroups).toBeNull()
     })
 
-    test('falls back to empty config when all sources reject', async () => {
+    test('falls back to empty config when master data rejects and no schema is loaded', async () => {
       const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
       const store = useGeneralStore()
       mockLoadPremiumMasterDataConfig.mockRejectedValue(new Error('no fa'))
-      const repo = {
-        getInstanceTables: vi.fn().mockRejectedValue(new Error('no in')),
-        getSolutionTables: vi.fn().mockRejectedValue(new Error('no out')),
-      }
-      store.schemaRepository = repo as any
 
       await store.setConfigurations()
 

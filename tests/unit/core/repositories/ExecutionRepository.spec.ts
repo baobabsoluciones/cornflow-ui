@@ -2,6 +2,7 @@ import { describe, test, expect, vi, beforeEach } from 'vitest'
 import ExecutionRepository, {
   ExecutionFilesRegenerationError,
 } from '@cornflow-ui/core/repositories/ExecutionRepository'
+import { LoadedExecution } from '@cornflow-ui/core/models/LoadedExecution'
 
 // Mock the API client
 vi.mock('@cornflow-ui/core/api/Api', () => ({
@@ -30,6 +31,8 @@ const storeState = {
     instanceChecksSchema: {},
   },
   getSchemaName: 'test-schema',
+  /** The answer of GET /external/frontend-config/; null reads every execution from Cornflow. */
+  frontendConfig: null as Record<string, any> | null,
 }
 
 vi.mock('@cornflow-ui/core/stores/general', () => ({
@@ -39,6 +42,7 @@ vi.mock('@cornflow-ui/core/stores/general', () => ({
 // Mock InstanceRepository
 const mockInstanceRepo = vi.hoisted(() => ({
   getInstance: vi.fn(),
+  getInstanceData: vi.fn(),
   createInstance: vi.fn(),
 }))
 
@@ -63,6 +67,15 @@ vi.mock('@cornflow-ui/core/models/LoadedExecution', () => ({
   LoadedExecution: vi.fn()
 }))
 
+// Executions list source: Cornflow's GET /execution/ unless a test points it elsewhere.
+const mockResolveExecutionsListEndpoint = vi.hoisted(() =>
+  vi.fn(() => ({ path: '/execution/', isExternal: false })),
+)
+vi.mock('@cornflow-ui/core/utils/executionFilters', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@cornflow-ui/core/utils/executionFilters')>()),
+  resolveExecutionsListEndpoint: mockResolveExecutionsListEndpoint,
+}))
+
 describe('ExecutionRepository', () => {
   let repository: ExecutionRepository
   let mockClient: any
@@ -78,6 +91,8 @@ describe('ExecutionRepository', () => {
     
     // Reset mocks
     vi.clearAllMocks()
+    storeState.frontendConfig = null
+    storeState.getSchemaName = 'test-schema'
     
     repository = new ExecutionRepository()
   })
@@ -112,12 +127,17 @@ describe('ExecutionRepository', () => {
 
       const result = await repository.getExecutions('test-schema', '2023-01-01', '2023-01-31')
 
-      expect(mockClient.get).toHaveBeenCalledWith('/execution/', {
-        schema: 'test-schema',
-        limit: 100,
-        creation_date_gte: '2023-01-01',
-        creation_date_lte: '2023-01-31'
-      })
+      expect(mockClient.get).toHaveBeenCalledWith(
+        '/execution/',
+        {
+          schema: 'test-schema',
+          limit: 100,
+          creation_date_gte: '2023-01-01',
+          creation_date_lte: '2023-01-31',
+        },
+        {},
+        false,
+      )
       expect(result).toBeDefined()
     })
 
@@ -130,10 +150,42 @@ describe('ExecutionRepository', () => {
 
       await repository.getExecutions('test-schema', '', '')
 
-      expect(mockClient.get).toHaveBeenCalledWith('/execution/', {
-        schema: 'test-schema',
-        limit: 15
+      expect(mockClient.get).toHaveBeenCalledWith(
+        '/execution/',
+        { schema: 'test-schema', limit: 15 },
+        {},
+        false,
+      )
+    })
+
+    test('sends the picked history filters as query parameters', async () => {
+      mockClient.get.mockResolvedValue({ status: 200, content: [] })
+
+      await repository.getExecutions('test-schema', '', '', { plant_id: '101' })
+
+      expect(mockClient.get).toHaveBeenCalledWith(
+        '/execution/',
+        { plant_id: '101', schema: 'test-schema', limit: 15 },
+        {},
+        false,
+      )
+    })
+
+    test('requests the list from executionsListEndpoint when the app declares one', async () => {
+      mockResolveExecutionsListEndpoint.mockReturnValueOnce({
+        path: '/executions/',
+        isExternal: true,
       })
+      mockClient.get.mockResolvedValue({ status: 200, content: [] })
+
+      await repository.getExecutions('test-schema', '', '', { plant_id: '101' })
+
+      expect(mockClient.get).toHaveBeenCalledWith(
+        '/executions/',
+        { plant_id: '101', schema: 'test-schema', limit: 15 },
+        {},
+        true,
+      )
     })
 
     test('should handle missing log data', async () => {
@@ -208,12 +260,74 @@ describe('ExecutionRepository', () => {
         content: mockExecutionResponse
       }
       mockClient.get.mockResolvedValue(mockResponse)
-      mockInstanceRepo.getInstance.mockResolvedValue(mockInstance)
+      mockInstanceRepo.getInstanceData.mockResolvedValue({ instance: mockInstance, dataFilter: null })
 
       const result = await repository.loadExecution('test-id')
 
-      expect(mockClient.get).toHaveBeenCalledWith('/execution/test-id/data/')
-      expect(mockInstanceRepo.getInstance).toHaveBeenCalledWith('test-instance-id')
+      expect(mockClient.get).toHaveBeenCalledWith('/execution/test-id/data/', {}, {}, false)
+      expect(mockInstanceRepo.getInstanceData).toHaveBeenCalledWith('test-instance-id', {
+        path: '/instance/test-instance-id/data/',
+        isExternal: false,
+      }, {})
+      expect(LoadedExecution).toHaveBeenCalledWith(expect.objectContaining({ solutionState: null }))
+    })
+
+    test('the loaded execution keeps the solver log status as its solution state', async () => {
+      mockClient.get.mockResolvedValue({
+        status: 200,
+        content: { ...mockExecutionResponse, log: { status: 'Optimal', status_code: 1, sol_code: 1 } },
+      })
+      mockInstanceRepo.getInstanceData.mockResolvedValue({ instance: mockInstance, dataFilter: null })
+
+      await repository.loadExecution('test-id')
+
+      expect(LoadedExecution).toHaveBeenCalledWith(
+        expect.objectContaining({ solutionState: { status: 'Optimal', status_code: 1, sol_code: 1 } }),
+      )
+    })
+
+    test('the loaded execution keeps who launched it and when it finished, from the details', async () => {
+      mockClient.get.mockImplementation(async (url: string) =>
+        url === '/execution/test-id/'
+          ? {
+              status: 200,
+              content: {
+                id: 'test-id',
+                updated_at: '2023-01-01T00:05:00Z',
+                username: 'agarcia',
+                first_name: 'ana',
+                last_name: 'garcia',
+              },
+            }
+          : { status: 200, content: mockExecutionResponse },
+      )
+      mockInstanceRepo.getInstanceData.mockResolvedValue({ instance: mockInstance, dataFilter: null })
+
+      await repository.loadExecution('test-id')
+
+      expect(mockClient.get).toHaveBeenCalledWith('/execution/test-id/', {}, {}, false)
+      expect(LoadedExecution).toHaveBeenCalledWith(
+        expect.objectContaining({
+          finishedAt: '2023-01-01T00:05:00Z',
+          userName: 'agarcia',
+          userFullName: 'Ana Garcia',
+        }),
+      )
+    })
+
+    test('loads the execution without its user when the details do not answer', async () => {
+      mockClient.get.mockImplementation(async (url: string) =>
+        url === '/execution/test-id/'
+          ? { status: 403, content: {} }
+          : { status: 200, content: mockExecutionResponse },
+      )
+      mockInstanceRepo.getInstanceData.mockResolvedValue({ instance: mockInstance, dataFilter: null })
+
+      await repository.loadExecution('test-id')
+
+      expect(LoadedExecution).toHaveBeenCalledWith(
+        expect.objectContaining({ finishedAt: null, userName: null, userFullName: null }),
+      )
     })
 
     test('should throw error when instance loading fails', async () => {
@@ -222,7 +336,7 @@ describe('ExecutionRepository', () => {
         content: mockExecutionResponse
       }
       mockClient.get.mockResolvedValue(mockResponse)
-      mockInstanceRepo.getInstance.mockResolvedValue(null)
+      mockInstanceRepo.getInstanceData.mockResolvedValue({ instance: null, dataFilter: null })
 
       await expect(repository.loadExecution('test-id')).rejects.toThrow('Error loading instance')
     })
@@ -290,12 +404,23 @@ describe('ExecutionRepository', () => {
       expect(result).toEqual(mockExecutionResponse.content)
     })
 
-    test('should throw error when execution creation fails', async () => {
-      const mockResponse = {
+    test('throws the error the backend gives when the execution cannot be created', async () => {
+      mockClient.post.mockResolvedValue({
         status: 400,
-        content: { error: 'Bad request' }
-      }
-      mockClient.post.mockResolvedValue(mockResponse)
+        content: {
+          error: 'The orchestrator is not reachable',
+          message: "The execution couldn't start running.",
+          state: -3,
+        },
+      })
+
+      await expect(repository.createExecution(mockExecutionData)).rejects.toThrow(
+        'The orchestrator is not reachable',
+      )
+    })
+
+    test('throws a generic error when the backend gives no reason', async () => {
+      mockClient.post.mockResolvedValue({ status: 500, content: null })
 
       await expect(repository.createExecution(mockExecutionData)).rejects.toThrow('Error creating execution')
     })
@@ -312,9 +437,12 @@ describe('ExecutionRepository', () => {
 
       const result = await repository.uploadSolutionData('test-id', mockSolutionData)
 
-      expect(mockClient.put).toHaveBeenCalledWith('/execution/test-id/', {
-        data: mockSolutionData
-      })
+      expect(mockClient.put).toHaveBeenCalledWith(
+        '/execution/test-id/',
+        { data: mockSolutionData },
+        {},
+        false,
+      )
       expect(result).toEqual(mockResponse.content)
     })
 
@@ -334,9 +462,12 @@ describe('ExecutionRepository', () => {
       await expect(
         repository.uploadSolutionData('test-id', mockSolutionData),
       ).rejects.toThrow()
-      expect(mockClient.put).toHaveBeenCalledWith('/execution/test-id/', {
-        data: mockSolutionData,
-      })
+      expect(mockClient.put).toHaveBeenCalledWith(
+        '/execution/test-id/',
+        { data: mockSolutionData },
+        {},
+        false,
+      )
     })
   })
 
@@ -347,7 +478,7 @@ describe('ExecutionRepository', () => {
 
       const result = await repository.deleteExecution('test-id')
 
-      expect(mockClient.remove).toHaveBeenCalledWith('/execution/test-id/')
+      expect(mockClient.remove).toHaveBeenCalledWith('/execution/test-id/', {}, false)
       expect(result).toBe(true)
     })
 
@@ -358,6 +489,287 @@ describe('ExecutionRepository', () => {
       const result = await repository.deleteExecution('test-id')
 
       expect(result).toBe(false)
+    })
+  })
+
+  describe('getExecutionSchema', () => {
+    test('returns the DAG the execution was created with', async () => {
+      mockClient.get.mockResolvedValue({
+        status: 200,
+        content: { id: '42', schema: 'dag_b' },
+      })
+
+      await expect(repository.getExecutionSchema('42')).resolves.toBe('dag_b')
+      expect(mockClient.get).toHaveBeenCalledWith('/execution/42/', {}, {}, false)
+    })
+
+    test.each([
+      ['the request fails', { status: 404, content: { error: 'not found' } }],
+      ['the execution has no schema', { status: 200, content: { id: '42' } }],
+    ])('throws when %s', async (_, response) => {
+      mockClient.get.mockResolvedValue(response)
+
+      await expect(repository.getExecutionSchema('42')).rejects.toThrow(
+        'Error getting the schema of the execution',
+      )
+    })
+  })
+
+  describe('startDataCheckKpisForExecution', () => {
+    test('sends the DAG of the execution in the body', async () => {
+      mockClient.post.mockResolvedValue({ status: 201, content: { id: 'c1' } })
+
+      await repository.startDataCheckKpisForExecution('42', 'dag_b')
+
+      expect(mockClient.post).toHaveBeenCalledWith(
+        '/data-check-kpis/execution/42/',
+        { schema: 'dag_b' },
+        {},
+        false,
+      )
+    })
+
+    test('throws when the backend rejects the request', async () => {
+      mockClient.post.mockResolvedValue({
+        status: 400,
+        content: { error: 'The request does not specify a schema to use' },
+      })
+
+      await expect(
+        repository.startDataCheckKpisForExecution('42', 'dag_b'),
+      ).rejects.toThrow('Error starting data-check KPIs for execution')
+    })
+  })
+
+  describe('a DAG whose executions the backend serves', () => {
+    const executionData = {
+      id: 'g1',
+      instance_id: 'i1',
+      data: {},
+      checks: {},
+      name: 'Group',
+      description: '',
+      created_at: '2023-01-01T00:00:00Z',
+      state: 1,
+      message: '',
+      config: {},
+    }
+
+    beforeEach(() => {
+      storeState.frontendConfig = {
+        executions: {
+          'test-schema': {
+            get_list: '/executions/',
+            get_detail: '/executions/{id}/',
+            put_detail: '/executions/{id}/',
+            delete_detail: '/executions/{id}/',
+            get_data: '/executions/{id}/data/',
+            get_instance_data: '/instances/{id}/data/',
+          },
+          'read-only-schema': {
+            get_list: '/executions/',
+            get_detail: '/executions/{id}/',
+            get_data: '/executions/{id}/data/',
+          },
+        },
+      }
+      mockClient.get.mockResolvedValue({ status: 200, content: executionData })
+      mockInstanceRepo.getInstanceData.mockResolvedValue({ instance: { id: 'i1', data: {} }, dataFilter: null })
+    })
+
+    test('lists the executions of the DAG from its get_list', async () => {
+      mockClient.get.mockResolvedValue({ status: 200, content: [] })
+
+      await repository.getExecutions('test-schema', '', '', { plant_id: '3' })
+
+      expect(mockClient.get).toHaveBeenCalledWith(
+        '/executions/',
+        { plant_id: '3', schema: 'test-schema', limit: 15 },
+        {},
+        true,
+      )
+      expect(mockResolveExecutionsListEndpoint).not.toHaveBeenCalled()
+    })
+
+    test('lists another DAG from Cornflow', async () => {
+      mockClient.get.mockResolvedValue({ status: 200, content: [] })
+
+      await repository.getExecutions('other-schema', '', '')
+
+      expect(mockClient.get).toHaveBeenCalledWith(
+        '/execution/',
+        { schema: 'other-schema', limit: 15 },
+        {},
+        false,
+      )
+    })
+
+    test('loads an execution, its details and its instance from the backend', async () => {
+      await repository.loadExecution('g1')
+
+      expect(mockClient.get).toHaveBeenCalledWith('/executions/g1/data/', {}, {}, true)
+      expect(mockClient.get).toHaveBeenCalledWith('/executions/g1/', {}, {}, true)
+      expect(mockInstanceRepo.getInstanceData).toHaveBeenCalledWith('i1', {
+        path: '/instances/i1/data/',
+        isExternal: true,
+      }, {})
+    })
+
+    test('polls the state from its details', async () => {
+      await expect(repository.getExecutionState('g1')).resolves.toEqual({
+        state: 1,
+        id: 'g1',
+      })
+      expect(mockClient.get).toHaveBeenCalledWith('/executions/g1/', {}, {}, true)
+    })
+
+    test('uploads a solution and deletes through its put_detail and delete_detail', async () => {
+      mockClient.put.mockResolvedValue({ status: 200, content: {} })
+      mockClient.remove.mockResolvedValue({ status: 200 })
+
+      await repository.uploadSolutionData('g1', { table: [] })
+      await repository.deleteExecution('g1')
+
+      expect(mockClient.put).toHaveBeenCalledWith(
+        '/executions/g1/',
+        { data: { table: [] } },
+        {},
+        true,
+      )
+      expect(mockClient.remove).toHaveBeenCalledWith('/executions/g1/', {}, true)
+    })
+
+    test('a DAG that only reads from the backend uploads and deletes through Cornflow', async () => {
+      storeState.getSchemaName = 'read-only-schema'
+      mockClient.put.mockResolvedValue({ status: 200, content: {} })
+      mockClient.remove.mockResolvedValue({ status: 200 })
+
+      await expect(repository.getExecutionState('g1')).resolves.toEqual({
+        state: 1,
+        id: 'g1',
+      })
+      await repository.uploadSolutionData('g1', { table: [] })
+      await repository.deleteExecution('g1')
+
+      expect(mockClient.get).toHaveBeenCalledWith('/executions/g1/', {}, {}, true)
+      expect(mockClient.put).toHaveBeenCalledWith(
+        '/execution/g1/',
+        { data: { table: [] } },
+        {},
+        false,
+      )
+      expect(mockClient.remove).toHaveBeenCalledWith('/execution/g1/', {}, false)
+    })
+
+    test('reads the DAG of an execution from its details', async () => {
+      mockClient.get.mockResolvedValue({
+        status: 200,
+        content: { id: 'g1', schema: 'test-schema' },
+      })
+
+      await expect(repository.getExecutionSchema('g1')).resolves.toBe('test-schema')
+      expect(mockClient.get).toHaveBeenCalledWith('/executions/g1/', {}, {}, true)
+    })
+
+    test('builds the download from its data and instance', async () => {
+      const downloadExcel = vi.fn()
+      storeState.appConfig.Experiment.mockImplementationOnce(function () {
+        return { downloadExcel, solution: 'solution', instance: 'instance' }
+      })
+
+      await repository.getDataToDownload('g1', true, false)
+
+      expect(mockClient.get).toHaveBeenCalledWith('/executions/g1/data/', {}, {}, true)
+      expect(mockInstanceRepo.getInstanceData).toHaveBeenCalledWith('i1', {
+        path: '/instances/i1/data/',
+        isExternal: true,
+      }, {})
+      expect(downloadExcel).toHaveBeenCalled()
+    })
+
+    describe('read in parts', () => {
+      const solutionFilter = {
+        param: 'plant',
+        title: { en: 'Plant', es: 'Planta' },
+        value: 'P1',
+        options: [
+          { value: 'P1', label: 'North' },
+          { value: 'P2', label: 'South' },
+        ],
+        tables: ['daily_plan'],
+      }
+
+      test('keeps the part the solution and the instance are read for', async () => {
+        mockClient.get.mockResolvedValue({
+          status: 200,
+          content: { ...executionData, data_filter: solutionFilter },
+        })
+        mockInstanceRepo.getInstanceData.mockResolvedValue({
+          instance: { id: 'i1', data: {} },
+          dataFilter: { ...solutionFilter, tables: ['demand', 'stock'] },
+        })
+
+        await repository.loadExecution('g1')
+
+        expect(LoadedExecution).toHaveBeenCalledWith(
+          expect.objectContaining({
+            dataFilter: {
+              param: 'plant',
+              title: { en: 'Plant', es: 'Planta' },
+              value: 'P1',
+              options: solutionFilter.options,
+              tables: { instance: ['demand', 'stock'], solution: ['daily_plan'] },
+            },
+          }),
+        )
+      })
+
+      test('an execution not read in parts has no data filter', async () => {
+        await repository.loadExecution('g1')
+
+        expect(LoadedExecution).toHaveBeenCalledWith(
+          expect.objectContaining({ dataFilter: null }),
+        )
+      })
+
+      test('reads the solution and the instance for the value picked', async () => {
+        await repository.loadExecution('g1', { param: 'plant', value: 'P2' })
+
+        expect(mockClient.get).toHaveBeenCalledWith(
+          '/executions/g1/data/',
+          { plant: 'P2' },
+          {},
+          true,
+        )
+        expect(mockInstanceRepo.getInstanceData).toHaveBeenCalledWith(
+          'i1',
+          { path: '/instances/i1/data/', isExternal: true },
+          { plant: 'P2' },
+        )
+      })
+
+      test('downloads the part picked', async () => {
+        storeState.appConfig.Experiment.mockImplementationOnce(function () {
+          return { downloadExcel: vi.fn(), solution: 'solution', instance: 'instance' }
+        })
+
+        await repository.getDataToDownload('g1', false, false, {
+          param: 'plant',
+          value: 'P2',
+        })
+
+        expect(mockClient.get).toHaveBeenCalledWith(
+          '/executions/g1/data/',
+          { plant: 'P2' },
+          {},
+          true,
+        )
+        expect(mockInstanceRepo.getInstanceData).toHaveBeenCalledWith(
+          'i1',
+          { path: '/instances/i1/data/', isExternal: true },
+          { plant: 'P2' },
+        )
+      })
     })
   })
 
@@ -426,7 +838,7 @@ describe('ExecutionRepository', () => {
       await expect(repository.getDataToDownload('42')).rejects.toThrow(
         'Error loading execution',
       )
-      expect(mockClient.get).toHaveBeenCalledWith('/execution/42/data/')
+      expect(mockClient.get).toHaveBeenCalledWith('/execution/42/data/', {}, {}, false)
     })
 
     test.each([
@@ -443,7 +855,7 @@ describe('ExecutionRepository', () => {
       await expect(repository.getDataToDownload('42')).rejects.toThrow(
         'Error loading execution',
       )
-      expect(mockClient.get).toHaveBeenCalledWith('/execution/42/data/')
+      expect(mockClient.get).toHaveBeenCalledWith('/execution/42/data/', {}, {}, false)
     })
 
     test('HTTP 400 status:-2 → triggers regeneration, polls, downloads on 200', async () => {
@@ -463,6 +875,10 @@ describe('ExecutionRepository', () => {
           blob: new Blob(['zip'], { type: 'application/zip' }),
           filename: 'exec.zip',
         })
+      mockClient.get.mockResolvedValue({
+        status: 200,
+        content: { id: '42', schema: 'dag_b' },
+      })
       mockClient.post.mockResolvedValue({ status: 201, content: {} })
 
       vi.useFakeTimers()
@@ -476,15 +892,17 @@ describe('ExecutionRepository', () => {
         vi.useRealTimers()
       }
 
+      // The regeneration runs under the DAG of the execution, not the active one.
+      expect(mockClient.get).toHaveBeenCalledWith('/execution/42/', {}, {}, false)
       expect(mockClient.post).toHaveBeenCalledWith(
         '/data-check-kpis/execution/42/',
-        {},
+        { schema: 'dag_b' },
         {},
         false,
       )
       expect(mockClient.getBlob).toHaveBeenCalledTimes(3)
       expect(anchorClick).toHaveBeenCalledTimes(1)
-      expect(mockClient.get).not.toHaveBeenCalled()
+      expect(mockClient.get).not.toHaveBeenCalledWith('/execution/42/data/', {}, {}, false)
     })
 
     test('HTTP 400 status:-3 → throws ExecutionFilesRegenerationError on timeout', async () => {
@@ -492,6 +910,10 @@ describe('ExecutionRepository', () => {
         status: 400,
         blob: blobOf({ status: -3, error: 'stale' }),
         filename: null,
+      })
+      mockClient.get.mockResolvedValue({
+        status: 200,
+        content: { id: '42', schema: 'dag_b' },
       })
       mockClient.post.mockResolvedValue({ status: 201, content: {} })
 

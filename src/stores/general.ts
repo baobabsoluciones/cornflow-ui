@@ -4,6 +4,7 @@ import session from '@cornflow-ui/core/services/AuthService'
 import appConfig from '@/app/config'
 import config from '@cornflow-ui/core/config'
 import { mainLogo as logo, fullLogo } from '@cornflow-ui/core/utils/assets'
+import { ExecutionState, isExecutionActive } from '@cornflow-ui/core/utils/executionStates'
 
 import { SchemaConfig } from '@cornflow-ui/core/models/SchemaConfig'
 import { Execution } from '@cornflow-ui/core/models/Execution'
@@ -17,11 +18,19 @@ import LicenceRepository from '@cornflow-ui/core/repositories/LicenceRepository'
 import VersionRepository from '@cornflow-ui/core/repositories/VersionRepository'
 import {
   runPremiumInitialDataHooks,
+  runPremiumActiveSchemaChangedHooks,
   loadPremiumMasterDataConfig,
 } from '@cornflow-ui/core/plugins/extensions'
 import RoleRepository from '@cornflow-ui/core/repositories/RoleRepository'
 import WarningsRepository from '@cornflow-ui/core/repositories/WarningsRepository'
+import FrontendConfigRepository from '@cornflow-ui/core/repositories/FrontendConfigRepository'
+import {
+  loadFilterFieldsOfDag,
+  type FrontendConfig,
+} from '@cornflow-ui/core/utils/frontendConfig'
+import TableRepository from '@cornflow-ui/core/repositories/TableRepository'
 import type { Warning } from '@cornflow-ui/core/repositories/WarningsRepository'
+import type { ExecutionTab } from '@cornflow-ui/core/types/extension'
 
 import { toUTCDayBoundary } from '@cornflow-ui/core/utils/date'
 
@@ -37,12 +46,32 @@ import { showSnackbar } from '@cornflow-ui/core/services/SnackbarService'
 import {
   resolveTableConfigTitles,
   getExecutionConfigFromSchemaConfig,
+  mergeAppConfigFields,
+  normalizeGetListResponseToRows,
+  parseJoinFrom,
+  transformJsonSchemaToAutomationFormat,
+  type ExecutionConfigField,
 } from '@cornflow-ui/core/utils/schemaUtils'
+import type {
+  ExecutionFilter,
+  ExecutionFilterValues,
+  TableOption,
+} from '@cornflow-ui/core/types/executionFilters'
+import {
+  readExecutionFilters,
+  hasFilterValue,
+  toFilterQueryParams,
+} from '@cornflow-ui/core/utils/executionFilters'
 import {
   filterTablesByUserSchemas,
   filterTablesByCurrentSchema,
 } from '@cornflow-ui/core/services/FrontendAutomationService'
 import { hasAnyChecksData } from '@cornflow-ui/core/utils/dataChecks'
+import {
+  cloneConfigValue,
+  resolveSchemaParameters,
+  type SchemaOverrides,
+} from '@cornflow-ui/core/utils/schemaOverrides'
 
 export type HistoricalBannerMode =
   | 'idle'
@@ -100,6 +129,40 @@ function clearHistoricalPollTimer() {
   }
 }
 
+/** sessionStorage key of the DAG the session works on (only with several DAGs). */
+const ACTIVE_SCHEMA_STORAGE_KEY = 'activeSchema'
+
+function readStoredActiveSchema(): string | null {
+  try {
+    return sessionStorage.getItem(ACTIVE_SCHEMA_STORAGE_KEY)
+  } catch {
+    return null
+  }
+}
+
+function storeActiveSchema(schema: string): void {
+  try {
+    sessionStorage.setItem(ACTIVE_SCHEMA_STORAGE_KEY, schema)
+  } catch {
+    /* storage unavailable: the choice lasts until the page is reloaded */
+  }
+}
+
+function clearStoredActiveSchema(): void {
+  try {
+    sessionStorage.removeItem(ACTIVE_SCHEMA_STORAGE_KEY)
+  } catch {
+    /* storage unavailable: nothing was kept */
+  }
+}
+
+/** `core.schemaOverrides` of the app config; an app config without it has no per-DAG settings. */
+function readSchemaOverrides(): SchemaOverrides {
+  return (
+    (appConfig.getCore() as { schemaOverrides?: SchemaOverrides }).schemaOverrides ?? {}
+  )
+}
+
 export const useGeneralStore = defineStore('general', {
   state: () => ({
     schemaRepository: new SchemaRepository(),
@@ -110,6 +173,7 @@ export const useGeneralStore = defineStore('general', {
     versionRepository: new VersionRepository(),
     roleRepository: new RoleRepository(),
     warningsRepository: new WarningsRepository(),
+    frontendConfigRepository: new FrontendConfigRepository(),
     warnings: [] as Warning[],
     notifications: [] as {
       message: string
@@ -119,9 +183,37 @@ export const useGeneralStore = defineStore('general', {
     user: {},
     logo: logo,
     fullLogo: fullLogo,
+    /** DAG the session works on; empty means `config.schema`. */
     schema: '',
+    /** DAG the deployment opens with (`config.schema` before any switch). */
+    defaultSchema: config.schema,
+    /**
+     * DAGs of `config.schemas` the user may switch between. Empty unless the deployment lists
+     * several DAGs.
+     */
+    availableSchemas: [] as string[],
+    /** True when the deployment lists several DAGs and Cornflow grants the user none of them. */
+    noSchemaAccess: false,
     schemaConfig: {} as SchemaConfig,
+    /** `core` of `src/app/config.ts`; `parameters` holds the active DAG's settings (`applyAppConfigForSchema`). */
     appConfig: appConfig.getCore(),
+    /**
+     * `parameters` as `src/app/config.ts` declares them, the base every DAG's settings are built on.
+     * Kept raw: it holds functions and classes, and nothing renders from it.
+     */
+    appParametersBase: markRaw(
+      cloneConfigValue(appConfig.getCore().parameters),
+    ) as Record<string, any>,
+    /**
+     * `configFields` of the active DAG's settings. `applySchemaConfigToAppConfig` merges them with
+     * the schema's, so they are kept apart from `appConfig.parameters.configFields`.
+     */
+    appConfigFields: (appConfig.getCore().parameters.configFields ??
+      []) as ExecutionConfigField[],
+    /** Picked value per executions history filter; `null` is "All". Empty without filters. */
+    executionFilterValues: {} as ExecutionFilterValues,
+    /** Options of each executions history filter, from its frontend-automation table. */
+    executionFilterOptions: {} as Record<string, TableOption[]>,
     appDashboardRoutes: appConfig.getDashboardRoutes(),
     appDashboardPages: appConfig.getDashboardPages(),
     appDashboardLayout: appConfig.getDashboardLayout(),
@@ -136,7 +228,6 @@ export const useGeneralStore = defineStore('general', {
     autoLoadTickInFlight: false,
     isDrawerPinned: false, // New state for drawer pin status
     uploadComponentKey: 0,
-    tabBarKey: 0,
     cornflowVersion: '',
     configurations: null as ConfigurationData | null,
     rawConfigurations: null as ConfigurationData | null, // Store raw configurations with original multilingual data
@@ -148,6 +239,11 @@ export const useGeneralStore = defineStore('general', {
     initialDataLoading: false,
     /** True once initializeData has been called at least once (prevents duplicate fetches). */
     dataInitialized: false,
+    /**
+     * What the backend tells the interface about each DAG of the user (`fetchFrontendConfig`);
+     * null without an answer.
+     */
+    frontendConfig: null as FrontendConfig | null,
 
     /** Historical KPIs execution state (persists across navigation). */
     historical: {
@@ -172,8 +268,14 @@ export const useGeneralStore = defineStore('general', {
 
         await this.fetchUser()
         await this.fetchCornflowVersion()
-        await this.setSchema()
-        await this.setConfigurations()
+        await this.fetchFrontendConfig()
+        await this.resolveActiveSchema()
+        this.applyAppConfigForSchema()
+        if (!this.noSchemaAccess) {
+          await this.setSchema()
+          await this.setConfigurations()
+          await this.loadExecutionFilters()
+        }
         await this.fetchLicences()
         await this.fetchWarnings()
 
@@ -208,9 +310,12 @@ export const useGeneralStore = defineStore('general', {
         user.roles = myAssignments.map((a) => ({ id: a.role_id, name: a.role }))
         this.user = user
 
-        // Derive admin status and role names; persist both for route guards (available before store is ready)
-        const isAdmin = myAssignments.some((a: import('@cornflow-ui/core/repositories/RoleRepository').UserRoleAssignment) => a.role === 'admin')
+        // Derive admin status and role names; persist both for route guards (available before store is ready).
+        // A platform administrator is an administrator too, with platform-only actions on top.
+        const isPlatformAdmin = myAssignments.some((a) => a.role === 'platform_admin')
+        const isAdmin = isPlatformAdmin || myAssignments.some((a) => a.role === 'admin')
         sessionStorage.setItem('isAdmin', isAdmin ? 'true' : 'false')
+        sessionStorage.setItem('isPlatformAdmin', isPlatformAdmin ? 'true' : 'false')
         const roleNames = myAssignments.map((a: import('@cornflow-ui/core/repositories/RoleRepository').UserRoleAssignment) => a.role)
         sessionStorage.setItem('userRoles', JSON.stringify(roleNames))
       } catch (error) {
@@ -227,6 +332,268 @@ export const useGeneralStore = defineStore('general', {
       }
     },
 
+    /**
+     * Asks the external backend what it tells the interface about each DAG of the user: the load
+     * filters the DAG's ETL asks for and the endpoints its executions are read from. Asked once
+     * after the login, and only when the app has an external backend (`hasExternalApp`); one
+     * answer covers every DAG, so a DAG switch reads it again without asking. Without an answer
+     * (no external backend, no endpoint, an error) no DAG asks load filters and every execution is
+     * read from Cornflow.
+     */
+    async fetchFrontendConfig() {
+      this.frontendConfig = null
+      if (!config.hasExternalApp) return
+      try {
+        this.frontendConfig = await this.frontendConfigRepository.getFrontendConfig()
+      } catch (error) {
+        console.warn(
+          'No frontend config from the backend: no DAG asks load filters and the executions are read from Cornflow',
+          error,
+        )
+      }
+    },
+
+    /**
+     * Options of a selector fed by a frontend-automation table. `joinFrom` is
+     * `<table>.<column>` (e.g. 'plants.name'): each row of the table's list is one option, with
+     * the row's `id` as the value and the column as the text. Empty, with a warning, when the
+     * application has no such frontend-automation table (or no frontend automation at all).
+     * With several DAGs the list carries the active DAG (see `TableRepository.getList`).
+     */
+    async fetchTableOptions(joinFrom: string): Promise<TableOption[]> {
+      const source = parseJoinFrom(joinFrom)
+      const tableConfig = source
+        ? this.configurations?.masterData?.[source.table]
+        : null
+      if (!source || !tableConfig?.get_list) {
+        console.warn(
+          `No frontend-automation table for "${joinFrom}": its options come from one`,
+        )
+        return []
+      }
+      try {
+        const repository = new TableRepository(tableConfig, i18n.global.t)
+        const rows = normalizeGetListResponseToRows(
+          await repository.getList(),
+          tableConfig,
+        )
+        return rows
+          .filter((row) => row?.id != null)
+          .map((row) => ({
+            value: row.id,
+            title: String(row[source.field] ?? row.id),
+          }))
+      } catch (error) {
+        console.error(`Error getting the options of ${joinFrom}`, error)
+        return []
+      }
+    },
+
+    /**
+     * Loads the options of the executions history filters of the active DAG, after the login and
+     * on a DAG switch. A filter keeps its value while it is still offered, and goes back to "All"
+     * otherwise. Without filters it empties them.
+     */
+    async loadExecutionFilters() {
+      const filters = readExecutionFilters(this.appConfig.parameters)
+      if (filters.length === 0) {
+        this.executionFilterOptions = {}
+        this.executionFilterValues = {}
+        return
+      }
+
+      const schema = this.getSchemaName
+      const loaded = await Promise.all(
+        filters.map(async (filter) => ({
+          key: filter.key,
+          options: await this.fetchTableOptions(filter.joinFrom),
+        })),
+      )
+      // A DAG switch while loading loads the filters of the new DAG.
+      if (schema !== this.getSchemaName) return
+      const options: Record<string, TableOption[]> = {}
+      const values: ExecutionFilterValues = {}
+      for (const { key, options: filterOptions } of loaded) {
+        const previous = this.executionFilterValues[key]
+        options[key] = filterOptions
+        values[key] = filterOptions.some((option) => option.value === previous)
+          ? previous
+          : null
+      }
+      this.executionFilterOptions = options
+      this.executionFilterValues = values
+    },
+
+    /**
+     * Picks a value for an executions history filter (`null` is "All"). The history lists the
+     * executions again when the values change. Returns false when nothing changes or the value is
+     * not one of the filter's options.
+     */
+    setExecutionFilterValue(key: string, value: unknown): boolean {
+      if (
+        !readExecutionFilters(this.appConfig.parameters).some(
+          (filter) => filter.key === key,
+        )
+      ) {
+        return false
+      }
+      const picked = hasFilterValue(value) ? value : null
+      if (picked === (this.executionFilterValues[key] ?? null)) return false
+      if (
+        picked !== null &&
+        !(this.executionFilterOptions[key] ?? []).some(
+          (option) => option.value === picked,
+        )
+      ) {
+        return false
+      }
+      this.executionFilterValues = { ...this.executionFilterValues, [key]: picked }
+      return true
+    },
+
+    /**
+     * Decides the DAG the session starts on. Only when the deployment lists several DAGs
+     * (`schema` with several names, see `config.schemas`): asks Cornflow which ones the user may
+     * use (`GET /schema/`) and enters the one kept from earlier in the session, else
+     * `config.schema`, else the first granted.
+     * With a single DAG it does nothing and makes no request.
+     */
+    async resolveActiveSchema() {
+      this.noSchemaAccess = false
+      if (!this.isMultiSchemaDeployment) {
+        this.availableSchemas = []
+        return
+      }
+
+      let granted: string[]
+      try {
+        granted = await this.schemaRepository.getAvailableSchemaNames()
+      } catch (error) {
+        // Without an answer from Cornflow the session stays on the default DAG, with no switcher;
+        // the backend still decides what the user may do there.
+        console.error('Error getting the schemas of the user', error)
+        this.availableSchemas = this.defaultSchema ? [this.defaultSchema] : []
+        this.applyActiveSchema(this.defaultSchema)
+        return
+      }
+
+      if (this.user && typeof this.user === 'object') {
+        ;(this.user as { schemas?: string[] }).schemas = granted
+      }
+      this.availableSchemas = (config.schemas ?? []).filter((schema) =>
+        granted.includes(schema),
+      )
+      if (this.availableSchemas.length === 0) {
+        this.noSchemaAccess = true
+        return
+      }
+
+      const initial =
+        [readStoredActiveSchema(), this.defaultSchema].find(
+          (schema) => schema && this.availableSchemas.includes(schema),
+        ) ?? this.availableSchemas[0]
+      this.applyActiveSchema(initial)
+    },
+
+    /**
+     * Points the session at `schema`. `config.schema` follows it because premium modules read it
+     * (e.g. the ETL `?schema=` parameter).
+     */
+    applyActiveSchema(schema: string) {
+      this.schema = schema
+      config.schema = schema
+      if (schema) storeActiveSchema(schema)
+    },
+
+    /**
+     * Switches the session to another DAG without reloading the page: closes the loaded
+     * executions, reloads the schema, its instance/solution tables and the views, and lets premium
+     * modules reset what they keep per DAG. Navigation is up to the caller (see `useSchemaSwitch`).
+     * Returns false when `schema` is not one the user may switch to.
+     */
+    async setActiveSchema(schema: string): Promise<boolean> {
+      if (schema === this.getSchemaName || !this.availableSchemas.includes(schema)) {
+        return false
+      }
+
+      this.closeExecutionSession()
+      this.applyActiveSchema(schema)
+      this.schemaConfig = {} as SchemaConfig
+      this.applyAppConfigForSchema()
+      await this.setSchema()
+      const { inputData, resultsData } = this.schemaTables()
+      this.rawConfigurations = {
+        masterData: this.rawConfigurations?.masterData ?? ({} as TableSchema),
+        inputData,
+        resultsData,
+      }
+      this.updateLocalizedConfigurations()
+      await this.loadExecutionFilters()
+      this.incrementUploadComponentKey()
+      await runPremiumActiveSchemaChangedHooks(schema)
+      return true
+    },
+
+    /** Closes the loaded executions, the selection, the pollers and the historical KPIs. */
+    closeExecutionSession() {
+      this.stopAutoLoadExecutions()
+      this.resetLoadedExecutions()
+      this.setSelectedExecution(null)
+      this.lastExecutions = []
+      this.clearHistoricalExecution()
+    },
+
+    /**
+     * Sets `appConfig.parameters` and the dashboard layouts to the active DAG's settings: the app's
+     * `parameters` with the DAG's `core.schemaOverrides` entry on top. Built from the app's every
+     * time, so nothing of the DAG loaded before carries over; the schema's solver settings are
+     * applied on top afterwards (`setSchema`). `parameters` keeps its identity, so whoever holds it
+     * reads the new values.
+     */
+    applyAppConfigForSchema() {
+      const schema = this.getSchemaName
+      const override = readSchemaOverrides()[schema]
+      const resolved = resolveSchemaParameters(
+        this.appParametersBase,
+        schema,
+        override?.parameters,
+      )
+      Object.assign(this.appConfig.parameters, resolved)
+      this.appConfigFields = (resolved.configFields ?? []) as ExecutionConfigField[]
+      this.appDashboardLayout =
+        override?.dashboardLayout ?? appConfig.getDashboardLayout()
+      this.appInstanceDashboardLayout =
+        override?.instanceDashboardLayout ?? appConfig.getInstanceDashboardLayout()
+    },
+
+    /**
+     * Empties everything that belongs to the logged-in user, so the next login in the same tab
+     * loads its own user, roles, DAG and configurations. Called from the sign-in page, where every
+     * way out of a session (logout, expired token, 401) ends.
+     */
+    resetSessionState() {
+      this.closeExecutionSession()
+      this.user = {}
+      this.licences = []
+      this.warnings = []
+      this.schema = ''
+      config.schema = this.defaultSchema
+      this.schemaConfig = {} as SchemaConfig
+      this.applyAppConfigForSchema()
+      this.configurations = null
+      this.rawConfigurations = null
+      this.masterDataSections = null
+      this.masterDataGroups = null
+      this.executionFilterOptions = {}
+      this.executionFilterValues = {}
+      this.availableSchemas = []
+      this.noSchemaAccess = false
+      this.frontendConfig = null
+      this.initialDataLoading = false
+      this.dataInitialized = false
+      clearStoredActiveSchema()
+    },
+
     async fetchLicences() {
       try {
         this.licences = await this.licenceRepository.getLicences()
@@ -235,15 +602,26 @@ export const useGeneralStore = defineStore('general', {
       }
     },
 
-    async changeUserPassword(userId: string, password: string) {
+    async changeUserPassword(
+      userId: string,
+      password: string,
+      currentPassword: string,
+    ): Promise<{ success: boolean; message?: string }> {
       try {
-        const response = await this.userRepository.changePassword(
-          userId,
-          password,
-        )
-        return response
+        const result = await this.userRepository.changePassword(userId, password, currentPassword)
+        if (result.success) sessionStorage.removeItem('pwdChangeRequired')
+        return result
       } catch (error) {
         console.error('Error changing password', error)
+        return { success: false }
+      }
+    },
+
+    async resetUserMfa(userId: string): Promise<boolean> {
+      try {
+        return await this.userRepository.resetMfa(userId)
+      } catch (error) {
+        console.error('Error resetting the two-factor authentication', error)
         return false
       }
     },
@@ -261,6 +639,8 @@ export const useGeneralStore = defineStore('general', {
     /**
      * Updates app config parameters (solverConfig, executionSolvers, configFields) from the
      * schema's config when available, so the UI uses the backend schema as source of truth.
+     * The app's config fields with a `source` or a `default` are kept on top of the schema's
+     * (see `mergeAppConfigFields`).
      */
     applySchemaConfigToAppConfig() {
       const derived = getExecutionConfigFromSchemaConfig(
@@ -273,7 +653,10 @@ export const useGeneralStore = defineStore('general', {
         defaultSolver: derived.solverConfig.defaultSolver,
       }
       this.appConfig.parameters.executionSolvers = derived.executionSolvers
-      this.appConfig.parameters.configFields = derived.configFields
+      this.appConfig.parameters.configFields = mergeAppConfigFields(
+        derived.configFields,
+        this.appConfigFields,
+      )
     },
 
     async setConfigurations() {
@@ -300,27 +683,8 @@ export const useGeneralStore = defineStore('general', {
           masterData = {}
         }
 
-        // Get instance and solution data from schema (may be empty if not available)
-        let inputData = {}
-        let resultsData = {}
-
-        try {
-          inputData = await this.schemaRepository.getInstanceTables(
-            this.getSchemaName,
-          )
-        } catch (error) {
-          console.warn('Instance tables not available:', error)
-          inputData = {}
-        }
-
-        try {
-          resultsData = await this.schemaRepository.getSolutionTables(
-            this.getSchemaName,
-          )
-        } catch (error) {
-          console.warn('Solution tables not available:', error)
-          resultsData = {}
-        }
+        // Instance and solution tables of the schema `setSchema` loaded (empty without one)
+        const { inputData, resultsData } = this.schemaTables()
 
         // Store raw configurations with original multilingual data and section definitions
         this.rawConfigurations = {
@@ -344,6 +708,23 @@ export const useGeneralStore = defineStore('general', {
         this.masterDataSections = null
         this.masterDataGroups = null
         this.updateLocalizedConfigurations()
+      }
+    },
+
+    /** Instance and solution tables of the loaded schema; each is empty when the schema has none. */
+    schemaTables(): { inputData: TableSchema; resultsData: TableSchema } {
+      const schema = this.schemaConfig
+      return {
+        inputData: transformJsonSchemaToAutomationFormat(
+          schema?.instanceSchema,
+          schema?.instanceChecksSchema,
+          'instance',
+        ),
+        resultsData: transformJsonSchemaToAutomationFormat(
+          schema?.solutionSchema,
+          schema?.solutionChecksSchema,
+          'solution',
+        ),
       }
     },
 
@@ -420,18 +801,40 @@ export const useGeneralStore = defineStore('general', {
             this.getSchemaName,
             null,
             null,
+            this.getExecutionFilterParams,
           )
         } else {
           executions = await this.executionRepository.getExecutions(
             this.getSchemaName,
             toUTCDayBoundary(fromDate),
             toUTCDayBoundary(toDate, true),
+            this.getExecutionFilterParams,
           )
         }
 
         return executions
       } catch (error) {
         console.error('Error getting executions by date range', error)
+      }
+    },
+
+    /**
+     * The DAG's latest executions, newest first, whatever the history filters say (the side
+     * menu offers them to load). The backend caps the list when no dates are given.
+     */
+    async fetchRecentExecutions(): Promise<Execution[]> {
+      try {
+        const executions = await this.executionRepository.getExecutions(
+          this.getSchemaName,
+          null,
+          null,
+        )
+        return [...executions].sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+        )
+      } catch (error) {
+        console.error('Error getting the latest executions', error)
+        return []
       }
     },
 
@@ -458,6 +861,16 @@ export const useGeneralStore = defineStore('general', {
       }
     },
 
+    /** Deletes an instance; false when it could not be deleted (the error is logged). */
+    async deleteInstance(id: string) {
+      try {
+        return await this.instanceRepository.deleteInstance(id)
+      } catch (error) {
+        console.error('Error deleting instance', error)
+        return false
+      }
+    },
+
     async getInstanceById(id: string) {
       try {
         const instance = await this.instanceRepository.getInstance(id)
@@ -467,28 +880,34 @@ export const useGeneralStore = defineStore('general', {
       }
     },
 
-    async getInstanceDataChecksById(id: string, config?: Record<string, any>) {
+    async getInstanceDataChecksById(
+      id: string,
+      schema: string,
+      config?: Record<string, any>,
+    ) {
       try {
         const dataChecks =
-          await this.instanceRepository.launchInstanceDataChecks(id, config)
+          await this.instanceRepository.launchInstanceDataChecks(
+            id,
+            schema,
+            config,
+          )
         const executionId = dataChecks.id
 
         let execution
         do {
           execution = await this.executionRepository.loadExecution(executionId)
-          // Only continue waiting if execution is still running (state 0) or queued (state -7)
-          if (execution && (execution.state === 0 || execution.state === -7)) {
+          if (execution && isExecutionActive(execution.state)) {
             await new Promise((resolve) => setTimeout(resolve, 3000))
           }
-        } while (execution && (execution.state === 0 || execution.state === -7))
+        } while (execution && isExecutionActive(execution.state))
 
-        // Check if execution completed successfully
-        // Success states: 1 (solved correctly), 2 (loaded manually), -4 (not run by user)
+        // The checks ran unless the execution ended in a failure
         if (
           execution &&
-          (execution.state === 1 ||
-            execution.state === 2 ||
-            execution.state === -4)
+          (execution.state === ExecutionState.Solved ||
+            execution.state === ExecutionState.SolutionLoaded ||
+            execution.state === ExecutionState.NotRun)
         ) {
           const instance = await this.instanceRepository.getInstance(id)
           return instance
@@ -532,7 +951,12 @@ export const useGeneralStore = defineStore('general', {
 
         this.historical.bannerMode = 'data_check'
         try {
-          await this.executionRepository.startDataCheckKpisForExecution(execId)
+          const schema =
+            await this.executionRepository.getExecutionSchema(execId)
+          await this.executionRepository.startDataCheckKpisForExecution(
+            execId,
+            schema,
+          )
         } catch (err: any) {
           this.historical.errorMessage =
             err?.message || 'Error starting data-check KPIs'
@@ -547,7 +971,7 @@ export const useGeneralStore = defineStore('general', {
             const loaded = await this.executionRepository.loadExecution(execId)
             const state = loaded.state
 
-            if (state === 0 || state === -7) {
+            if (isExecutionActive(state)) {
               historicalPollTimer = setTimeout(() => {
                 void poll()
               }, HISTORICAL_POLL_MS)
@@ -630,17 +1054,9 @@ export const useGeneralStore = defineStore('general', {
       }
     },
 
+    /** Creates (and, unless `params` says `?run=0`, launches) an execution; throws the backend's error. */
     async createExecution(execution: Execution, params: string = '') {
-      try {
-        const newExecution = await this.executionRepository.createExecution(
-          execution,
-          params,
-        )
-        return newExecution
-      } catch (error) {
-        console.error('Error creating execution', error)
-        return false
-      }
+      return this.executionRepository.createExecution(execution, params)
     },
 
     async uploadSolutionData(executionId: string, solutionData: any) {
@@ -720,7 +1136,7 @@ export const useGeneralStore = defineStore('general', {
         this.autoLoadTickInFlight = true
         try {
           for (const execution of this.loadedExecutions) {
-            if (execution.state !== 0 && execution.state !== -7) continue
+            if (!isExecutionActive(execution.state)) continue
             // A hard failure of the poll itself (backend down/unavailable)
             // stops the loop instead of hammering a failing endpoint every 4s.
             const keepPolling = await this.refreshRunningExecution(execution)
@@ -749,11 +1165,13 @@ export const useGeneralStore = defineStore('general', {
         )
         if (!meta) return true
         // Still running → keep polling, nothing to update yet.
-        if (meta.state === 0 || meta.state === -7) return true
+        if (isExecutionActive(meta.state)) return true
 
-        // State transitioned: now (and only now) fetch the full payload.
+        // State transitioned: now (and only now) fetch the full payload, for the
+        // value picked when the backend gives it in parts.
         const updatedExecution = await this.executionRepository.loadExecution(
           execution.executionId,
+          execution.getDataFilterSelection?.() ?? null,
         )
         if (!updatedExecution) return true
 
@@ -813,6 +1231,42 @@ export const useGeneralStore = defineStore('general', {
       }
     },
 
+    /**
+     * Reads a loaded execution that the backend gives in parts again, for `value`, an option of
+     * its `dataFilter`. The tables, filters and dashboard picked on it are kept.
+     *
+     * @returns Whether it was read; when not, the execution stays as it was and a snackbar says so
+     */
+    async setExecutionDataFilterValue(
+      executionId: string,
+      value: string,
+    ): Promise<boolean> {
+      const current = this.loadedExecutions.find(
+        (execution) => execution.executionId === executionId,
+      )
+      if (!current?.dataFilter) return false
+      if (current.dataFilter.value === value) return true
+      try {
+        const reloaded = await this.executionRepository.loadExecution(
+          executionId,
+          { param: current.dataFilter.param, value },
+        )
+        reloaded.keepPreferencesOf(current)
+        this.addLoadedExecution(reloaded)
+        if (this.selectedExecution?.executionId === executionId) {
+          this.selectedExecution = reloaded
+        }
+        return true
+      } catch (error) {
+        console.error('Error reading the execution for another value', error)
+        showSnackbar(
+          i18n.global.t('projectExecution.snackbar.dataFilterError'),
+          'error',
+        )
+        return false
+      }
+    },
+
     addNotification(notification: {
       message: string
       type: 'success' | 'warning' | 'info' | 'error'
@@ -832,10 +1286,6 @@ export const useGeneralStore = defineStore('general', {
       this.uploadComponentKey++
     },
 
-    incrementTabBarKey() {
-      return this.tabBarKey++
-    },
-
     async getDataToDownload(
       id: string,
       onlySolution: boolean = false,
@@ -851,7 +1301,16 @@ export const useGeneralStore = defineStore('general', {
         instance = true
       }
 
-      await this.executionRepository.getDataToDownload(id, solution, instance)
+      // A loaded execution given in parts downloads the part on screen.
+      const loaded = this.loadedExecutions.find(
+        (execution) => execution.executionId === id,
+      )
+      await this.executionRepository.getDataToDownload(
+        id,
+        solution,
+        instance,
+        loaded?.getDataFilterSelection?.() ?? null,
+      )
     },
 
     // Drawer pin actions
@@ -912,11 +1371,36 @@ export const useGeneralStore = defineStore('general', {
     },
 
     getSchemaName(): string {
-      return config.schema
+      return this.schema || config.schema
+    },
+
+    /** True when the deployment lists several DAGs in `config.schemas`. */
+    isMultiSchemaDeployment(): boolean {
+      return (config.schemas?.length ?? 0) > 1
+    },
+
+    /** True when the user may switch between more than one DAG. */
+    canSwitchSchema(): boolean {
+      return this.availableSchemas.length > 1
+    },
+
+    /** Filters of the executions history the app declares (`executionFilters`). Empty when none. */
+    getExecutionFilters(): ExecutionFilter[] {
+      return readExecutionFilters(this.appConfig.parameters)
+    },
+
+    /** Picked executions history filters as query parameters, without the ones set to "All". */
+    getExecutionFilterParams(): Record<string, string> {
+      return toFilterQueryParams(this.executionFilterValues)
     },
 
     getSchemaConfig(): SchemaConfig {
       return this.schemaConfig
+    },
+
+    /** The load filters the ETL of the active DAG asks for (`fetchFrontendConfig`). */
+    getLoadFilterFields(): ExecutionConfigField[] {
+      return loadFilterFieldsOfDag(this.frontendConfig, this.getSchemaName)
     },
 
     getExecutionSolvers(): string[] {
@@ -926,32 +1410,14 @@ export const useGeneralStore = defineStore('general', {
       )
     },
 
-    getLoadedExecutionTabs(): object[] {
-      return this.loadedExecutions.map((execution) => {
-        let icon
-        let isLoading = false
-        switch (execution.state) {
-          case 1:
-          case -4:
-            icon = 'mdi-checkbox-marked'
-            break
-          case 0:
-          case -7:
-            isLoading = true
-            icon = 'mdi-loading'
-            break
-          default:
-            icon = 'mdi-close-box'
-        }
-
-        return {
-          value: execution.executionId,
-          text: execution.name,
-          icon: icon,
-          loading: isLoading,
-          selected: false,
-        }
-      })
+    /** A tab per loaded execution: its id, name, state and the state of its solution. */
+    getLoadedExecutionTabs(): ExecutionTab[] {
+      return this.loadedExecutions.map((execution) => ({
+        value: execution.executionId,
+        text: execution.name,
+        state: execution.state,
+        solutionStatusCode: execution.solutionState?.status_code ?? null,
+      }))
     },
 
     getConfigurations(): ConfigurationData | null {
@@ -968,6 +1434,11 @@ export const useGeneralStore = defineStore('general', {
      */
     isAdmin(): boolean {
       return sessionStorage.getItem('isAdmin') === 'true'
+    },
+
+    /** Whether the signed-in user is a platform administrator (set when the user is fetched). */
+    isPlatformAdmin(): boolean {
+      return sessionStorage.getItem('isPlatformAdmin') === 'true'
     },
   },
 })

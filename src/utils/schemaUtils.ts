@@ -634,7 +634,17 @@ export function isParameterPropertySchemaVisible(prop: unknown): boolean {
   return (prop as any).visible !== false
 }
 
-/** Single type string for table headers / CoreModal (matches `FieldConfig.type` primitives). */
+/**
+ * Same `visible` rule applied to a whole table (a top-level property of the instance or
+ * solution schema): a table declared `visible: false` gets no drawer entry and no data tab.
+ * Its data is still part of the instance/solution and still reaches dashboards.
+ */
+export function isTableSchemaVisible(tableSchema: unknown): boolean {
+  if (!tableSchema || typeof tableSchema !== 'object') return true
+  return (tableSchema as any).visible !== false
+}
+
+/** Single type string for table headers and form fields (matches `FieldConfig.type` primitives). */
 export type JsonSchemaNormalizedUiType =
   | 'string'
   | 'number'
@@ -645,7 +655,7 @@ export type JsonSchemaNormalizedUiType =
 
 /**
  * JSON Schema allows `type` as an array (e.g. `["integer", "number", "null"]`). The UI
- * (CoreModal add/edit, CoreTable metadata) expects a single string `FieldConfig.type`;
+ * (table columns and form fields) expects a single string `FieldConfig.type`;
  * unknown compound types would otherwise render no input control (empty grid cell).
  */
 export function normalizeJsonSchemaPropertyTypeForUi(
@@ -912,304 +922,6 @@ export function pickInstanceDataForEtlPayload(
 }
 
 /**
- * Master-data / frontend-automation table config for a key (exact or normalized match).
- */
-export function getMasterDataTableConfigForKey(
-  masterData: Record<string, any> | null | undefined,
-  tableKey: string,
-): any {
-  if (!masterData || typeof masterData !== 'object' || !tableKey) return null
-  if (masterData[tableKey]?.get_list) return masterData[tableKey]
-  const target = normalizeSchemaTableKeyForLookup(tableKey)
-  for (const k of Object.keys(masterData)) {
-    if (
-      normalizeSchemaTableKeyForLookup(k) === target &&
-      masterData[k]?.get_list
-    ) {
-      return masterData[k]
-    }
-  }
-  return null
-}
-
-function parseAlternativeInstancePath(instancePath: string): {
-  table: string
-  column: string
-} | null {
-  const dot = instancePath.indexOf('.')
-  if (dot <= 0 || dot === instancePath.length - 1) return null
-  return {
-    table: instancePath.slice(0, dot),
-    column: instancePath.slice(dot + 1),
-  }
-}
-
-function arrayItemsImplyNameValueRows(itemsSchema: any): boolean {
-  const p = itemsSchema?.properties
-  if (!p || typeof p !== 'object') return false
-  const keys = Object.keys(p).filter((k) => {
-    const prop = p[k]
-    return prop != null && prop.visible !== false
-  })
-  if (keys.length !== 2) return false
-  return keys.includes('name') && keys.includes('value')
-}
-
-/** First row of an EAV payload: exactly `name` and `value`. */
-function isNameValueDataRow(row: unknown): boolean {
-  if (!row || typeof row !== 'object' || Array.isArray(row)) return false
-  const o = row as Record<string, unknown>
-  const keys = Object.keys(o).filter((k) => o[k] !== undefined)
-  return keys.length === 2 && keys.includes('name') && keys.includes('value')
-}
-
-export type AlternativeParameterPayloadShape =
-  | 'object'
-  | 'arrayWide'
-  | 'arrayNameValue'
-
-/**
- * How instance.data[tableKey] should be shaped for alternative parameter fields:
- * - `object`: single object `{ col: val, ... }` (instance schema parameter object / type object).
- * - `arrayWide`: `[{ col: val, ... }]` (tabular array; Excel = header row + data rows).
- * - `arrayNameValue`: `[{ name, value }, ...]` (EAV rows).
- *
- * Uses instance JSON Schema first, then frontend-automation `get_list.response_schema` / flags.
- */
-/** Payload shape for an `array`-typed schema: name/value EAV rows vs. wide rows. */
-function arrayPayloadShape(itemsSchema: any): AlternativeParameterPayloadShape {
-  return arrayItemsImplyNameValueRows(itemsSchema) ? 'arrayNameValue' : 'arrayWide'
-}
-
-/**
- * Payload shape inferred from the instance JSON Schema for the table, or null
- * when the instance schema does not describe the table well enough.
- */
-function payloadShapeFromInstanceSchema(
-  inst: any,
-): AlternativeParameterPayloadShape | null {
-  if (!inst) return null
-  /**
-   * Parameter tables are `type: object` in the instance schema (one keyed object in API data).
-   * ETL Excel uses a **horizontal** sheet (header row + data rows); `schemaDataToTable` only does that
-   * for `type: array` tables — see `patchInstanceSchemaRootForParameterTableEtlExport`.
-   */
-  if (isParameterTableSchema(inst)) return 'object'
-  if (inst.type === 'object' && inst.properties) return 'object'
-  if (inst.type === 'array' && inst.items) return arrayPayloadShape(inst.items)
-  return null
-}
-
-/**
- * Payload shape inferred from the frontend-automation table config, or null when
- * the config does not determine a shape.
- */
-function payloadShapeFromAutomationConfig(
-  automationTableConfig: any,
-): AlternativeParameterPayloadShape | null {
-  if (automationTableConfig?.isParameterTable === true) return 'object'
-  if (isParameterTableAutomationConfig(automationTableConfig)) return 'object'
-
-  const rs = automationTableConfig?.get_list?.response_schema
-  if (rs && isParameterTableSchema(rs)) return 'object'
-  if (rs?.type === 'array' && rs.items) return arrayPayloadShape(rs.items)
-  return null
-}
-
-export function resolveAlternativeParameterPayloadShapeForTable(
-  tableKey: string,
-  instanceSchema: any,
-  automationTableConfig: any,
-): AlternativeParameterPayloadShape {
-  const inst = getInstanceTableJsonSchemaForKey(tableKey, instanceSchema)
-  const fromInstance = payloadShapeFromInstanceSchema(inst)
-  if (fromInstance) return fromInstance
-
-  const fromAutomation = payloadShapeFromAutomationConfig(automationTableConfig)
-  if (fromAutomation) return fromAutomation
-
-  return 'arrayWide'
-}
-
-function normalizeAlternativeFieldValue(
-  field: { type: string },
-  raw: unknown,
-): unknown {
-  let v = raw
-  if (field.type === 'number' && v !== '' && v !== null && v !== undefined) {
-    const n = typeof v === 'number' ? v : Number(v)
-    v = Number.isFinite(n) ? n : v
-  }
-  return v
-}
-
-export interface AlternativeParameterFieldInput {
-  id: string
-  instancePath: string
-  type: string
-}
-
-/**
- * Builds partial `instance.data` for the “load parameters” flow from form fields,
- * matching instance schema and (when needed) master-data automation config.
- */
-/** Groups fields by their instance-path table, skipping unparseable paths. */
-function groupAlternativeFieldsByTable(
-  fields: AlternativeParameterFieldInput[],
-): Record<string, AlternativeParameterFieldInput[]> {
-  const byTable: Record<string, AlternativeParameterFieldInput[]> = {}
-  for (const f of fields) {
-    const p = parseAlternativeInstancePath(f.instancePath)
-    if (!p) continue
-    if (!byTable[p.table]) byTable[p.table] = []
-    byTable[p.table].push(f)
-  }
-  return byTable
-}
-
-/** Builds a single wide `{ column: value }` row from a table's fields. */
-function buildAlternativeWideRow(
-  tableFields: AlternativeParameterFieldInput[],
-  values: Record<string, unknown>,
-): Record<string, any> {
-  const row: Record<string, any> = {}
-  for (const f of tableFields) {
-    const p = parseAlternativeInstancePath(f.instancePath)
-    row[p.column] = normalizeAlternativeFieldValue(f, values[f.id])
-  }
-  return row
-}
-
-/** Builds `{ name, value }[]` EAV rows from a table's fields. */
-function buildAlternativeNameValueRows(
-  tableFields: AlternativeParameterFieldInput[],
-  values: Record<string, unknown>,
-): { name: string; value: unknown }[] {
-  return tableFields.map((f) => {
-    const p = parseAlternativeInstancePath(f.instancePath)
-    return {
-      name: p.column,
-      value: normalizeAlternativeFieldValue(f, values[f.id]),
-    }
-  })
-}
-
-export function buildAlternativeParameterInstanceData(
-  fields: AlternativeParameterFieldInput[],
-  values: Record<string, unknown>,
-  instanceSchema: any,
-  masterDataTables: Record<string, any> | null | undefined,
-): Record<string, any> {
-  const byTable = groupAlternativeFieldsByTable(fields)
-
-  const out: Record<string, any> = {}
-
-  for (const [table, tableFields] of Object.entries(byTable)) {
-    const automationTable = getMasterDataTableConfigForKey(
-      masterDataTables ?? null,
-      table,
-    )
-    const shape = resolveAlternativeParameterPayloadShapeForTable(
-      table,
-      instanceSchema,
-      automationTable,
-    )
-
-    if (shape === 'object') {
-      out[table] = buildAlternativeWideRow(tableFields, values)
-    } else if (shape === 'arrayNameValue') {
-      out[table] = buildAlternativeNameValueRows(tableFields, values)
-    } else {
-      out[table] = [buildAlternativeWideRow(tableFields, values)]
-    }
-  }
-
-  return out
-}
-
-/**
- * Merges `[{ name, value }]` arrays back into `{ [name]: value }` for tables that are parameter objects
- * in the instance schema (client-side validation / Instance constructor).
- */
-export function convertParameterNameValueArraysToObjectsForInstance(
-  data: Record<string, any>,
-  instanceSchema: any,
-): Record<string, any> {
-  if (!data || typeof data !== 'object') return data
-  const out: Record<string, any> = { ...data }
-  for (const [key, val] of Object.entries(data)) {
-    if (!Array.isArray(val) || val.length === 0) continue
-    const first = val[0]
-    if (
-      !first ||
-      typeof first !== 'object' ||
-      !Object.hasOwn(first, 'name') ||
-      !Object.hasOwn(first, 'value')
-    ) {
-      continue
-    }
-    const tableSchema = getInstanceTableJsonSchemaForKey(key, instanceSchema)
-    if (!isParameterTableSchema(tableSchema)) continue
-    const obj: Record<string, any> = {}
-    for (const row of val) {
-      if (row && typeof row === 'object' && row.name != null) {
-        obj[String(row.name)] = row.value
-      }
-    }
-    out[key] = obj
-  }
-  return out
-}
-
-/**
- * Instance schema often declares parameter tables as `type: object`, but `schemaDataToTable` writes
- * **horizontal** sheets only for `type: array` (header row + data rows). Object-typed sheets use a
- * vertical key-value layout, which ETL may reject. This patch rewrites parameter-table properties to
- * `type: array` + `items: { type: object, properties }` so export matches a normal table (e.g. `start_date` | `end_date`).
- * When data is already `[{ name, value }, …]` (schema-resolved EAV), keeps the name/value column layout.
- */
-export function patchInstanceSchemaRootForParameterTableEtlExport(
-  data: Record<string, any>,
-  root: { properties?: Record<string, any> } | null,
-): { properties?: Record<string, any> } | null {
-  if (!root?.properties) return root
-  const props = { ...root.properties }
-  let changed = false
-  for (const [key, val] of Object.entries(data)) {
-    const orig = props[key]
-    if (!orig || !isParameterTableSchema(orig)) continue
-
-    if (Array.isArray(val) && val.length > 0 && isNameValueDataRow(val[0])) {
-      props[key] = {
-        type: 'array',
-        items: {
-          type: 'object',
-          properties: {
-            name: { type: 'string' },
-            value: {},
-          },
-        },
-      }
-      changed = true
-      continue
-    }
-
-    props[key] = {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: orig.properties ? { ...orig.properties } : {},
-        ...(Array.isArray(orig.required) && orig.required.length > 0
-          ? { required: [...orig.required] }
-          : {}),
-      },
-    }
-    changed = true
-  }
-  return changed ? { ...root, properties: props } : root
-}
-
-/**
  * True for master data tables that represent a single parameter object (no add-row).
  * Uses automation config and instance schema — OpenAPI often models get_list as an array
  * even when the domain table is one object; instance schema still has type object.
@@ -1404,6 +1116,41 @@ const TYPE_TO_GROUP_KEY: Record<string, string> = {
   solution: 'output-tables',
 }
 
+/**
+ * Automation config entry for an array (rows) table of the instance or solution schema.
+ * `group` is the default group key (`input-tables` / `output-tables`); the store resolves
+ * it to the localized label held in `_originalGroup`.
+ */
+export function buildArrayTableAutomationConfig(
+  tableKey: string,
+  tableSchema: any,
+  type: string,
+): any {
+  const defaultGroup = DEFAULT_GROUPS[type] ?? null
+  const title = tableSchema.title || formatTitle(tableKey)
+  return {
+    group: defaultGroup ? TYPE_TO_GROUP_KEY[type] || null : null,
+    title,
+    icon: 'mdi-table',
+    _originalTitle: title,
+    _originalGroup: defaultGroup,
+    get_list: {
+      url: '',
+      http_method: 'GET',
+      request_schema: null,
+      response_schema: {
+        type: 'array',
+        items: convertJsonSchemaItemToSchema(tableSchema.items),
+        // `order` written beside `description`, on the table rather than on its
+        // items, would otherwise be lost here: the converter only ever sees `items`.
+        ...(readDeclaredColumnOrder(tableSchema)
+          ? { order: readDeclaredColumnOrder(tableSchema) }
+          : {}),
+      },
+    },
+  }
+}
+
 export function transformJsonSchemaToAutomationFormat(
   schema: any,
   checksSchema: any,
@@ -1416,29 +1163,15 @@ export function transformJsonSchemaToAutomationFormat(
 
   Object.entries(schema.properties).forEach(
     ([tableKey, tableSchema]: [string, any]) => {
+      if (!isTableSchemaVisible(tableSchema)) return
+
       // Array tables (rows)
       if (tableSchema.type === 'array' && tableSchema.items) {
-        result[tableKey] = {
-          group: defaultGroup ? TYPE_TO_GROUP_KEY[type] || null : null,
-          title: formatTitle(tableKey),
-          icon: 'mdi-table',
-          _originalTitle: formatTitle(tableKey),
-          _originalGroup: defaultGroup,
-          get_list: {
-            url: '',
-            http_method: 'GET',
-            request_schema: null,
-            response_schema: {
-              type: 'array',
-              items: convertJsonSchemaItemToSchema(tableSchema.items),
-              // `order` written beside `description`, on the table rather than on its
-              // items, would otherwise be lost here: the converter only ever sees `items`.
-              ...(readDeclaredColumnOrder(tableSchema)
-                ? { order: readDeclaredColumnOrder(tableSchema) }
-                : {}),
-            },
-          },
-        }
+        result[tableKey] = buildArrayTableAutomationConfig(
+          tableKey,
+          tableSchema,
+          type,
+        )
         return
       }
 
@@ -1571,6 +1304,7 @@ function convertJsonSchemaItemToSchema(itemSchema: any): any {
         ...(prop.frontendReadOnly && {
           frontendReadOnly: prop.frontendReadOnly,
         }),
+        ...(prop.pinsRow && { pinsRow: true }),
         ...(prop.description && { description: prop.description }),
         ...(prop.minimum !== undefined && { minimum: prop.minimum }),
         ...(prop.maximum !== undefined && { maximum: prop.maximum }),
@@ -1726,14 +1460,6 @@ const SCHEMA_TYPE_TO_FIELD_TYPE: Record<string, string> = {
   string: 'text',
 }
 
-const DEFAULT_FIELD_ICONS: Record<string, string> = {
-  boolean: 'mdi-toggle-switch',
-  number: 'mdi-numeric',
-  text: 'mdi-form-textbox',
-  select: 'mdi-format-list-checks',
-  date: 'mdi-calendar',
-}
-
 const CONFIG_FIELDS_EXCLUDED_KEYS = new Set(['solver', 'msg'])
 
 export interface ExecutionConfigField {
@@ -1741,20 +1467,42 @@ export interface ExecutionConfigField {
   title: string
   placeholder?: string
   suffix?: string
-  icon?: string
   type: string
   minutes?: boolean
   default?: unknown
   options?: Array<{ value: string; label: string }>
   /**
-   * True when the schema property carries `"pre_etl": true`. Such a parameter is
-   * needed *before* the instance exists, because the ETL backend filters the data
-   * with it, so the wizard asks for it in its own step ahead of the instance load
-   * and sends it in the `POST /external/etl/` form.
+   * The label as the backend writes it, one text or one per language (`{ en, es, … }`). A field
+   * that has it shows it rather than translating `title`; load filters have it (see
+   * `getLoadFilterFields`).
    */
-  preEtl?: boolean
-  /** True when the key is listed in the config schema's root `required`. */
+  label?: string | Record<string, string>
+  /**
+   * For a load filter, the execution-config key its value also goes to (`"in_config"`): with it the
+   * value reaches the data checks and the solve as well as the ETL.
+   */
+  inConfig?: string
+  /** True when the key is listed in the schema's root `required`. */
   required?: boolean
+  /** Instance table the value is read from (app-defined; see README "configFields"). */
+  source?: string
+  /** Key, or row id with `lookupType: 'arrayByValue'`, to read in `source`. */
+  param?: string
+  lookupType?: string
+  /** Column matched against `param` with `lookupType: 'arrayByValue'`. */
+  lookupParam?: string
+  /** Column returned from the matched row with `lookupType: 'arrayByValue'`. */
+  lookupValue?: string
+  /**
+   * Set from the schema's `"join_from": "<table>.<column>"`: the field is a select whose options
+   * are the rows of that frontend-automation table (value: the row's `id`; text: the column).
+   */
+  joinFrom?: string
+  /**
+   * A select of a schema `"type": "array"` (options from `join_from` or `items.enum`): several
+   * options can be picked, and the value is the list of them.
+   */
+  multiple?: boolean
 }
 
 /** Resolves solver list and default from the `solver` schema property. */
@@ -1784,7 +1532,6 @@ function applyEnumOptionsToField(field: ExecutionConfigField, prop: any): void {
       value: String(v),
       label: String(v),
     }))
-    field.icon = DEFAULT_FIELD_ICONS.select
   }
 }
 
@@ -1801,10 +1548,9 @@ function applyDateFieldOverrides(
 ): void {
   if (fieldType !== 'text' || prop.format !== 'date') return
   field.type = 'date'
-  field.icon = DEFAULT_FIELD_ICONS.date
 }
 
-/** Applies time-related suffix/icon overrides for numeric time fields. */
+/** Applies the time suffix (seconds or minutes) to numeric time fields. */
 function applyTimeFieldOverrides(
   field: ExecutionConfigField,
   prop: any,
@@ -1820,7 +1566,6 @@ function applyTimeFieldOverrides(
   } else {
     field.suffix = 'configParams.minutesSuffix'
   }
-  field.icon = 'mdi-timer-sand'
 }
 
 /** Builds a single config field descriptor from a schema property. */
@@ -1836,13 +1581,16 @@ function buildExecutionConfigField(
     key,
     title: titleKey,
     placeholder: `${titleKey}Placeholder`,
-    icon: DEFAULT_FIELD_ICONS[fieldType] || 'mdi-tune',
     type: fieldType,
   }
 
   if (prop.default !== undefined) field.default = prop.default
-  if (prop.pre_etl === true) field.preEtl = true
-  applyEnumOptionsToField(field, prop)
+  if (typeof prop.join_from === 'string' && parseJoinFrom(prop.join_from)) {
+    field.type = 'select'
+    field.joinFrom = prop.join_from
+  }
+  applyEnumOptionsToField(field, schemaType === 'array' ? (prop.items ?? {}) : prop)
+  if (schemaType === 'array' && field.type === 'select') field.multiple = true
   applyDateFieldOverrides(field, prop, fieldType)
   applyTimeFieldOverrides(field, prop, fieldType, key)
 
@@ -1884,36 +1632,82 @@ export function getExecutionConfigFromSchemaConfig(schemaConfig: any): {
   }
 }
 
-/** The config fields the schema marked with `pre_etl: true`, in schema order. */
-export function getPreEtlConfigFields(
-  configFields: ExecutionConfigField[] | null | undefined,
+/**
+ * Combines the config fields derived from the schema with the ones the app declares.
+ *
+ * An app field with a `source` (where its value is read from in the instance) or a `default`
+ * (what to send when nothing else gives a value) carries something the schema does not say for
+ * this app, so its properties win over those of the schema field with the same key, and it is
+ * kept even when the schema has no property for it. Every other app field gives way to the schema.
+ */
+export function mergeAppConfigFields(
+  schemaFields: ExecutionConfigField[],
+  appFields: ExecutionConfigField[] | null | undefined,
 ): ExecutionConfigField[] {
-  if (!Array.isArray(configFields)) return []
-  return configFields.filter((field) => field?.preEtl === true)
+  const ownFields = (appFields ?? []).filter(
+    (field) => field.source !== undefined || field.default !== undefined,
+  )
+  const ownFieldsByKey = new Map(ownFields.map((field) => [field.key, field]))
+  const schemaKeys = new Set(schemaFields.map((field) => field.key))
+
+  return [
+    ...schemaFields.map((field) => ({
+      ...field,
+      ...ownFieldsByKey.get(field.key),
+    })),
+    ...ownFields.filter((field) => !schemaKeys.has(field.key)),
+  ]
 }
 
 /**
- * The subset of an execution config that the ETL backend needs, ready to be appended
- * to the `POST /external/etl/` form as loose fields (agreed contract: one form field
- * per parameter, not a single JSON blob).
- *
- * Empty values are dropped rather than sent blank: a loose form field cannot carry
- * `null`, and for a nullable parameter such as `date` an empty string would be
- * indistinguishable from "the user left it blank", which the backend answers by
- * anchoring the run itself instead of to a given day.
+ * The load filters an ETL asks for, from the JSON schema of its `query` (see
+ * `GET /external/frontend-config/` in the README). Each property is read as a config schema
+ * property (`type`, `format`, `default`, `enum`, `items`, `join_from`) and keeps its `title` (or,
+ * without one, its `description`) as the label; `in_config` names the execution-config key the
+ * value also goes to. Root `required` makes a filter required.
  */
-export function pickPreEtlConfigValues(
-  config: Record<string, any> | null | undefined,
-  configFields: ExecutionConfigField[] | null | undefined,
-): Record<string, unknown> {
-  if (!config) return {}
-  const values: Record<string, unknown> = {}
-  for (const field of getPreEtlConfigFields(configFields)) {
-    const value = config[field.key]
-    if (value === null || value === undefined || value === '') continue
-    values[field.key] = value
+export function getLoadFilterFields(query: any): ExecutionConfigField[] {
+  const props = query?.properties
+  if (!props || typeof props !== 'object') return []
+  const requiredKeys = new Set<string>(
+    Array.isArray(query.required) ? query.required : [],
+  )
+
+  const fields: ExecutionConfigField[] = []
+  for (const [key, prop] of Object.entries<any>(props)) {
+    if (!prop || typeof prop !== 'object') continue
+    const field = buildExecutionConfigField(key, prop)
+    field.label = prop.title ?? prop.description ?? ''
+    if (typeof prop.in_config === 'string' && prop.in_config) field.inConfig = prop.in_config
+    if (requiredKeys.has(key)) field.required = true
+    fields.push(field)
   }
-  return values
+  return fields
+}
+
+/**
+ * The values of the load filters, ready to be appended to the `POST /external/etl/` form as loose
+ * fields (one form field per filter, not a single JSON blob).
+ *
+ * Empty values (an empty list included) are dropped rather than sent blank: a loose form
+ * field cannot carry `null`, and for a nullable filter such as `date` an empty string
+ * would be indistinguishable from "the user left it blank", which the backend answers by
+ * anchoring the run itself instead of to a given day. A list goes as it is; the form field
+ * carries it as its items separated by commas (`1,2,3`).
+ */
+export function pickLoadFilterValues(
+  values: Record<string, any> | null | undefined,
+  fields: ExecutionConfigField[] | null | undefined,
+): Record<string, unknown> {
+  if (!values || !Array.isArray(fields)) return {}
+  const picked: Record<string, unknown> = {}
+  for (const field of fields) {
+    const value = values[field.key]
+    if (value === null || value === undefined || value === '') continue
+    if (Array.isArray(value) && value.length === 0) continue
+    picked[field.key] = value
+  }
+  return picked
 }
 
 /** JSON Schema `type` may be a string or e.g. `['number', 'null']`. */

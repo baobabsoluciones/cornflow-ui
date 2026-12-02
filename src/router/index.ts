@@ -18,7 +18,7 @@ import {
 } from 'vue-router'
 import IndexView from '@cornflow-ui/core/views/IndexView.vue'
 import LoginView from '@cornflow-ui/core/views/LoginView.vue'
-import ProjectExecutionView from '@cornflow-ui/core/views/ProjectExecutionView.vue'
+import CreateExecutionFlowView from '@cornflow-ui/core/views/CreateExecutionFlowView.vue'
 import HistoryExecutionView from '@cornflow-ui/core/views/HistoryExecutionView.vue'
 import DashboardView from '@cornflow-ui/core/views/DashboardView.vue'
 import UserSettingsView from '@cornflow-ui/core/views/UserSettingsView.vue'
@@ -29,8 +29,13 @@ import NotFoundView from '@cornflow-ui/core/views/NotFoundView.vue'
 import getAuthService from '@cornflow-ui/core/services/AuthServiceFactory'
 import config from '@cornflow-ui/core/config'
 import appConfig from '@/app/config'
+import { getAppParameters } from '@cornflow-ui/core/utils/appParameters'
 import { useGeneralStore } from '@cornflow-ui/core/stores/general'
 import { isViewAllowed, getRoleDefaultView } from '@/app/rolesConfig'
+import {
+  isEntryVisibleFor,
+  type NavigationGating,
+} from '@cornflow-ui/core/utils/navigationGating'
 
 let authService = null
 
@@ -79,7 +84,7 @@ const ensureConfigurationsLoaded = async () => {
 // Helper function to get the default view from app config
 const getDefaultView = (): string => {
   try {
-    return appConfig.getCore()?.parameters?.defaultView || 'history-execution'
+    return getAppParameters()?.defaultView || 'history-execution'
   } catch {
     return 'history-execution'
   }
@@ -156,6 +161,42 @@ const isViewForbidden = (to: { path: string }, isAuthenticated: boolean, roleNam
   return Boolean(viewId) && !isViewAllowed(roleNames, viewId)
 }
 
+// Returns true if a matched route declares `roles` or `schemas` in its meta that leave the user out
+// (app sections and dashboards gated by role or by DAG).
+const isRouteGatedOut = (
+  to: { matched?: Array<{ meta?: Record<string, unknown> }> },
+  isAuthenticated: boolean,
+  roleNames: string[],
+): boolean => {
+  const gated = (to.matched ?? []).filter(
+    (record) => record.meta?.roles || record.meta?.schemas,
+  )
+  if (!isAuthenticated || gated.length === 0) return false
+  const viewer = { roleNames, schema: useGeneralStore().getSchemaName }
+  return gated.some(
+    (record) => !isEntryVisibleFor(record.meta as NavigationGating, viewer),
+  )
+}
+
+/**
+ * A password that has expired or must be renewed keeps a signed-in user on the settings page,
+ * where it is changed, until it is.
+ */
+const mustChangePasswordFirst = (to: { path: string }, isAuthenticated: boolean): boolean =>
+  isAuthenticated &&
+  sessionStorage.getItem('pwdChangeRequired') === 'true' &&
+  to.path !== '/user-settings'
+
+/**
+ * Whether the route sends the user to their default view: signed in and going to the sign-in
+ * page or the root, or going to an admin page without being an admin or with roles management off.
+ */
+const goesToDefaultView = (to: { path: string; meta?: Record<string, unknown> }, isAuthenticated: boolean): boolean => {
+  if (isAuthenticated && (to.path === '/sign-in' || to.path === '/')) return true
+  if (!to.meta?.requiresAdmin) return false
+  return sessionStorage.getItem('isAdmin') !== 'true' || !getAppParameters().enableRolesManagement
+}
+
 // Factory for the repeated keep-alive child route shape (path + name + component + keepAlive,
 // with an optional meta). Keeps the route table DRY while producing identical records.
 const keepAliveRoute = (
@@ -185,6 +226,11 @@ const buildRoutes = (): RouteRecordRaw[] => {
       component: LoginView,
     },
     {
+      // The page the password reset e-mail links to.
+      path: '/reset-password',
+      component: () => import('@cornflow-ui/core/views/ResetPasswordView.vue'),
+    },
+    {
       path: '/',
       name: 'Home',
       component: IndexView,
@@ -206,7 +252,7 @@ const buildRoutes = (): RouteRecordRaw[] => {
         keepAliveRoute('roles-management', 'Roles management', RolesManagementView, {
           requiresAdmin: true,
         }),
-        keepAliveRoute('project-execution', 'Project execution', ProjectExecutionView),
+        keepAliveRoute('project-execution', 'Project execution', CreateExecutionFlowView),
         keepAliveRoute('history-execution', 'Executions history', HistoryExecutionView),
         keepAliveRoute('dashboard', 'Dashboard', DashboardView),
         ...appSectionRoutes,
@@ -258,11 +304,21 @@ export function createAppRouter(): Router {
       const auth = await initAuthService()
       const isAuthenticated = auth.isAuthenticated()
       const isSignInPage = to.path === '/sign-in'
-      const isTargetingAuthRequiredPage = to.path !== '/sign-in'
+
+      // The reset page works with the e-mailed link, signed in or not.
+      if (to.path === '/reset-password') {
+        next()
+        return
+      }
 
       // If not authenticated and going to a protected page
-      if (!isAuthenticated && isTargetingAuthRequiredPage) {
+      if (!isAuthenticated && !isSignInPage) {
         next('/sign-in')
+        return
+      }
+
+      if (mustChangePasswordFirst(to, isAuthenticated)) {
+        next({ path: '/user-settings', query: { changePassword: 'true' } })
         return
       }
 
@@ -271,24 +327,17 @@ export function createAppRouter(): Router {
 
       const defaultView = resolveDefaultView(roleNames)
 
-      // Redirect to default view when:
-      // - authenticated and going to the login page
-      // - authenticated and going to the root
-      // - target requires admin and the user is not admin
-      // - target requires admin but the feature is disabled
-      const requiresAdmin = Boolean(to.meta?.requiresAdmin)
-      const redirectToDefault =
-        (isAuthenticated && isSignInPage) ||
-        (isAuthenticated && to.path === '/') ||
-        (requiresAdmin && sessionStorage.getItem('isAdmin') !== 'true') ||
-        (requiresAdmin && !appConfig.getCore().parameters.enableRolesManagement)
-      if (redirectToDefault) {
+      if (goesToDefaultView(to, isAuthenticated)) {
         next(defaultView)
         return
       }
 
-      // If the role forbids this view, show the forbidden/not-found page
-      if (isViewForbidden(to, isAuthenticated, roleNames)) {
+      // If the role forbids this view, or the route is gated to other roles or DAGs, show the
+      // forbidden/not-found page
+      if (
+        isViewForbidden(to, isAuthenticated, roleNames) ||
+        isRouteGatedOut(to, isAuthenticated, roleNames)
+      ) {
         next({ path: '/not-found', query: { reason: 'forbidden' } })
         return
       }

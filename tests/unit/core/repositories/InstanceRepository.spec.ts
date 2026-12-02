@@ -6,6 +6,7 @@ vi.mock('@cornflow-ui/core/api/Api', () => ({
   default: {
     get: vi.fn(),
     post: vi.fn(),
+    remove: vi.fn(),
   },
 }))
 
@@ -85,9 +86,29 @@ describe('InstanceRepository', () => {
 
       expect(mockClient.get).toHaveBeenCalledWith(
         '/instance/test-instance-id/data/',
+        {},
+        {},
+        false,
       )
       // The actual implementation should call the Instance constructor
       expect(result).toBeDefined()
+    })
+
+    test('reads the instance of a loaded execution where the frontend config says', async () => {
+      mockClient.get.mockResolvedValue({ status: 200, content: mockInstanceData })
+      mockGeneralStore.appConfig.Instance.mockReturnValue(mockInstance)
+
+      await repository.getInstance('test-instance-id', {
+        path: '/instances/test-instance-id/data/',
+        isExternal: true,
+      })
+
+      expect(mockClient.get).toHaveBeenCalledWith(
+        '/instances/test-instance-id/data/',
+        {},
+        {},
+        true,
+      )
     })
 
     test('should throw error when API returns non-200 status', async () => {
@@ -127,8 +148,56 @@ describe('InstanceRepository', () => {
 
       expect(mockClient.get).toHaveBeenCalledWith(
         '/instance/test-instance-id/data/',
+        {},
+        {},
+        false,
       )
       expect(result).toBeDefined()
+    })
+  })
+
+  describe('getInstanceData', () => {
+    const dataFilter = {
+      param: 'plant',
+      title: 'Plant',
+      value: 'P2',
+      options: [{ value: 'P2', label: 'South' }],
+      tables: ['demand'],
+    }
+
+    test('reads the instance for the value asked and keeps how it is given in parts', async () => {
+      mockClient.get.mockResolvedValue({
+        status: 200,
+        content: { id: 'g1', data: {}, checks: null, data_filter: dataFilter },
+      })
+      mockGeneralStore.appConfig.Instance.mockReturnValue({ id: 'g1' })
+
+      const result = await repository.getInstanceData(
+        'g1',
+        { path: '/instances/g1/data/', isExternal: true },
+        { plant: 'P2' },
+      )
+
+      expect(mockClient.get).toHaveBeenCalledWith(
+        '/instances/g1/data/',
+        { plant: 'P2' },
+        {},
+        true,
+      )
+      expect(result.dataFilter).toEqual(dataFilter)
+      expect(result.instance).toBeDefined()
+    })
+
+    test('an instance not given in parts has no data filter', async () => {
+      mockClient.get.mockResolvedValue({
+        status: 200,
+        content: { id: 'i1', data: {}, checks: null },
+      })
+      mockGeneralStore.appConfig.Instance.mockReturnValue({ id: 'i1' })
+
+      const result = await repository.getInstanceData('i1')
+
+      expect(result.dataFilter).toBeNull()
     })
   })
 
@@ -144,12 +213,14 @@ describe('InstanceRepository', () => {
       }
       mockClient.post.mockResolvedValue(mockResponse)
 
-      const result =
-        await repository.launchInstanceDataChecks('test-instance-id')
+      const result = await repository.launchInstanceDataChecks(
+        'test-instance-id',
+        'dag_a',
+      )
 
       expect(mockClient.post).toHaveBeenCalledWith(
         '/data-check/instance/test-instance-id/',
-        {},
+        { schema: 'dag_a' },
         {
           'Content-Type': 'application/json',
         },
@@ -157,31 +228,34 @@ describe('InstanceRepository', () => {
       expect(result).toEqual(mockResponse.content)
     })
 
-    test('sends the execution config so the checks match the solve', async () => {
+    test('sends the DAG of the instance and the execution config so the checks match the solve', async () => {
       mockClient.post.mockResolvedValue({ status: 201, content: { id: 'x' } })
 
-      await repository.launchInstanceDataChecks('test-instance-id', {
+      await repository.launchInstanceDataChecks('test-instance-id', 'dag_a', {
         horizon_days: 3,
         date: '2026-09-28',
       })
 
       expect(mockClient.post).toHaveBeenCalledWith(
         '/data-check/instance/test-instance-id/',
-        { config: { horizon_days: 3, date: '2026-09-28' } },
+        {
+          schema: 'dag_a',
+          config: { horizon_days: 3, date: '2026-09-28' },
+        },
         {
           'Content-Type': 'application/json',
         },
       )
     })
 
-    test('keeps the body empty when there is no config to send', async () => {
+    test('sends only the DAG when there is no config to send', async () => {
       mockClient.post.mockResolvedValue({ status: 201, content: { id: 'x' } })
 
-      await repository.launchInstanceDataChecks('test-instance-id', {})
+      await repository.launchInstanceDataChecks('test-instance-id', 'dag_a', {})
 
       expect(mockClient.post).toHaveBeenCalledWith(
         '/data-check/instance/test-instance-id/',
-        {},
+        { schema: 'dag_a' },
         {
           'Content-Type': 'application/json',
         },
@@ -198,7 +272,7 @@ describe('InstanceRepository', () => {
       mockClient.post.mockResolvedValue(mockResponse)
 
       await expect(
-        repository.launchInstanceDataChecks('invalid-id'),
+        repository.launchInstanceDataChecks('invalid-id', 'dag_a'),
       ).rejects.toThrow('Invalid instance ID')
     })
 
@@ -210,7 +284,7 @@ describe('InstanceRepository', () => {
       mockClient.post.mockResolvedValue(mockResponse)
 
       await expect(
-        repository.launchInstanceDataChecks('test-instance-id'),
+        repository.launchInstanceDataChecks('test-instance-id', 'dag_a'),
       ).rejects.toThrow('Error launching instance data checks: Status 500')
     })
 
@@ -219,8 +293,23 @@ describe('InstanceRepository', () => {
       mockClient.post.mockRejectedValue(error)
 
       await expect(
-        repository.launchInstanceDataChecks('test-instance-id'),
+        repository.launchInstanceDataChecks('test-instance-id', 'dag_a'),
       ).rejects.toThrow('Network error')
+    })
+  })
+
+  describe('deleteInstance', () => {
+    test('asks Cornflow to delete the instance and says it is gone', async () => {
+      mockClient.remove.mockResolvedValue({ status: 200, content: { message: 'deleted' } })
+
+      await expect(repository.deleteInstance('abc')).resolves.toBe(true)
+      expect(mockClient.remove).toHaveBeenCalledWith('/instance/abc/', {})
+    })
+
+    test('says it was not deleted when Cornflow refuses', async () => {
+      mockClient.remove.mockResolvedValue({ status: 404, content: { error: 'not found' } })
+
+      await expect(repository.deleteInstance('abc')).resolves.toBe(false)
     })
   })
 
@@ -263,12 +352,14 @@ describe('InstanceRepository', () => {
       expect(result).toEqual(mockResponse.content)
     })
 
-    test('should throw error when API returns non-201 status', async () => {
-      const mockResponse = {
-        status: 400,
-        content: { error: 'Invalid data' },
-      }
-      mockClient.post.mockResolvedValue(mockResponse)
+    test('throws the error the backend gives when the instance cannot be created', async () => {
+      mockClient.post.mockResolvedValue({ status: 400, content: { error: 'Invalid data' } })
+
+      await expect(repository.createInstance(mockInstanceData)).rejects.toThrow('Invalid data')
+    })
+
+    test('throws a generic error when the backend gives no reason', async () => {
+      mockClient.post.mockResolvedValue({ status: 500, content: null })
 
       await expect(repository.createInstance(mockInstanceData)).rejects.toThrow(
         'Error creating instance',

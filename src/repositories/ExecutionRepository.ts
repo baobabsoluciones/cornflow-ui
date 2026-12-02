@@ -1,6 +1,7 @@
 import client from '@cornflow-ui/core/api/Api'
 import { Execution } from '@cornflow-ui/core/models/Execution'
 import { LoadedExecution } from '@cornflow-ui/core/models/LoadedExecution'
+import getUserFullName from '@cornflow-ui/core/utils/user'
 import { useGeneralStore } from '@cornflow-ui/core/stores/general'
 import InstanceRepository from './InstanceRepository'
 import {
@@ -11,6 +12,17 @@ import {
   getApiErrorMessageFromContent,
   getMessageFromResponseContentOrNull,
 } from '@cornflow-ui/core/utils/i18nUtils'
+import {
+  resolveExecutionEndpoint,
+  type ExecutionEndpoint,
+  type ExecutionEndpointKey,
+} from '@cornflow-ui/core/utils/executionEndpoints'
+import {
+  combineExecutionDataFilters,
+  dataFilterQuery,
+  parseExecutionDataFilter,
+  type ExecutionDataFilterSelection,
+} from '@cornflow-ui/core/utils/executionDataFilter'
 
 function pickDownloadReturnValue(
   experiment: any,
@@ -118,21 +130,54 @@ async function pollForRegeneratedFiles(
   return null
 }
 
+/**
+ * Where `key` on the executions of `schema` (by default the active DAG) is sent: the endpoint the
+ * backend declares in the frontend config, or Cornflow's (see `resolveExecutionEndpoint`).
+ */
+function executionEndpoint(
+  key: ExecutionEndpointKey,
+  id?: string,
+  schema?: string,
+): ExecutionEndpoint {
+  const store = useGeneralStore()
+  return resolveExecutionEndpoint(
+    store.frontendConfig,
+    schema ?? store.getSchemaName,
+    key,
+    id,
+  )
+}
+
+function getFrom(endpoint: ExecutionEndpoint, query: Record<string, string> = {}) {
+  return client.get(endpoint.path, query, {}, endpoint.isExternal)
+}
+
+/** Most executions a list with a date range brings (the newest first). */
+export const EXECUTIONS_LIST_LIMIT = 100
+
 export default class ExecutionRepository {
-  // Get executions created on the given date range
+  /**
+   * Get executions created on the given date range. `filterParams` (the picked executions history
+   * filters) travel as extra query parameters. The list of the DAG `name` comes from the `get_list`
+   * endpoint the backend declares for it, from `executionsListEndpoint` when the app declares one,
+   * and from `GET /execution/` otherwise.
+   */
   async getExecutions(
     name: string,
     dateFrom: string,
     dateTo: string,
+    filterParams: Record<string, string> = {},
   ): Promise<Execution[]> {
     const queryParams: {
       schema: string
       limit: number
       creation_date_lte?: string
       creation_date_gte?: string
+      [filterKey: string]: string | number | undefined
     } = {
+      ...filterParams,
       schema: name,
-      limit: 100,
+      limit: EXECUTIONS_LIST_LIMIT,
     }
 
     if (dateTo) {
@@ -147,7 +192,13 @@ export default class ExecutionRepository {
       queryParams.limit = 15
     }
 
-    const response = await client.get('/execution/', queryParams)
+    const endpoint = executionEndpoint('get_list', undefined, name)
+    const response = await client.get(
+      endpoint.path,
+      queryParams,
+      {},
+      endpoint.isExternal,
+    )
 
     if (response.status === 200) {
       const executions = response.content
@@ -189,7 +240,7 @@ export default class ExecutionRepository {
   async getExecutionState(
     id: string,
   ): Promise<{ state: number; id: string } | null> {
-    const response = await client.get(`/execution/${id}/`)
+    const response = await getFrom(executionEndpoint('get_detail', id))
     if (response.status === 200) {
       const exec = response.content
       return { state: exec.state, id: exec.id }
@@ -201,9 +252,22 @@ export default class ExecutionRepository {
     throw new Error(`Error getting execution state (HTTP ${response.status})`)
   }
 
-  // Get full execution data by id
-  async loadExecution(id: string): Promise<LoadedExecution> {
-    const response = await client.get(`/execution/${id}/data/`)
+  /**
+   * Get the full data of an execution by id. An execution the backend gives in parts (see
+   * `utils/executionDataFilter.ts`) is read for `selection`, the value picked, or for the one the
+   * backend picks without it.
+   */
+  async loadExecution(
+    id: string,
+    selection: ExecutionDataFilterSelection | null = null,
+  ): Promise<LoadedExecution> {
+    const query = dataFilterQuery(selection)
+    // The data endpoint has no user nor last update; the details endpoint (the history's) does.
+    const [response, details] = await Promise.all([
+      getFrom(executionEndpoint('get_data', id), query),
+      getFrom(executionEndpoint('get_detail', id)).catch(() => null),
+    ])
+    const detail = details?.status === 200 ? details.content : {}
 
     if (response.status === 200) {
       const execution = response.content
@@ -214,9 +278,12 @@ export default class ExecutionRepository {
         throw new Error('Execution response is missing instance_id')
       }
       const instanceRepository = new InstanceRepository()
-      const instance = await instanceRepository.getInstance(
+      const instanceData = await instanceRepository.getInstanceData(
         execution.instance_id,
+        executionEndpoint('get_instance_data', execution.instance_id),
+        query,
       )
+      const instance = instanceData?.instance
       if (instance) {
         const store = useGeneralStore()
         const { Solution, Experiment } = store.appConfig
@@ -243,7 +310,16 @@ export default class ExecutionRepository {
           createdAt: normalizeBackendDate(execution.created_at),
           state: execution.state,
           message: execution.message,
+          solutionState: execution.log ?? null,
           config: execution.config,
+          finishedAt: normalizeBackendDate(detail.updated_at) ?? null,
+          userName: detail.username ?? null,
+          userFullName:
+            getUserFullName(detail.first_name, detail.last_name) || detail.username || null,
+          dataFilter: combineExecutionDataFilters(
+            parseExecutionDataFilter(execution.data_filter),
+            instanceData.dataFilter ?? null,
+          ),
         })
       } else {
         throw new Error('Error loading instance')
@@ -321,7 +397,8 @@ export default class ExecutionRepository {
       )
     }
 
-    await this.startDataCheckKpisForExecution(id)
+    const schema = await this.getExecutionSchema(id)
+    await this.startDataCheckKpisForExecution(id, schema)
     const polled = await pollForRegeneratedFiles(
       fetchOnce,
       fallbackFilename,
@@ -335,10 +412,15 @@ export default class ExecutionRepository {
     )
   }
 
+  /**
+   * Builds and downloads the Excel of an execution. An execution the backend gives in parts is
+   * read for `selection`, the value picked on screen.
+   */
   async getDataToDownload(
     id: string,
     onlySolution: boolean = true,
     onlyInstance: boolean = true,
+    selection: ExecutionDataFilterSelection | null = null,
   ): Promise<any> {
     const store = useGeneralStore()
     const useBackend =
@@ -352,14 +434,18 @@ export default class ExecutionRepository {
       // and propagates to the caller.
     }
 
-    const response = await client.get(`/execution/${id}/data/`)
+    const query = dataFilterQuery(selection)
+    const response = await getFrom(executionEndpoint('get_data', id), query)
 
     if (response.status === 200) {
       const execution = response.content
       const instanceRepository = new InstanceRepository()
-      const instance = await instanceRepository.getInstance(
+      const instanceData = await instanceRepository.getInstanceData(
         execution.instance_id,
+        executionEndpoint('get_instance_data', execution.instance_id),
+        query,
       )
+      const instance = instanceData?.instance
       if (instance) {
         const { Solution, Experiment } = store.appConfig
         const kpis =
@@ -419,7 +505,9 @@ export default class ExecutionRepository {
         const execution = response.content
         return execution
       } else {
-        throw new Error('Error creating execution')
+        throw new Error(
+          getApiErrorMessageFromContent(response.content, 'Error creating execution'),
+        )
       }
     } else {
       throw new Error('Error creating instance')
@@ -427,9 +515,13 @@ export default class ExecutionRepository {
   }
 
   async uploadSolutionData(executionId: string, solutionData: any) {
-    const response = await client.put(`/execution/${executionId}/`, {
-      data: solutionData,
-    })
+    const endpoint = executionEndpoint('put_detail', executionId)
+    const response = await client.put(
+      endpoint.path,
+      { data: solutionData },
+      {},
+      endpoint.isExternal,
+    )
     if (response.status < 200 || response.status >= 300) {
       throw new Error(
         getApiErrorMessageFromContent(
@@ -442,7 +534,8 @@ export default class ExecutionRepository {
   }
 
   async deleteExecution(id: string) {
-    const response = await client.remove(`/execution/${id}/`)
+    const endpoint = executionEndpoint('delete_detail', id)
+    const response = await client.remove(endpoint.path, {}, endpoint.isExternal)
     return response.status === 200
   }
 
@@ -475,12 +568,29 @@ export default class ExecutionRepository {
   }
 
   /**
-   * Starts the Cornflow data-check KPIs pipeline for an execution.
+   * Returns the DAG (`schema`) an execution was created with, read from its details.
    */
-  async startDataCheckKpisForExecution(executionId: string): Promise<void> {
+  async getExecutionSchema(executionId: string): Promise<string> {
+    const response = await getFrom(executionEndpoint('get_detail', executionId))
+    const schema = response.status === 200 ? response.content?.schema : null
+    if (!schema) {
+      throw new Error('Error getting the schema of the execution')
+    }
+    return schema
+  }
+
+  /**
+   * Starts the Cornflow data-check KPIs pipeline for an execution. `schema` is the DAG
+   * of the execution: a deployment closed to the DAGs of each user rejects the request
+   * without it.
+   */
+  async startDataCheckKpisForExecution(
+    executionId: string,
+    schema: string,
+  ): Promise<void> {
     const response = await client.post(
       `/data-check-kpis/execution/${executionId}/`,
-      {},
+      { schema },
       {},
       false,
     )

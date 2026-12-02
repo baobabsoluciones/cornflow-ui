@@ -1,5 +1,5 @@
 import { useI18n } from 'vue-i18n'
-import appConfig from '@/app/config'
+import { getAppParameters } from '@cornflow-ui/core/utils/appParameters'
 
 /**
  * Composable for getting section titles with support for custom app-specific titles.
@@ -18,16 +18,16 @@ export function useSectionTitles() {
    * Get the section title configuration from app config
    */
   const getSectionTitlesConfig = () => {
-    return appConfig.getCore()?.parameters?.sectionTitles || {}
+    return getAppParameters()?.sectionTitles || {}
   }
 
   /**
    * Get the title for a specific section
-   * @param section - The section key: 'executions', 'masterData', 'inputData', or 'results'
+   * @param section - The section key: 'masterData', 'inputData' or 'results'
    * @returns The translated title for the section
    */
   const getSectionTitle = (
-    section: 'executions' | 'masterData' | 'inputData' | 'results',
+    section: 'masterData' | 'inputData' | 'results',
   ): string => {
     const config = getSectionTitlesConfig()
     const customKey = config[section]
@@ -56,7 +56,6 @@ export function useSectionTitles() {
    * Get all section titles as an object
    */
   const getAllSectionTitles = () => ({
-    executions: getSectionTitle('executions'),
     masterData: getSectionTitle('masterData'),
     inputData: getSectionTitle('inputData'),
     results: getSectionTitle('results'),

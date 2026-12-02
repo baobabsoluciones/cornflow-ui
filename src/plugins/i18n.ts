@@ -63,7 +63,8 @@ export function buildMessages(
 ): Record<string, Record<string, any>> {
   const appByCode: Record<string, Record<string, any>> = {}
   for (const [filePath, mod] of Object.entries(appModules)) {
-    const code = filePath.match(/([^/]+)\.ts$/)?.[1]
+    const fileName = filePath.slice(filePath.lastIndexOf('/') + 1)
+    const code = fileName.endsWith('.ts') ? fileName.slice(0, -'.ts'.length) : ''
     if (!code) continue
     if (!coreLanguages.some((l) => l.code === code)) {
       console.warn(

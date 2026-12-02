@@ -1,5 +1,322 @@
 # Changelog
 
+## [4.2.2] - 01-12-2026
+
+### Added
+- **End-to-end suite that each app runs against its own deployment**  
+  - The suite (`tests/e2e/suite/`) ships with core, and an app runs it through `createCornflowE2EConfig` against its own frontend, backend and DAGs, with nothing mocked. It reads what the app has on from `window.cornflowUi.describe()` and tests it, checks that what is off does not show, and skips what does not apply with the reason
+  - Each app gives its test data in a UAT file (`tests/e2e/uat.json`): per DAG, the execution config and a valid instance, one with errors and one with warnings, and optionally a solution of the valid one, an infeasible case and a failing-solver case. With the solution, the executions the tests need already solved are made through the API in a moment
+  - Two modes: `shared`, for an environment others use, signs in with one user and touches only what it creates; `disposable` also creates a user per role. What a run creates is named after it (`[e2e] <run id> …`) and deleted at the end, also after failed tests, so two runs at the same time do not touch each other's data
+  - Works with the security hardening of Cornflow 1.4: users with two-factor authentication (the suite makes their codes; `E2E_TOTP_SECRET` gives the secret of `E2E_USER`, and the users it creates turn it on themselves where the server requires it), access tokens that expire, the limit of sign-ins per minute and the password policy. In `disposable` mode, from Cornflow 1.4 on, `E2E_USER` is a platform administrator
+  - Tests: sign in (a locked account, two-factor codes, backup codes and turning it on at the first sign-in, the notice of the previous sign-in, the legal notice); recovering the password (asking for the link, and its page); the session (renewed when it ends, closed on the server when signing out); execution history (filters, dates, deleting, downloading, relaunching, the detail of an execution and the days); create execution (load filters, the solver, each dataset through to its result, data from Excel and CSV files, a solution file, drafts, files that do not follow the schema, the detail of the checks); editing data and its review; loaded executions and their tabs; the data of an execution on screen and in Excel; the user's settings, signing out and the password (and the change the server asks for), two-factor authentication on and reset from the settings, and the personal API key; roles and permissions, and roles management (unlocking an account, resetting a user's two-factor authentication, giving a platform role); navigation, help and guided tours; several DAGs; dashboards; and master tables, read only; the tools of the data tables (search, order, filters, full screen, the list of tables); and app settings (the staging notice, warnings)
+  - Every screen a test opens is checked for text keys shown untranslated and for errors of the app (uncaught errors, errors inside components and 5xx responses but 501, with which Cornflow says a function is off). At the end, a coverage report lists what was tested, what failed and what was not tested, with the reason, and the known core faults the run came across
+  - Test ids (`data-testid`) and state attributes (`data-status`, `data-state`, `data-load-status`, `data-rows`, `data-value`…) on the screens the suite goes through: the side menu, the history, the create-execution page, data tables, dialogs, tours and help, roles management, dashboards and "not found". They change nothing the app does
+  - `tests/e2e/README.md`: running the suite in an app, the UAT file, the modes, what it tests, the report and writing specs
+  *Contributors:* [@david-hidalgo-baobab](#)  
+  *Commit ID:* #292
+- **`window.cornflowUi.describe()`**  
+  - What a running app is made of, as data: its config (`core`), schemas, sign-in type, developer mode, staging environment, languages, registered modules, sections, roles (`rolesConfig`), help files, dashboards, the backend it talks to (`backendUrl`), what the backend says about each DAG (`frontendConfig`), the master tables of frontend automation (`masterData`) and the first-level keys of its texts (`i18nNamespaces`). It only reads. The end-to-end suite reads it to know what to test
+  - `parametersBySchema`: per DAG, its `parameters` as the app sets them when that DAG is picked (the app's, with its `schemaOverrides` entry on top), so a test reads the settings of the DAG it works on
+  - Each master table gives the data table it stands for (`modelTableName`, its `model_table_name`), which the create-execution review compares the loaded tables with
+  - Published only on the pages of the end-to-end suite, which marks them (`window.__cornflowE2E`) before the app starts; anywhere else, as in production, there is no `window.cornflowUi`
+  *Contributors:* [@david-hidalgo-baobab](#)  
+  *Commit ID:* #292
+- **The end-to-end suite tests the premium modules of cornflow-ui-enterprise**  
+  - In an app built with cornflow-ui-enterprise, the suite also tests the modules it has on (`suite/specs/premium/`), and skips with the reason those it does not: the plan in force (its banner, its tab and its mark in the history, setting another one), replanning (the banner when the plan in force is out of date, a change of master data replanned, the data of an execution edited and launched again), the client's ETL (files and load filters, data from the database, its review and `/etl/update/`) and the AI assistant (who may use it, a question answered, a failure of its backend, the page suggestions)
+  - The data of a new execution compared with the master tables (`enableMasterTableMatching`), a core feature: as the master has it, a row left out and one added, and using the master's data
+  - The UAT file takes a `premium` section per DAG: the files and load filters of the ETL, and a question for the AI assistant
+  - The core tests run in an app with the premium modules: the AI assistant's page suggestions are closed when they show (`closePageSuggestions`), the pointer leaves the side menu out of the page, the tabs the app opens with are not counted, a loaded execution is found by its id, the data card loads with whichever button it has, and the Excel and CSV files are not loaded where the client's ETL reads them
+  - What the app makes by itself (replanning executions, conversations with the assistant) is deleted with the run. In `disposable` mode, the plan in force is set back after the test that changes it, and replanning works on a row of a master table that the test adds and deletes. A failure of the backend a test makes up (`simulatedFailure`) is not taken for an error of the app
+  - Test ids and state attributes for these flows: the current plan and replanning tags of the history, its rows' execution id (`data-execution-id`), in the source bar of a table its origin, the file or database choice and the state of the comparison with the master table, the counts of that comparison and of its dialog (`data-count`), and the warning of a load (`data-card-warning`). They change nothing the app does
+  - `tests/e2e/README.md`: the premium modules, the `premium` section of the UAT file, what changes data that is not the test's, and `E2E_USER` in `shared` mode against Cornflow 1.4.0rc1
+  *Contributors:* [@david-hidalgo-baobab](#)  
+  *Commit ID:* #296
+- **Dashboard building blocks**  
+  - `CoreCard`, `CoreStat` and `CoreRangeSlider` in `components/core/`; `CoreStatusBanner`, `CoreRangeFilter`, `CoreFigureGrid` and `CoreChart` in `components/core/dashboard/`; `useChartTheme` in `composables/`. Styled with the design tokens, without Vuetify, each with its block in the catalog (Dashboards section)
+  - `CoreChart` keeps the functions in its options (axis and tooltip formatters, events) when they change, drawing the chart again; series updates go through `vue3-apexcharts`, which the app installs
+  - New texts `common.from`, `common.to` and `dashboard.range.shown`. No existing component changes
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #291
+
+### Removed
+- **The previous end-to-end suite**  
+  - Its specs, `auth.setup.ts`, `fixtures.ts`, `helpers/`, the corporate reporter and the e-mailed report (`test:e2e:send-report`, `test:e2e:full` and the `nodemailer` dependency)
+  - **Breaking for suites built on it:** a layer that imports `fixtures`, `helpers/urlHelpers`, `helpers/executionHelpers` or `helpers/constants` from the core copy has to move to the new harness: `test` and `expect` from `.cornflow-core/harness/fixtures`, navigation with `openFromMenu`, and data through the `api` fixture (README "Writing specs"). The config factory keeps its options and its project names, so a layer's Playwright config still works
+  - **Breaking for apps that ran it:** the credentials are now `E2E_USER` and `E2E_PASSWORD` (they were `PLAYWRIGHT_TEST_USER` and `PLAYWRIGHT_TEST_PASSWORD`; the suite says so when it finds the old names). `PLAYWRIGHT_BACKEND_URL` becomes the optional `E2E_BACKEND_URL`, and `PLAYWRIGHT_AUTH_TYPE`, `PLAYWRIGHT_TEST_TEMP_PASSWORD` and the `REPORT_*` variables are no longer read. Each app needs its UAT file (`tests/e2e/uat.json`, README "The UAT file"): without it the run stops before anything. Update `tests/e2e/.env.test.example` from core's
+  *Contributors:* [@david-hidalgo-baobab](#)  
+  *Commit ID:* #292
+
+### Fixed
+- **Security alerts and quality gate**  
+  - Dependencies with security advisories updated, so `npm audit` finds none: `vue` 3.5.46, `vue-i18n` 11.4.24 (with `@intlify/*`), `vite` 8.1.7, `vitest` and `@vitest/coverage-v8` 4.1.12, `markdown-it` 14.3.3 and `dompurify` 3.4.18. Overrides: `glob` 14.0.7, `minimatch` 11.0.10 under `editorconfig`, `fast-uri` 3.1.9 and `fast-xml-parser` 5.12.1 raised; `undici` 7.30.2 and `brace-expansion` 2.1.8 under `readdir-glob` added
+  - The pull request checks workflow runs with a read-only token (`permissions: contents: read`)
+  - Regular expressions that could take quadratic time on long input replaced by linear scans: the tags of a solution's errors, the file name of a project locale and the trailing slashes of a return path; the return path is parsed against an `https` base
+  - Functions above the cognitive complexity limit split into steps (the router guard, the grouping of load errors, the execution timeline, the filter chip value, the CSV-zip export, the tables of an execution's data and the configuration of a section), promise aggregators given promises only, the namespaces of the texts sorted with `localeCompare`, and the `void` operator left out of calls whose promise is not awaited. Nothing changes in what the app does
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #302
+
+## [4.2.1] - 30-11-2026
+
+### Added
+- **Executions read in parts**  
+  - An answer of `get_data` or `get_instance_data` can carry `data_filter`: the tables it narrows to one value, that value, the values that can be picked and the query parameter that picks one
+  - Over those tables, the input data and the results show a bar with the value and a searchable selector; picking another value reads the execution again for it and keeps the tables, filters and dashboard picked on it
+  - A running execution that finishes is read again for the value it shows, and the Excel download has the part on screen. An answer without `data_filter` shows as before
+  - `FilterChip` takes `searchable`, with `searchPlaceholder` and `emptyText`
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #294
+
+## [4.2.0] - 27-11-2026
+
+### Added
+- **After a forced sign-in, the user goes back to the page the session ended on**  
+  - When the session ends (an expired or revoked session), the page being shown is kept, and the next sign-in, with Cornflow or a single sign-on provider, goes back to it once instead of the home page. Only pages of the app are followed: absolute URLs and the sign-in and sign-out pages are ignored. Logging out forgets it (`utils/returnTo`)
+  - A request that finds the session already renewed by another one is sent again with the new token, without renewing it a second time
+  *Contributors:* [@antoniogonzalezsuarez](#), [@HelenaCA](#)  
+  *Commit ID:* #289
+- **Premium modules can dock a panel on the right edge (`setRightPanelOffset` in the layout channel)**  
+  - A premium component reports the width its panel takes on the right edge (a folded rail, a pinned side panel), as banners report their height at the top. The content, the top bar, the execution tabs and the help and warnings buttons end where the panel starts (`--app-right-offset`), also with the side menu pinned. Without premium panels nothing changes
+  *Contributors:* [@antoniogonzalezsuarez](#)  
+  *Commit ID:* #290
+- **Platform roles, locked accounts and two-factor resets in roles management**  
+  - A platform administrator (`platform_admin`) counts as an administrator and gets `store.isPlatformAdmin`; the platform roles have their own icon, tone, description and permissions
+  - When the server keeps the list of roles to platform administrators (403 on `GET /roles/`), anyone else is told so and keeps the users, without the roles panel or the edit button; a server without platform roles keeps the whole page for every administrator
+  - Granting a platform role asks an administrator with two-factor authentication for a code (`totp_code` on `POST /user/role/`); a missing or wrong code says so, and the users are read again so the table shows what changed
+  - Locked accounts show so and can be unlocked from their row (`PUT /user/<id>/unlock/`); the server decides who may, and an account it leaves to a platform administrator says so. Any administrator resets a user's two-factor authentication (`DELETE /user/<id>/mfa/`). Both after a confirmation
+  *Contributors:* [@HelenaCA](#), [@ggsdc](#)  
+  *Commit ID:* #286
+- **Two-factor authentication and personal access token in the user settings**  
+  - Two-factor authentication: whether it is on; turning it on (QR code, first code, backup codes) and resetting it after a confirmation, which closes every session and goes to the sign-in. A server that does not offer it (501, or 404 without two-factor authentication) is told apart, and the card says so in place of the button. The enrollment is shared with the sign-in (`useMfaEnrollment`)
+  - Personal access token: generates one, read-only if asked, confirmed with a two-factor code when the user has it, shown once; a server with tokens off says so. Hidden with `enablePersonalTokens: false`
+  - Turning on two-factor authentication renews the session tokens without dropping the role flags of the signed-in user
+  *Contributors:* [@HelenaCA](#), [@ggsdc](#)  
+  *Commit ID:* #285
+- **Sign-in and session against a Cornflow server with the security hardening**  
+  - Session: the short-lived access token is renewed with the refresh token (`POST /token/refresh/`) when a request finds it expired, and the request is sent again once. Requests that find it expired at once share one renewal; downloads and streams are renewed too. Logging out closes the session on the server (`POST /logout/`)
+  - Two-factor authentication on the sign-in: the code of the authenticator app or a backup code; and, when the server requires it, the enrollment (QR code, its secret, first code and one-time backup codes) before the session
+  - A password that has expired or must be renewed (`password_rotation`, or `change_password` on the login) keeps the user on their settings, with a notice, until it is changed
+  - Password recovery: "Forgot your password?" asks for the reset link, and `/reset-password` sets the new password with the link's token, taken out of the address at once
+  - The password forms ask for the current password and tick the server's policy: 12 characters, character classes, no spaces, no runs of 6 digits and a zxcvbn strength of 3 or more (its dictionaries load on demand). Changing the password closes every session, so the user signs in again
+  - Too many attempts (429) and a locked account say so instead of "wrong credentials"; after the sign-in, a notice says when the previous one was; a legal notice sits under the form
+  - New dependencies: `@zxcvbn-ts/core`, `@zxcvbn-ts/language-common` and `qrcode`
+  *Contributors:* [@HelenaCA](#), [@ggsdc](#)  
+  *Commit ID:* #284
+
+### Fixed
+- **A platform administrator sees the Administration group of the side menu**  
+  - Since #286 a platform administrator (`platform_admin`) counts as an administrator, but the side menu still built the Administration group only for the `admin` role, so a platform administrator without it saw neither roles management nor the pages premium modules add there (`parent: 'admin'`). `useDrawerSections` now applies the same rule as the store
+  *Contributors:* [@antoniogonzalezsuarez](#)  
+  *Commit ID:* #293
+- **`usePageContext` lists a page only while it is on screen**  
+  - Core's views live under `<keep-alive>`, so a page that was left stays mounted and its page-context entries stayed registered: an assistant offered the widgets of a page the user was no longer looking at. `usePageContext` now also unregisters the entry when its component is deactivated and registers it again when it is activated
+  *Contributors:* [@antoniogonzalezsuarez](#)  
+  *Commit ID:* #283
+
+## [4.1.0] - 24-11-2026
+
+⚠️ The load filters of a DAG's ETL come from the backend (`GET /external/frontend-config/`): `pre_etl: true` in the config schema is not read. An application that marks its load filters that way publishes them in the `query` of its backend's frontend config before upgrading (see **Changed**).
+
+### Added
+- **Premium modules can add pages to Administration**  
+  - A `PremiumDrawerSection` with `parent: 'admin'` is listed as a page of the core's Administration group (next to Roles management) instead of a group of its own. The group shows for admins when it has a page, so it no longer depends on roles management being on
+  *Contributors:* [@antoniogonzalezsuarez](#)  
+  *Commit ID:* #275
+- **The backend can serve the executions of a DAG (`executions` in `GET /external/frontend-config/`)**  
+  - Per DAG, the backend declares one endpoint per operation on the executions: `get_list` (the history and the latest executions), `get_detail` (state polling, who launched it, its DAG), `put_detail` (an uploaded solution), `delete_detail` (a deletion), `get_data` (loading and downloading) and `get_instance_data` (the instance of a loaded execution). Paths go under `/external`, with `{id}` for the id
+  - Each operation goes to the backend's endpoint, then, for the list only, to `executionsListEndpoint`, then to Cornflow. A DAG the answer leaves out, a key it leaves out or an unusable route (warned once in the console) goes to the next source, so a backend can serve the reads of a DAG and leave its updates and deletions to Cornflow, and an app whose backend declares nothing works as before
+  - The frontend config is asked when the app has an external backend (`hasExternalApp`), with or without an ETL module
+  - README "Execution endpoints": the format, the order, what each key is used for and the fields the core reads from each answer
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #278, #287
+- **A DAG can have a create-execution flow of its own**  
+  - `createExecution.component` can be set in a DAG's entry of `core.schemaOverrides`, and on that DAG it takes precedence over the app's flow. A DAG without one shows the app's flow, and without that, core's page
+  - The `project-execution` route shows the flow of the active DAG and mounts the new DAG's flow on a switch. Within a DAG, the route's keep-alive keeps the flow and its draft
+  - `docs/create-execution-flows.md`: the order in which the flows apply, a DAG's flow in `schemaOverrides`, and a flow that creates its executions through the app's backend instead of the draft
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #281
+
+### Changed
+- **Every list and download of a frontend-automation table carries the active DAG**  
+  - In a deployment with several DAGs, `TableRepository.getList` and `downloadExcel` send `schema` with the active DAG next to the parameters the request already has (page, column filters, search), so a table several DAGs share can return only the rows that apply to the active one. With a single DAG the requests carry no `schema`, and a backend that ignores it returns every row
+  - It reaches every list the core asks: the tables of the frontend-automation sections and their pages, the referenced tables of joined columns, the selectors fed by a table and the master tables matched against an execution's data
+  - The referenced tables of joined columns are cached per DAG: after a switch they are asked again with the new DAG, and rows that arrive late for the DAG left behind are not kept. The open tables are asked again because a switch builds the views again
+  - `docs/backend-several-dags.md`: what the backend of a deployment with several DAGs receives and how to answer it
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #269
+- **Load filters from the backend (`GET /external/frontend-config/`)**  
+  - The load filters a DAG's ETL asks for before bringing the data come from the backend: the `query` of the active DAG, a JSON schema read like the config schema, asked once after the login when the app has an external backend (`hasExternalApp`) and read by the ETL module. `pre_etl: true` in the config schema is not read
+  - The label is the property's `title` (per language, or plain text) or its `description`
+  - The filters keep their values apart from the execution config; one with `in_config` also fills that config key, so it reaches the data checks and the solve
+  - A backend without the endpoint, or a DAG it leaves out, asks no load filters. The database is still offered with `etl.useEtlBackend` and `etl.enableLoadFromDb`
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #274
+
+### Fixed
+- **The data checks send the DAG of the instance or execution they check**  
+  - A deployment closed to the DAGs of each user rejects a data check without `schema` (400, "The request does not specify a schema to use") and creates no check execution. `POST /data-check/instance/<id>/` sends the DAG of the instance just created next to the execution `config`, and `POST /data-check-kpis/execution/<id>/` sends the DAG of the execution, read from `GET /execution/<id>/`, both in the historical KPIs and when the execution files are regenerated. Neither takes the active DAG
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #274
+- **The help button no longer covers the actions of a page header**  
+  - The help button is fixed at the top-right corner and overlapped by about 16 px the actions at the right of a page title (for example "Create new execution" in the history). `CoreTitleView` now reserves space on its right so the actions end clear of it
+  *Contributors:* [@antoniogonzalezsuarez](#)  
+  *Commit ID:* #273
+- **Opening or refreshing a premium route no longer ends on the not-found page**  
+  - `registerPlugins` added the premium routes after `app.use(router)`, which had already started the first navigation: a URL such as `/ai-chat` matched the catch-all and redirected to `/not-found`, while the same view opened from the menu worked. The premium routes and locales are now added before the router is installed
+  *Contributors:* [@antoniogonzalezsuarez](#)  
+  *Commit ID:* #272
+
+## [4.0.0] - 05-11-2026
+
+Version 4 redraws the core on its own components (Reka UI underneath, no Vuetify in what it draws) and removes the components, settings and extension points that the new screens leave unused. See **Removed** before upgrading an application that imports core files by path.
+
+### Added
+- **Settings per DAG with `core.schemaOverrides`**  
+  - A DAG's settings are the app's `parameters` with its entry merged on top; `dashboardLayout` / `instanceDashboardLayout` replace the app's layouts on that DAG. Settings of the whole application (`valuesJsonPath`, `schemaLabels`, roles management…) are ignored with a console warning
+  - `getAppParameters()` / `getAppCoreConfig()` (`utils/appParameters`) read the active DAG's settings reactively; the core and the extension context (`ctx.getConfig()`, `ctx.isFeatureEnabled()`) read them that way
+  - After a DAG switch the user stays on the view on screen when the new DAG has it, and goes to its `defaultView` otherwise
+  - Sub-sections of frontend-automation sections may declare `roles` and `schemas`
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #244
+- **Design tokens**  
+  - `src/assets/styles/tokens.css` (colour, type, spacing, radii, shadows, tones, layers and motion), taken from the app's `variables.css`; the Vuetify `primary` follows the app's `--primary`
+  - `npm run catalog`: a development page with the tokens and the core components (`dev/` is not published)
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #245, #254
+- **Execution history filters and pre-ETL options from frontend-automation tables**  
+  - `executionFilters`: selectors of the history fed by a frontend-automation table (`joinFrom: '<table>.<column>'`); the picked row `id` goes to the executions list, which `executionsListEndpoint` can point at a backend that filters by it
+  - `join_from` on a config schema property: the parameter is a select (or a select of several, for an array) with the rows of that table
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #239
+- **Table lists asked per DAG**  
+  - In a deployment with several DAGs, a selector fed by a frontend-automation table asks its list with `schema` set to the active DAG, so the backend can return only the rows that apply to it; with a single DAG the list is asked without parameters, and a backend that ignores `schema` returns every row
+  - A DAG switch asks the options of the history filters, the pre-ETL parameters and the parameter names of the execution detail again
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #265
+- **Dark mode, opt-in per application** (`enableDarkMode`, off by default)  
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #254
+
+### Changed
+- **Redesigned screens on the core's own components**  
+  - Execution history: a list and a detail side by side, a filter bar (search, table filters, date, filters added from a menu) and quick actions next to the name
+  - Create execution: one page (data card and launch panel) built on `useExecutionDraft`; `createExecution.component` still lets an app use its own screen
+  - Side menu with the loaded execution apart and the module selector, an execution tab bar in the same look, and a summary of the loaded execution at the head of its views
+  - Sign-in page in two layouts
+  - Own data table for master data, execution data and the review of a new execution
+  - User settings, menus, help, warnings and roles management
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #254
+- **`sonar.projectVersion`**  
+  - 4.0.0, in step with `package.json`
+
+### Removed
+- **The create-execution wizard**  
+  - `ProjectExecutionView` and its step components, `createExecution.flow` and the `CreateExecutionFlow` type, and the premium extension point for wizard steps (`PremiumWizardStep`, `wizardSteps`)
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #254
+- **`etl.alternativeParameterFields`**  
+  - The short form that built a `parameters` workbook for the ETL; values that select the data to load are `pre_etl` parameters
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #254
+- **Components the new screens replace**  
+  - `CoreTable`, `CoreFiltersPanel`, `CoreModal`, `CoreBulkEditModal`, `CoreBulkUploadModal`, `FloatingSelectionBar`, `PendingChangesReviewModal`, `PendingChangeFieldInput`, `DataComparisonModal`, `SectionSingleTable`, `SectionGroupTable`, `SimpleList`, `CorePanelData`, `MasterTableMatchCard`, `MetadataTableSwitch`, `MetadataParameterCheckbox`, `ProjectExecutionsTable`, `ModuleSwitcher`, `AppHeader`, `DateRangePicker`, `LogInSignUp`, `CoreDropdownMenuItem`, the composables only they used (`core-table/*`, `project-execution-table/*`, `useFullscreen`) and their styles
+  - `ExecutionInfoCard` and `ExecutionInfoMenu`: the summary of the loaded execution (`ExecutionSummary`) heads the views of an execution, dashboards included, so an app view that drew them drops them
+  - User sign-up (`AuthService.signup`, `enableSignup`) and the `baobabLogo` export of `utils/assets`
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #254
+
+### Fixed
+- **Navigation gating accepts entries of app configs without `roles` or `schemas`**  
+  - `isEntryVisibleFor` takes any object, so an app whose `src/app/config.ts` predates those keys passes `vue-tsc`
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #246
+
+## [3.6.0] - 20-10-2026
+
+### Added
+- **Several DAGs per session (opt-in)**  
+  - `schema` / `VITE_APP_SCHEMA` accepts a comma-separated list (or an array in `values.json`); the first name is the default DAG and a single name keeps a single-DAG deployment
+  - After the login, with more than one DAG configured, the store asks `GET /schema/` which DAGs the user has: one opens the app on it, several show the module selector, none shows a no-access message
+  - `setActiveSchema(name)` switches DAG without reloading the page and runs the `onActiveSchemaChanged` extension hooks; `ctx.getActiveSchema()` is available to extensions
+  - `appSections`, dashboard pages and their routes may declare `roles` and `schemas`; the drawer hides what does not apply and the router sends gated routes to `/not-found?reason=forbidden`
+  - Fixed top stack in `IndexView` (top bar, staging notice, premium banners) with an `app-top-bar` slot for premium modules
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #238
+
+### Fixed
+- **Role-gated banners and drawer entries show right after the login**  
+  - `ctx.getRoleNames()` reads the roles from the store, falling back to sessionStorage
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #238
+- **A new login starts with a clean session**  
+  - `LoginView` resets the session store, so logging out and in again in the same tab does not keep the previous user's executions and data
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #238
+- **No second scrollbar with the staging notice**  
+  - The staging notice and the premium banners live in the fixed top stack and no longer make the page taller than the window or overlap each other
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #238
+
+## [3.5.2] - 16-10-2026
+
+### Fixed
+- **`values.json` found for apps served under a sub-path**  
+  - The URL was built from the hostname alone, so an app served under a sub-path requested `values.json` at the root of the host, got a 404 and fell back to the build-time variables: no backend URL, and the cornflow login instead of the deployment's Azure or Cognito one
+  - `valuesJsonPath` is now resolved against the page: a relative `values.json` finds the file next to the app, and the default `/values.json` keeps pointing at the root of the host
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #240
+
+## [3.5.1] - 14-10-2026
+
+### Fixed
+- **Config fields the app declares with a `source` or a `default` are kept**  
+  - `applySchemaConfigToAppConfig` replaced `configFields` with the fields derived from the schema whenever its config has `properties`, so a field that reads its value from an instance table, or sends a default, never reached `loadConfigFieldValues` and the execution config went out with the solver only
+  - `mergeAppConfigFields` keeps those fields on top of the schema's: their properties win over those of the schema field with the same key, and they are kept when the schema has no such property. The rest of the app fields still give way to the schema
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #236
+
+### Added
+- **Console warning for a config field whose `source` has no value**  
+  - `ProjectExecutionView` warns when a field with a `source` finds nothing in the loaded instance, because the table is missing or no row matches; the solver would otherwise run on its own defaults without a trace
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #236
+
+## [3.5.0] - 08-10-2026
+
+### Fixed
+- **Tables declared `"visible": false` are hidden**  
+  - The table-level flag was only applied by the tab view that #186 removed, so hidden tables kept their drawer entry and tab in the input data and results sections and in the instance review
+  - The drawer configuration and the review tabs now leave them out; their data stays in the instance or solution, so custom dashboards that read it keep working
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #234
+
+- **`showTablesWithoutSchema` decides whether undeclared tables are listed**  
+  - The flag had no effect since #186: the drawer never listed a data table the schema does not declare, and the instance review always did
+  - With `true`, the input data and results sections list undeclared array tables in the default group, with columns and types from their first row
+  - With `false` (the default), the instance review gives them no tab; a table matched to a master table counts as declared
+  - The Excel download is unchanged and includes them either way
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #234
+
+### Removed
+- **`getTableVisible` and `getTableDataNames`**  
+  - Removed from `utils/tableUtils`; nothing called them
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #234
+
+### Changed
+- **`sonar.projectVersion`**  
+  - Had been left at 3.2.9 and is now kept in step with `package.json`
+
+## [3.4.1] - 02-10-2026
+
+### Fixed
+- **`config.languages` no longer required of every client**  
+  - #225 called `appConfig.getLanguages()` on the consumer's own `Config` class, and the clients written before that setting existed do not declare it, so `vue-tsc` failed in all of them while the app itself ran fine
+  - `readConfiguredLanguages()` reads the method when it is there and returns an empty list when it is not, which already meant "offer every core language"
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #231
+
 ## [3.4.0] - 02-10-2026
 
 ### Added

@@ -1,675 +1,473 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
-import { mount } from '@vue/test-utils'
-import { createVuetify } from 'vuetify'
-import { createRouter, createWebHistory } from 'vue-router'
-import SignInLanding from '@cornflow-ui/core/components/SignInLanding.vue'
+import { ref } from 'vue'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
 
-// Mock auth services
-const mockAuthServices = vi.hoisted(() => {
-  const mockAuthService = {
-    login: vi.fn().mockResolvedValue(true),
-  }
-
-  const mockCornflowAuthService = {
-    login: vi.fn().mockResolvedValue(true),
-  }
-
-  const mockCognitoAuthService = {
-    login: vi.fn().mockResolvedValue(true),
-  }
-
-  return {
-    authService: mockAuthService,
-    cornflowAuthService: mockCornflowAuthService,
-    cognitoAuthService: mockCognitoAuthService,
-    services: {
-      cornflow: mockCornflowAuthService,
-      azure: mockAuthService,
-      cognito: mockCognitoAuthService,
+const { auth, config, parameters, languages, i18nPlugin } = vi.hoisted(() => ({
+  auth: {
+    cornflow: {
+      login: vi.fn(),
+      mfaSetup: vi.fn(),
+      mfaVerify: vi.fn(),
+      clearPendingEnrollment: vi.fn(),
+      requestPasswordReset: vi.fn(),
     },
-  }
-})
+    azure: { login: vi.fn(), loginWith: vi.fn() },
+    cognito: { login: vi.fn(), loginWith: vi.fn() },
+  },
+  config: {
+    name: 'Planner Pro',
+    auth: { type: 'azure' },
+    isMicrosoftConfigured: vi.fn(),
+    isGoogleConfigured: vi.fn(),
+  },
+  parameters: { current: {} as Record<string, any> },
+  languages: { list: [] as string[] },
+  i18nPlugin: { changeLanguage: vi.fn(), locale: null as any },
+}))
 
 vi.mock('@cornflow-ui/core/services/AuthServiceFactory', () => ({
-  default: vi.fn().mockResolvedValue(mockAuthServices.authService),
-  getAllAuthServices: vi.fn().mockResolvedValue(mockAuthServices.services),
-  getSpecificAuthService: vi.fn().mockImplementation((type) => {
-    if (type === 'cornflow')
-      return Promise.resolve(mockAuthServices.cornflowAuthService)
-    return Promise.resolve(
-      mockAuthServices.services[type as keyof typeof mockAuthServices.services],
-    )
-  }),
-  isAuthServiceAvailable: vi.fn().mockReturnValue(true),
+  getSpecificAuthService: vi.fn(async (type: keyof typeof auth) => auth[type] ?? null),
 }))
-
-// Mock config
-const mockConfig = vi.hoisted(() => ({
-  name: 'CornFlow App',
-  auth: {
-    type: 'azure',
-  },
-  isGoogleConfigured: vi.fn().mockReturnValue(true),
-  isMicrosoftConfigured: vi.fn().mockReturnValue(true),
+vi.mock('@cornflow-ui/core/config', () => ({ default: config }))
+vi.mock('@cornflow-ui/core/utils/appParameters', () => ({ getAppParameters: () => parameters.current }))
+vi.mock('@cornflow-ui/core/utils/assets', () => ({
+  companyLogo: '/company.png',
+  fullLogo: '/full.png',
+  loginBackground: '/background.png',
+  googleLogo: '/google.png',
+  microsoftLogo: '/microsoft.png',
 }))
+vi.mock('@/app/config', () => ({ default: { getLanguages: () => languages.list } }))
+vi.mock('@cornflow-ui/core/plugins/i18n', () => i18nPlugin)
+vi.mock('qrcode', () => ({ toDataURL: vi.fn(async () => 'data:image/png;base64,QR') }))
 
-vi.mock('@cornflow-ui/core/config', () => ({
-  default: mockConfig,
-}))
+import SignInLanding from '@cornflow-ui/core/components/SignInLanding.vue'
 
-// Mock general store
-const mockGeneralStore = {
-  appConfig: {
-    parameters: {
-      hasGoogleAuth: true,
-      hasMicrosoftAuth: true,
-    },
-  },
+const snackbar = vi.fn()
+
+async function mountPage(login?: Record<string, unknown>) {
+  parameters.current = login ? { login } : {}
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', component: { template: '<div />' } },
+      { path: '/sign-in', component: { template: '<div />' } },
+      { path: '/user-settings', component: { template: '<div />' } },
+      { path: '/history-execution', component: { template: '<div />' } },
+    ],
+  })
+  await router.push('/sign-in')
+  await router.isReady()
+  const i18n = createI18n({
+    legacy: false,
+    locale: 'en',
+    messages: { en: { app: { description: 'Plans the week.' } } },
+    missingWarn: false,
+    fallbackWarn: false,
+  })
+  const wrapper = mount(SignInLanding, {
+    global: { plugins: [i18n, router], provide: { showSnackbar: snackbar } },
+    attachTo: document.body,
+  })
+  return { wrapper, router }
 }
 
-vi.mock('@cornflow-ui/core/stores/general', () => ({
-  useGeneralStore: vi.fn(() => mockGeneralStore),
-}))
-
-// Mock vue-i18n
-const mockT = vi.fn((key) => {
-  const translations = {
-    'logIn.username_textfield_label': 'Username',
-    'logIn.password_textfield_label': 'Password',
-    'logIn.button_label': 'Sign In',
-    'logIn.or_divider': 'OR',
-    'logIn.google_button': 'Continue with Google',
-    'logIn.microsoft_button': 'Continue with Microsoft',
-    'logIn.snackbar_message_success': 'Login successful',
-    'logIn.snackbar_message_error_auth': 'logIn.snackbar_message_error_auth',
-    'logIn.snackbar_message_error_server':
-      'logIn.snackbar_message_error_server',
-    'logIn.google_not_configured': 'logIn.google_not_configured',
-    'logIn.microsoft_not_configured': 'logIn.microsoft_not_configured',
-    'logIn.google_not_available': 'logIn.google_not_available',
-    'logIn.microsoft_not_available': 'logIn.microsoft_not_available',
-    'rules.required': 'This field is required',
-    DecisionOps: 'DecisionOps',
-    baobab: 'baobab',
-  }
-  return translations[key] || key
-})
-
-vi.mock('vue-i18n', () => ({
-  useI18n: () => ({
-    t: mockT,
-  }),
-}))
-
-// Mock import.meta and URL constructor for image imports
-Object.defineProperty(globalThis, 'import', {
-  value: {
-    meta: {
-      url: 'file:///test/',
-    },
-  },
-  configurable: true,
-})
-
-// Mock URL constructor for image paths
-const originalURL = globalThis.URL
-globalThis.URL = vi.fn().mockImplementation((path, base) => {
-  if (path.includes('baobab_full_logo.png')) {
-    return { href: '/mock/baobab_logo.png' }
-  }
-  if (path.includes('company_logo.png')) {
-    return { href: '/mock/company_logo.png' }
-  }
-  return new originalURL(path, base)
-}) as any
-
-// Mock MInputField component
-const MInputFieldStub = {
-  name: 'MInputField',
-  template: `
-    <div class="m-input-field">
-      <input 
-        :value="modelValue" 
-        @input="$emit('update:modelValue', $event.target.value)"
-        :placeholder="placeholder"
-        :type="type"
-        class="input-field"
-      />
-    </div>
-  `,
-  props: ['modelValue', 'title', 'placeholder', 'type', 'rules'],
-  emits: ['update:modelValue'],
+async function fill(wrapper: any, username: string, password: string) {
+  await wrapper.find('[data-testid="sign-in-username"]').setValue(username)
+  await wrapper.find('[data-testid="sign-in-password"]').setValue(password)
 }
 
 describe('SignInLanding', () => {
-  let vuetify: any
-  let router: any
   let wrapper: any
-  let mockShowSnackbar: any
 
-  beforeEach(async () => {
-    vuetify = createVuetify()
-
-    router = createRouter({
-      history: createWebHistory(),
-      routes: [
-        { path: '/', component: { template: '<div>Home</div>' } },
-        { path: '/signin', component: { template: '<div>SignIn</div>' } },
-      ],
-    })
-
-    mockShowSnackbar = vi.fn()
-
-    // Reset mock store state
-    mockGeneralStore.appConfig.parameters.hasGoogleAuth = true
-    mockGeneralStore.appConfig.parameters.hasMicrosoftAuth = true
-
+  beforeEach(() => {
     vi.clearAllMocks()
-
-    // Reset all auth service mocks
-    mockAuthServices.authService.login.mockClear()
-    mockAuthServices.cornflowAuthService.login.mockClear()
-    mockAuthServices.cognitoAuthService.login.mockClear()
-
-    // Ensure mocks return successful results by default
-    mockAuthServices.authService.login.mockResolvedValue(true)
-    mockAuthServices.cornflowAuthService.login.mockResolvedValue(true)
-    mockAuthServices.cognitoAuthService.login.mockResolvedValue(true)
-
-    // Re-mock the AuthServiceFactory to ensure fresh mocks
-    const authServiceFactory = await import('@cornflow-ui/core/services/AuthServiceFactory')
-    vi.mocked(authServiceFactory.getSpecificAuthService).mockImplementation(
-      (type) => {
-        if (type === 'cornflow')
-          return Promise.resolve(mockAuthServices.cornflowAuthService)
-        if (type === 'azure')
-          return Promise.resolve(mockAuthServices.authService)
-        if (type === 'cognito')
-          return Promise.resolve(mockAuthServices.cognitoAuthService)
-        return Promise.resolve(
-          mockAuthServices.services[
-            type as keyof typeof mockAuthServices.services
-          ],
-        )
-      },
-    )
-
-    // Mock timers for animation
-    vi.useFakeTimers()
+    config.auth.type = 'azure'
+    config.isMicrosoftConfigured.mockReturnValue(true)
+    config.isGoogleConfigured.mockReturnValue(false)
+    auth.cornflow.login.mockResolvedValue(true)
+    languages.list = ['en', 'es']
+    i18nPlugin.locale = ref('en')
   })
 
-  afterEach(() => {
-    if (wrapper) {
-      wrapper.unmount()
+  afterEach(() => wrapper?.unmount())
+
+  describe('layout', () => {
+    test('by default, the form on a card over the login background, under the app name', async () => {
+      ;({ wrapper } = await mountPage())
+      const page = wrapper.find('[data-testid="sign-in-photo"]')
+      expect(page.exists()).toBe(true)
+      expect(page.attributes('style')).toContain('/background.png')
+      expect(wrapper.find('.sign-in__marks-company').attributes('src')).toBe('/full.png')
+      expect(wrapper.find('.sign-in__marks-product svg.sign-in__marks-mark').exists()).toBe(true)
+      expect(wrapper.find('.sign-in__app-title .is-bold').text()).toBe('Planner')
+      expect(wrapper.find('.sign-in__app-title').text()).toBe('Planner Pro')
+      expect(wrapper.find('.sign-in__subtitle').text()).toBe('logIn.default_subtitle')
+      expect(wrapper.find('.sign-in__footer').text()).toContain('logIn.powered_by')
+    })
+
+    test('brand: a panel with the company logo, the app name and its description, beside the form', async () => {
+      ;({ wrapper } = await mountPage({ layout: 'brand', description: 'app.description' }))
+      expect(wrapper.find('[data-testid="sign-in-photo"]').exists()).toBe(false)
+      const panel = wrapper.find('.sign-in__brand-panel')
+      expect(panel.find('.sign-in__brand-logo').attributes('src')).toBe('/company.png')
+      expect(panel.find('.sign-in__brand-product svg.sign-in__brand-mark').exists()).toBe(true)
+      expect(panel.find('.sign-in__brand-title').text()).toBe('PlannerPro')
+      expect(panel.find('.sign-in__brand-description').text()).toBe('Plans the week.')
+      expect(wrapper.find('.sign-in__title').text()).toBe('logIn.button_label')
+    })
+
+    test('brand without a description shows none', async () => {
+      ;({ wrapper } = await mountPage({ layout: 'brand' }))
+      expect(wrapper.find('.sign-in__brand-description').exists()).toBe(false)
+    })
+
+    test("the subtitle is the app's when it gives one", async () => {
+      ;({ wrapper } = await mountPage({ subtitle: 'Sign in to plan.' }))
+      expect(wrapper.find('.sign-in__subtitle').text()).toBe('Sign in to plan.')
+    })
+  })
+
+  describe('form', () => {
+    test('after a forced sign-in it goes back to the page the session ended on, once', async () => {
+      sessionStorage.setItem('returnTo', '/history-execution?tab=2')
+      let router: any
+      ;({ wrapper, router } = await mountPage())
+      await fill(wrapper, 'planner', 'secret')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(router.currentRoute.value.fullPath).toBe('/history-execution?tab=2')
+      expect(sessionStorage.getItem('returnTo')).toBeNull()
+    })
+
+    test('a return-to that is not a page of the app is ignored', async () => {
+      sessionStorage.setItem('returnTo', 'https://evil.example/phish')
+      let router: any
+      ;({ wrapper, router } = await mountPage())
+      await fill(wrapper, 'planner', 'secret')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(router.currentRoute.value.path).toBe('/')
+    })
+
+    test('signs in against Cornflow and goes to the app', async () => {
+      let router: any
+      ;({ wrapper, router } = await mountPage())
+      await fill(wrapper, 'planner', 'secret')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(auth.cornflow.login).toHaveBeenCalledWith('planner', 'secret', undefined)
+      expect(router.currentRoute.value.path).toBe('/')
+      expect(snackbar).toHaveBeenCalledWith('logIn.snackbar_message_success', 'success')
+    })
+
+    test('says when the previous sign-in was', async () => {
+      auth.cornflow.login.mockResolvedValue({ success: true, lastLogin: '2026-11-20T08:00:00Z' })
+      ;({ wrapper } = await mountPage())
+      await fill(wrapper, 'planner', 'secret')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(snackbar).toHaveBeenCalledWith('logIn.last_login_info', 'info')
+    })
+
+    test('a password that must be changed leads to the settings page', async () => {
+      auth.cornflow.login.mockResolvedValue({ success: true, changePassword: true })
+      let router: any
+      ;({ wrapper, router } = await mountPage())
+      await fill(wrapper, 'planner', 'secret')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(router.currentRoute.value.fullPath).toBe('/user-settings?changePassword=true')
+      expect(snackbar).toHaveBeenCalledWith('logIn.password_change_required', 'warning')
+    })
+
+    test('too many attempts say so, not that the credentials are wrong', async () => {
+      auth.cornflow.login.mockResolvedValue({ success: false, rateLimited: true })
+      ;({ wrapper } = await mountPage())
+      await fill(wrapper, 'planner', 'secret')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(snackbar).toHaveBeenCalledWith('logIn.snackbar_message_error_rate_limited', 'error')
+    })
+
+    test('a locked account says so', async () => {
+      auth.cornflow.login.mockResolvedValue({ success: false, accountLocked: true })
+      ;({ wrapper } = await mountPage())
+      await fill(wrapper, 'planner', 'secret')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(snackbar).toHaveBeenCalledWith('logIn.account_locked', 'error')
+    })
+
+    test('shows the legal notice under the form', async () => {
+      ;({ wrapper } = await mountPage())
+      expect(wrapper.find('[data-testid="sign-in-legal-notice"]').text()).toBe('logIn.legal_notice')
+    })
+
+    test('with a field empty, says so and does not try', async () => {
+      ;({ wrapper } = await mountPage())
+      await fill(wrapper, 'planner', '')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(auth.cornflow.login).not.toHaveBeenCalled()
+      expect(wrapper.findAll('.sign-in-form__error').map((e: any) => e.text())).toEqual(['rules.required'])
+      expect(wrapper.find('[data-testid="sign-in-password"]').attributes('aria-invalid')).toBe('true')
+    })
+
+    test('wrong credentials say so', async () => {
+      auth.cornflow.login.mockResolvedValue(false)
+      ;({ wrapper } = await mountPage())
+      await fill(wrapper, 'planner', 'wrong')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(snackbar).toHaveBeenCalledWith('logIn.snackbar_message_error_auth', 'error')
+    })
+
+    test('a server that fails says so', async () => {
+      auth.cornflow.login.mockRejectedValue(new Error('down'))
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      ;({ wrapper } = await mountPage())
+      await fill(wrapper, 'planner', 'secret')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(snackbar).toHaveBeenCalledWith('logIn.snackbar_message_error_server', 'error')
+    })
+
+    test('the eye shows and hides the password', async () => {
+      ;({ wrapper } = await mountPage())
+      const input = () => wrapper.find('[data-testid="sign-in-password"]')
+      expect(input().attributes('type')).toBe('password')
+      await wrapper.find('[data-testid="sign-in-show-password"]').trigger('click')
+      expect(input().attributes('type')).toBe('text')
+    })
+  })
+
+  describe('two-factor authentication', () => {
+    async function signIn() {
+      const mounted = await mountPage()
+      await fill(mounted.wrapper, 'planner', 'secret')
+      await mounted.wrapper.find('form').trigger('submit')
+      await flushPromises()
+      return mounted
     }
-    vi.restoreAllMocks()
-    vi.useRealTimers()
 
-    // Restore URL constructor
-    globalThis.URL = originalURL
-  })
+    test('asks for the code and signs in with it', async () => {
+      auth.cornflow.login
+        .mockResolvedValueOnce({ success: false, mfaRequired: true })
+        .mockResolvedValueOnce({ success: true })
+      let router: any
+      ;({ wrapper, router } = await signIn())
 
-  const createWrapper = () => {
-    return mount(SignInLanding, {
-      global: {
-        plugins: [vuetify, router],
-        provide: {
-          showSnackbar: mockShowSnackbar,
-        },
-        stubs: {
-          MInputField: MInputFieldStub,
-          VForm: {
-            template:
-              '<form @submit="$emit(\'submit\', $event)"><slot /></form>',
-            emits: ['submit'],
-          },
-          VBtn: {
-            template:
-              '<button class="v-btn" @click="$emit(\'click\')" :type="type"><slot /></button>',
-            props: ['type', 'color', 'rounded', 'block'],
-            emits: ['click'],
-          },
-          VIcon: {
-            template: '<i class="v-icon"><slot /></i>',
-            props: ['icon'],
-          },
-        },
-      },
-    })
-  }
+      expect(wrapper.find('[data-step="mfa-code"]').exists()).toBe(true)
+      await wrapper.find('[data-testid="sign-in-mfa-code"]').setValue('123456')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
 
-  describe('Component Rendering', () => {
-    test('renders the component correctly', () => {
-      wrapper = createWrapper()
-
-      expect(wrapper.find('.signin-landing').exists()).toBe(true)
-      expect(wrapper.find('.left-panel').exists()).toBe(true)
-      expect(wrapper.find('.right-panel').exists()).toBe(true)
+      expect(auth.cornflow.login).toHaveBeenLastCalledWith('planner', 'secret', '123456')
+      expect(router.currentRoute.value.path).toBe('/')
     })
 
-    test('displays app name correctly when it contains space', () => {
-      // Note: Using the hoisted mock value 'CornFlow App'
-      wrapper = createWrapper()
+    test('a wrong code says so and asks again', async () => {
+      auth.cornflow.login
+        .mockResolvedValueOnce({ success: false, mfaRequired: true })
+        .mockResolvedValueOnce({ success: false, errorMessage: 'Invalid code' })
+      ;({ wrapper } = await signIn())
 
-      const vm = wrapper.vm as any
-      expect(vm.firstWord).toBe('CornFlow')
-      expect(vm.secondWord).toBe('App')
+      await wrapper.find('[data-testid="sign-in-mfa-code"]').setValue('000000')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+
+      expect(snackbar).toHaveBeenCalledWith('logIn.mfa_invalid_code', 'error')
+      expect(wrapper.find('[data-step="mfa-code"]').exists()).toBe(true)
+      expect((wrapper.find('[data-testid="sign-in-mfa-code"]').element as HTMLInputElement).value).toBe('')
     })
 
-    test('displays app name correctly when PascalCase', () => {
-      // Note: Using the hoisted mock value 'CornFlow App'
-      wrapper = createWrapper()
+    test('a server that fails on the code says so, not that the code is wrong', async () => {
+      auth.cornflow.login
+        .mockResolvedValueOnce({ success: false, mfaRequired: true })
+        .mockResolvedValueOnce({ success: false, serverError: true })
+      ;({ wrapper } = await signIn())
 
-      const vm = wrapper.vm as any
-      expect(vm.firstWord).toBe('CornFlow')
-      expect(vm.secondWord).toBe('App')
+      await wrapper.find('[data-testid="sign-in-mfa-code"]').setValue('123456')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+
+      expect(snackbar).toHaveBeenCalledWith('logIn.snackbar_message_error_server', 'error')
+      expect(snackbar).not.toHaveBeenCalledWith('logIn.mfa_invalid_code', 'error')
     })
 
-    test('displays login form elements', () => {
-      wrapper = createWrapper()
+    test('without a code, says so and does not try', async () => {
+      auth.cornflow.login.mockResolvedValueOnce({ success: false, mfaRequired: true })
+      ;({ wrapper } = await signIn())
 
-      expect(wrapper.findAllComponents(MInputFieldStub)).toHaveLength(2)
-      expect(wrapper.find('.v-btn').exists()).toBe(true)
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+
+      expect(auth.cornflow.login).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('.sign-in-form__error').text()).toBe('rules.required')
     })
 
-    test('displays social auth buttons when available', async () => {
-      wrapper = createWrapper()
+    test('a required enrollment shows the QR code and its secret, then the backup codes', async () => {
+      auth.cornflow.login.mockResolvedValue({ success: false, mfaSetupRequired: true })
+      auth.cornflow.mfaSetup.mockResolvedValue({ success: true, secret: 'ABC', provisioningUri: 'otpauth://totp/x' })
+      auth.cornflow.mfaVerify.mockResolvedValue({ backupCodes: ['a1', 'b2'] })
+      let router: any
+      ;({ wrapper, router } = await signIn())
 
-      // Manually set the reactive values since async mounting is complex to test
-      const vm = wrapper.vm as any
-      vm.isGoogleAvailable = true
-      vm.isMicrosoftAvailable = true
+      expect(wrapper.find('[data-testid="sign-in-mfa-qr"]').attributes('src')).toBe('data:image/png;base64,QR')
+      expect(wrapper.find('[data-testid="sign-in-mfa-secret"]').text()).toBe('ABC')
 
-      // Wait for Vue to process the reactive changes
-      await wrapper.vm.$nextTick()
+      await wrapper.find('[data-testid="sign-in-mfa-enroll-code"]').setValue('123456')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
 
-      expect(wrapper.find('.google-btn').exists()).toBe(true)
-      expect(wrapper.find('.microsoft-btn').exists()).toBe(true)
+      expect(auth.cornflow.mfaVerify).toHaveBeenCalledWith('123456')
+      expect(wrapper.findAll('[data-testid="sign-in-backup-codes"] code').map((c: any) => c.text())).toEqual([
+        'a1',
+        'b2',
+      ])
+
+      await wrapper.find('[data-testid="sign-in-backup-continue"]').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.path).toBe('/')
     })
 
-    test('shows social auth buttons even when not configured (buttons always rendered)', async () => {
-      mockGeneralStore.appConfig.parameters.hasGoogleAuth = false
-      mockGeneralStore.appConfig.parameters.hasMicrosoftAuth = false
-      mockConfig.isGoogleConfigured.mockReturnValue(false)
-      mockConfig.isMicrosoftConfigured.mockReturnValue(false)
+    test('an enrollment that cannot start says so', async () => {
+      auth.cornflow.login.mockResolvedValue({ success: false, mfaSetupRequired: true })
+      auth.cornflow.mfaSetup.mockResolvedValue({ success: false })
+      ;({ wrapper } = await signIn())
 
-      wrapper = createWrapper()
-
-      await wrapper.vm.$nextTick()
-
-      // The component always renders the buttons regardless of configuration
-      // The configuration only affects the behavior when clicked
-      expect(wrapper.find('.google-btn').exists()).toBe(true)
-      expect(wrapper.find('.microsoft-btn').exists()).toBe(true)
-    })
-  })
-
-  describe('Form Handling', () => {
-    test('updates username model correctly', async () => {
-      wrapper = createWrapper()
-
-      const usernameInput = wrapper.findAllComponents(MInputFieldStub)[0]
-      await usernameInput.vm.$emit('update:modelValue', 'testuser')
-
-      const vm = wrapper.vm as any
-      expect(vm.username).toBe('testuser')
+      expect(snackbar).toHaveBeenCalledWith('logIn.mfa_setup_error', 'error')
+      expect(wrapper.find('[data-step="credentials"]').exists()).toBe(true)
     })
 
-    test('updates password model correctly', async () => {
-      wrapper = createWrapper()
+    test('a wrong first code keeps the enrollment open', async () => {
+      auth.cornflow.login.mockResolvedValue({ success: false, mfaSetupRequired: true })
+      auth.cornflow.mfaSetup.mockResolvedValue({ success: true, secret: 'ABC', provisioningUri: 'otpauth://totp/x' })
+      auth.cornflow.mfaVerify.mockResolvedValue(null)
+      ;({ wrapper } = await signIn())
 
-      const passwordInput = wrapper.findAllComponents(MInputFieldStub)[1]
-      await passwordInput.vm.$emit('update:modelValue', 'testpass')
+      await wrapper.find('[data-testid="sign-in-mfa-enroll-code"]').setValue('000000')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
 
-      const vm = wrapper.vm as any
-      expect(vm.password).toBe('testpass')
+      expect(snackbar).toHaveBeenCalledWith('logIn.mfa_invalid_code', 'error')
+      expect(wrapper.find('[data-step="mfa-enroll"]').exists()).toBe(true)
     })
 
-    test('submits form with valid credentials', async () => {
-      wrapper = createWrapper()
+    test('going back from the enrollment drops its temporary token', async () => {
+      auth.cornflow.login.mockResolvedValue({ success: false, mfaSetupRequired: true })
+      auth.cornflow.mfaSetup.mockResolvedValue({ success: true, secret: 'ABC', provisioningUri: 'otpauth://totp/x' })
+      ;({ wrapper } = await signIn())
 
-      const vm = wrapper.vm as any
-      vm.username = 'testuser'
-      vm.password = 'testpass'
+      await wrapper.find('[data-testid="sign-in-back"]').trigger('click')
+      await flushPromises()
 
-      // Ensure defaultAuth is set (simulating successful auth service initialization)
-      vm.defaultAuth = mockAuthServices.authService
-
-      // Manually call the submitLogIn method
-      await vm.submitLogIn()
-
-      expect(mockAuthServices.cornflowAuthService.login).toHaveBeenCalledWith(
-        'testuser',
-        'testpass',
-      )
-    })
-
-    test('shows error when username is empty', () => {
-      wrapper = createWrapper()
-
-      const vm = wrapper.vm as any
-      vm.username = ''
-      vm.password = 'testpass'
-
-      // Test the validation rule directly
-      const result = vm.rules.required('')
-      expect(result).toBe('This field is required')
-    })
-
-    test('shows error when password is empty', () => {
-      wrapper = createWrapper()
-
-      const vm = wrapper.vm as any
-      vm.username = 'testuser'
-      vm.password = ''
-
-      // Test the validation rule directly
-      const result = vm.rules.required('')
-      expect(result).toBe('This field is required')
-    })
-
-    test('redirects to home on successful login', async () => {
-      const routerPushSpy = vi.spyOn(router, 'push')
-      wrapper = createWrapper()
-
-      const vm = wrapper.vm as any
-      vm.username = 'testuser'
-      vm.password = 'testpass'
-      vm.defaultAuth = mockAuthServices.authService
-
-      // Ensure the cornflow auth service login returns true for success
-      mockAuthServices.cornflowAuthService.login.mockResolvedValueOnce(true)
-
-      // Call the submit method directly to avoid form complexities
-      await vm.submitLogIn()
-
-      expect(routerPushSpy).toHaveBeenCalledWith('/')
-      expect(mockShowSnackbar).toHaveBeenCalledWith(
-        'Login successful',
-        'success',
-      )
-    })
-
-    test('shows error on failed login', async () => {
-      mockAuthServices.cornflowAuthService.login.mockResolvedValueOnce(false)
-      wrapper = createWrapper()
-
-      const vm = wrapper.vm as any
-      vm.username = 'testuser'
-      vm.password = 'wrongpass'
-      vm.defaultAuth = mockAuthServices.authService // Ensure defaultAuth is set
-
-      const form = wrapper.find('form')
-      await form.trigger('submit.prevent')
-
-      await wrapper.vm.$nextTick()
-
-      expect(mockShowSnackbar).toHaveBeenCalledWith(
-        'logIn.snackbar_message_error_auth',
-        'error',
-      )
+      expect(auth.cornflow.clearPendingEnrollment).toHaveBeenCalled()
+      expect(wrapper.find('[data-step="credentials"]').exists()).toBe(true)
     })
   })
 
-  describe('Social Authentication', () => {
-    test('initiates Google auth correctly', async () => {
-      mockConfig.isGoogleConfigured.mockReturnValue(true)
-      wrapper = createWrapper()
+  describe('password recovery', () => {
+    async function openForgot() {
+      const mounted = await mountPage()
+      await mounted.wrapper.find('[data-testid="sign-in-forgot"]').trigger('click')
+      return mounted
+    }
 
-      const vm = wrapper.vm as any
-      vm.isGoogleAvailable = true
-      await wrapper.vm.$nextTick()
+    test('sends the link and goes back to the sign-in form', async () => {
+      auth.cornflow.requestPasswordReset.mockResolvedValue({ sent: true, rateLimited: false })
+      ;({ wrapper } = await openForgot())
 
-      const googleBtn = wrapper.find('.google-btn')
-      expect(googleBtn.exists()).toBe(true)
+      await wrapper.find('[data-testid="sign-in-forgot-email"]').setValue('planner@example.com')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
 
-      // Test the method directly - should call azure service based on config.auth.type
-      await vm.initiateGoogleAuth()
-      expect(mockAuthServices.authService.login).toHaveBeenCalled()
+      expect(auth.cornflow.requestPasswordReset).toHaveBeenCalledWith('planner@example.com')
+      expect(snackbar).toHaveBeenCalledWith('logIn.forgot_sent', 'success')
+      expect(wrapper.find('[data-step="credentials"]').exists()).toBe(true)
     })
 
-    test('initiates Microsoft auth correctly', async () => {
-      mockConfig.isMicrosoftConfigured.mockReturnValue(true)
-      wrapper = createWrapper()
+    test('a throttled request says so, not that the e-mail is on its way', async () => {
+      auth.cornflow.requestPasswordReset.mockResolvedValue({ sent: false, rateLimited: true })
+      ;({ wrapper } = await openForgot())
 
-      const vm = wrapper.vm as any
-      vm.isMicrosoftAvailable = true
-      await wrapper.vm.$nextTick()
+      await wrapper.find('[data-testid="sign-in-forgot-email"]').setValue('planner@example.com')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
 
-      const microsoftBtn = wrapper.find('.microsoft-btn')
-      expect(microsoftBtn.exists()).toBe(true)
-
-      // Test the method directly - should call azure service based on config.auth.type
-      await vm.initiateMicrosoftAuth()
-      expect(mockAuthServices.authService.login).toHaveBeenCalled()
+      expect(snackbar).toHaveBeenCalledWith('logIn.snackbar_message_error_rate_limited', 'error')
+      expect(snackbar).not.toHaveBeenCalledWith('logIn.forgot_sent', 'success')
     })
 
-    test('handles Google auth when not available', async () => {
-      mockGeneralStore.appConfig.parameters.hasGoogleAuth = false
-      mockConfig.isGoogleConfigured.mockReturnValue(false)
-      wrapper = createWrapper()
+    test('without an e-mail, says so and does not send', async () => {
+      ;({ wrapper } = await openForgot())
 
-      const vm = wrapper.vm as any
-      await vm.initiateGoogleAuth()
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
 
-      expect(mockShowSnackbar).toHaveBeenCalledWith(
-        'logIn.google_not_configured',
-        'error',
-      )
-    })
-
-    test('handles Microsoft auth when not available', async () => {
-      mockGeneralStore.appConfig.parameters.hasMicrosoftAuth = false
-      mockConfig.isMicrosoftConfigured.mockReturnValue(false)
-      wrapper = createWrapper()
-
-      const vm = wrapper.vm as any
-      await vm.initiateMicrosoftAuth()
-
-      expect(mockShowSnackbar).toHaveBeenCalledWith(
-        'logIn.microsoft_not_configured',
-        'error',
-      )
-    })
-
-    test('uses cognito auth service when config type is cognito', async () => {
-      // Temporarily modify the mock config to use cognito
-      const originalMock = mockConfig.auth.type
-      mockConfig.auth.type = 'cognito'
-      mockConfig.isGoogleConfigured.mockReturnValue(true)
-
-      wrapper = createWrapper()
-
-      const vm = wrapper.vm as any
-      vm.isGoogleAvailable = true
-
-      await vm.initiateGoogleAuth()
-
-      // Should call cognito service instead of azure
-      expect(mockAuthServices.cognitoAuthService.login).toHaveBeenCalled()
-
-      // Restore original mock
-      mockConfig.auth.type = originalMock
-    })
-
-    test('handles auth service errors gracefully', async () => {
-      // Make the auth service login method throw an error
-      mockAuthServices.authService.login.mockRejectedValueOnce(
-        new Error('Auth failed'),
-      )
-
-      wrapper = createWrapper()
-
-      const vm = wrapper.vm as any
-      vm.isGoogleAvailable = true
-
-      // Test the method directly (it will handle the error)
-      await vm.initiateGoogleAuth()
-
-      // Login errors are surfaced as a generic server error snackbar
-      expect(mockShowSnackbar).toHaveBeenCalledWith(
-        'logIn.snackbar_message_error_server',
-        'error',
-      )
+      expect(auth.cornflow.requestPasswordReset).not.toHaveBeenCalled()
+      expect(wrapper.find('.sign-in-form__error').text()).toBe('rules.required')
     })
   })
 
-  describe('Animated Cards', () => {
-    test('initializes cards with correct data', () => {
-      wrapper = createWrapper()
-
-      const vm = wrapper.vm as any
-      expect(vm.animatedCards).toHaveLength(4)
-      expect(vm.animatedCards[0].id).toBe(1)
-      expect(vm.animatedCards[1].text).toBe('DecisionOps')
-      expect(vm.animatedCards[2].text).toBe('baobab')
+  describe('single sign-on', () => {
+    test('always offers Microsoft and Google', async () => {
+      ;({ wrapper } = await mountPage())
+      expect(wrapper.find('.sign-in-form__divider').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="sign-in-microsoft"]').text()).toBe('logIn.microsoft_button')
+      expect(wrapper.find('[data-testid="sign-in-google"]').text()).toBe('logIn.google_button')
     })
 
-    test('card movement animation works', () => {
-      wrapper = createWrapper()
-
-      const vm = wrapper.vm as any
-      const initialPosition = { ...vm.animatedCards[0].gridPosition }
-
-      // Trigger animation step
-      vm.moveCards()
-
-      expect(vm.animatedCards[0].gridPosition).not.toEqual(initialPosition)
+    test('one the deployment has not configured says so, and goes nowhere', async () => {
+      ;({ wrapper } = await mountPage())
+      await wrapper.find('[data-testid="sign-in-google"]').trigger('click')
+      await flushPromises()
+      expect(snackbar).toHaveBeenCalledWith('logIn.google_not_configured', 'error')
+      expect(auth.azure.loginWith).not.toHaveBeenCalled()
+      expect(auth.cognito.loginWith).not.toHaveBeenCalled()
     })
 
-    test('animation stops at final step', () => {
-      wrapper = createWrapper()
+    test('signs in through the external auth of the deployment, with the provider picked', async () => {
+      ;({ wrapper } = await mountPage())
+      await wrapper.find('[data-testid="sign-in-microsoft"]').trigger('click')
+      await flushPromises()
+      expect(auth.azure.loginWith).toHaveBeenCalledWith('microsoft')
 
-      const vm = wrapper.vm as any
-
-      // Check initial state
-      expect(vm.movementStep).toBe(0)
-
-      // Move through steps
-      vm.moveCards() // step 1
-      expect(vm.movementStep).toBe(1)
-
-      vm.moveCards() // step 2
-      expect(vm.movementStep).toBe(2)
-
-      vm.moveCards() // step 3
-      expect(vm.movementStep).toBe(3)
-
-      // Next move should wrap back to 0
-      vm.moveCards() // step 0 again
-      expect(vm.movementStep).toBe(0)
+      config.auth.type = 'cognito'
+      config.isGoogleConfigured.mockReturnValue(true)
+      wrapper.unmount()
+      ;({ wrapper } = await mountPage())
+      await wrapper.find('[data-testid="sign-in-google"]').trigger('click')
+      await flushPromises()
+      expect(auth.cognito.loginWith).toHaveBeenCalledWith('google')
     })
 
-    test('card style calculation works correctly', () => {
-      wrapper = createWrapper()
-
-      const vm = wrapper.vm as any
-      const card = vm.animatedCards[0]
-      const style = vm.cardStyle(card)
-
-      expect(style).toHaveProperty('position', 'absolute')
-      expect(style).toHaveProperty('background', card.color)
-      expect(style).toHaveProperty('transition')
+    test('in the brand layout, side by side with their name only', async () => {
+      ;({ wrapper } = await mountPage({ layout: 'brand' }))
+      expect(wrapper.find('.sign-in-form__providers').classes()).toContain('is-compact')
+      expect(wrapper.findAll('.sign-in-form__provider').map((b: any) => b.text())).toEqual(['Microsoft', 'Google'])
     })
   })
 
-  describe('Component Lifecycle', () => {
-    test('initializes with expected default values', () => {
-      wrapper = createWrapper()
-
-      const vm = wrapper.vm as any
-      // Test default initialization values
-      expect(vm.username).toBe('')
-      expect(vm.password).toBe('')
-      // Note: isGoogleAvailable and isMicrosoftAvailable are set asynchronously in mounted()
-      // so they may not be available immediately in tests
+  describe('languages', () => {
+    test("offers the app's languages, the current one marked, and switches", async () => {
+      ;({ wrapper } = await mountPage())
+      const options = wrapper.findAll('.sign-in-languages__option')
+      expect(options.map((o: any) => [o.text(), o.attributes('aria-pressed')])).toEqual([
+        ['EN', 'true'],
+        ['ES', 'false'],
+      ])
+      await wrapper.find('[data-testid="sign-in-language-es"]').trigger('click')
+      expect(i18nPlugin.changeLanguage).toHaveBeenCalledWith('es')
     })
 
-    test('has access to store configuration', () => {
-      wrapper = createWrapper()
-
-      const vm = wrapper.vm as any
-      expect(vm.store).toBeDefined()
-      expect(vm.store.appConfig).toBeDefined()
-      expect(vm.store.appConfig.parameters).toBeDefined()
-    })
-
-    test('sets up card animation interval', () => {
-      wrapper = createWrapper()
-
-      const vm = wrapper.vm as any
-      expect(vm.movementInterval).toBeDefined()
-    })
-  })
-
-  describe('Validation Rules', () => {
-    test('required rule works correctly', () => {
-      wrapper = createWrapper()
-
-      const vm = wrapper.vm as any
-      expect(vm.rules.required('test')).toBe(true)
-      expect(vm.rules.required('')).toBe('This field is required')
-      expect(vm.rules.required(null)).toBe('This field is required')
-    })
-  })
-
-  describe('SVG Grid Configuration', () => {
-    test('panel positions are calculated correctly', () => {
-      wrapper = createWrapper()
-
-      const vm = wrapper.vm as any
-      expect(vm.panelPositions).toHaveLength(16) // 4x4 grid
-      expect(vm.panelPositions[0]).toEqual({ row: 1, col: 1 })
-      expect(vm.panelPositions[15]).toEqual({ row: 4, col: 4 })
-    })
-
-    test('SVG constants are properly defined', () => {
-      wrapper = createWrapper()
-
-      const vm = wrapper.vm as any
-      expect(vm.GRID_COLS).toBe(4)
-      expect(vm.GRID_ROWS).toBe(4)
-      expect(vm.PANEL_GAP).toBe(4)
-      expect(vm.SVG_SIZE).toBe(480)
-    })
-  })
-
-  describe('Error Handling', () => {
-    test('handles missing auth service gracefully', async () => {
-      wrapper = createWrapper()
-
-      const vm = wrapper.vm as any
-      vm.username = 'testuser'
-      vm.password = 'testpass'
-
-      // Don't set defaultAuth, simulating missing auth service
-      vm.defaultAuth = null
-
-      await vm.submitLogIn()
-
-      expect(mockShowSnackbar).toHaveBeenCalledWith(
-        'logIn.snackbar_message_error_server',
-        'error',
-      )
-    })
-
-    test('handles form submission errors', async () => {
-      mockAuthServices.cornflowAuthService.login.mockRejectedValueOnce(
-        new Error('Network error'),
-      )
-      wrapper = createWrapper()
-
-      const vm = wrapper.vm as any
-      vm.username = 'testuser'
-      vm.password = 'testpass'
-
-      const form = wrapper.find('form')
-      await form.trigger('submit.prevent')
-
-      expect(mockShowSnackbar).toHaveBeenCalledWith(
-        'logIn.snackbar_message_error_server',
-        'error',
-      )
+    test('with a single language, nothing to pick', async () => {
+      languages.list = ['es']
+      ;({ wrapper } = await mountPage())
+      expect(wrapper.find('.sign-in-languages').exists()).toBe(false)
     })
   })
 })

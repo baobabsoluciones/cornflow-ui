@@ -2,6 +2,13 @@ import { Instance } from '@/app/models/Instance.ts'
 import { Solution } from '@/app/models/Solution.ts'
 import { Experiment } from '@/app/models/Experiment.ts'
 import type { RouteRecordRaw } from 'vue-router'
+import type {
+  ExecutionFilter,
+  ExecutionsListEndpoint,
+} from '@cornflow-ui/core/types/executionFilters'
+import type { SchemaOverrides } from '@cornflow-ui/core/utils/schemaOverrides'
+import type { ProposeExecutionName } from '@cornflow-ui/core/composables/create-execution/executionName'
+import type { ExecutionSummaryResolver } from '@cornflow-ui/core/types/executionSummary'
 
 /**
  * Definition for an app-specific section (top-level or subsection).
@@ -28,6 +35,10 @@ export interface AppSectionDef {
    * `setPageReady()` from `useAppSectionPageReady()`.
    */
   showsLoadingOnEnter?: boolean
+  /** Shown (drawer and route) only to users with at least one of these role names. */
+  roles?: string[]
+  /** Shown (drawer and route) only while the session works on one of these DAGs. */
+  schemas?: string[]
 }
 
 /**
@@ -43,8 +54,12 @@ export interface AppSectionMenuItem {
     icon: string
     to: string
     requiresSelectedExecution?: boolean
+    roles?: string[]
+    schemas?: string[]
   }[]
   requiresSelectedExecution?: boolean
+  roles?: string[]
+  schemas?: string[]
 }
 
 /**
@@ -74,6 +89,10 @@ export interface FrontendAutomationSubsectionDef {
   titleKey: string
   icon: string
   component: () => Promise<unknown>
+  /** Shown (drawer and view) only to users with at least one of these role names. */
+  roles?: string[]
+  /** Shown (drawer and view) only while the session works on one of these DAGs. */
+  schemas?: string[]
 }
 
 function normalizeAppSectionPath(path: string | undefined): string | undefined {
@@ -87,11 +106,15 @@ function mapAppSectionDefToMenuItem(section: AppSectionDef): AppSectionMenuItem 
     icon: section.icon,
     to: normalizeAppSectionPath(section.path),
     requiresSelectedExecution: section.requiresSelectedExecution === true,
+    roles: section.roles,
+    schemas: section.schemas,
     subPages: section.subPages?.map((sub) => ({
       titleKey: sub.titleKey,
       icon: sub.icon,
       to: normalizeAppSectionPath(sub.path)!,
       requiresSelectedExecution: sub.requiresSelectedExecution === true,
+      roles: sub.roles,
+      schemas: sub.schemas,
     })),
   }
 }
@@ -99,6 +122,8 @@ function mapAppSectionDefToMenuItem(section: AppSectionDef): AppSectionMenuItem 
 /** Route meta derived from an app section definition. */
 export interface AppSectionRouteMeta {
   showsLoadingOnEnter?: boolean
+  roles?: string[]
+  schemas?: string[]
 }
 
 function mapAppSectionDefToRouteMeta(
@@ -106,6 +131,8 @@ function mapAppSectionDefToRouteMeta(
 ): AppSectionRouteMeta {
   return {
     showsLoadingOnEnter: section.showsLoadingOnEnter === true,
+    ...(section.roles ? { roles: section.roles } : {}),
+    ...(section.schemas ? { schemas: section.schemas } : {}),
   }
 }
 
@@ -175,27 +202,8 @@ export type MasterTableMatchingConfig = {
   compareStrategies: Record<string, MasterTableCompareStrategy>
 }
 
-/**
- * A parameter field shown in the ETL “alternative parameters” column of the load instance step.
- * Each field maps to a cell in instance.data via `instancePath` (`tableName.column`).
- * Used in `etl.alternativeParameterFields` in `src/app/config.ts`.
- */
-export interface LoadInstanceAlternativeParamField {
-  /** Stable id for the form model (unique within the list). */
-  id: string
-  /** i18n key for the field label. */
-  titleKey: string
-  /** Optional i18n key for placeholder text. */
-  placeholderKey?: string
-  type: 'date' | 'text' | 'number'
-  /**
-   * Target location in instance.data: `tableName.column`, e.g. `parameters.start_date`.
-   * Multiple fields with the same table name are merged into one row (first row per table).
-   */
-  instancePath: string
-  /** When true, “Load parameters” is disabled until the value is set. Default true. */
-  required?: boolean
-}
+/** Layout of the sign-in page: the login background behind a card, or a brand panel beside the form. */
+export type LoginLayout = 'photo' | 'brand'
 
 /**
  * Application configuration factory.
@@ -218,9 +226,6 @@ const createAppConfig = () => ({
        * - enableLoadFromDb: show “Obtener todos los datos de base de datos” button alongside
        *   “Cargar archivos”. Clicking it calls POST /etl/ with no files (just schema if sendSchema).
        *   Continue is always blocked until the user loads data via either button.
-       * - alternativeParameterFields: show a form column next to the dropzone so users can
-       *   fill in parameters that are sent as an XLSX to the ETL endpoint instead of uploading.
-       *   See README “ETL — load instance step” for full details.
        */
       etl: {
         useEtlBackend: false,
@@ -228,10 +233,20 @@ const createAppConfig = () => ({
         enableEtlMetadataAndReview: false,
         sendSchema: false,
         enableLoadFromDb: false,
-        alternativeParameterFields: [] as LoadInstanceAlternativeParamField[],
       },
       showTablesWithoutSchema: false,
       showOpenIdUsername: true,
+      /**
+       * Sign-in page. `layout`: 'photo' (the app's login background, the form on a card) or
+       * 'brand' (a panel in the primary colour, with the company logo, the app name and
+       * `description`, beside the form). `subtitle` goes under the title; without it the page
+       * shows a generic one. Both are texts or i18n keys.
+       */
+      login: {
+        layout: 'photo' as LoginLayout,
+        subtitle: '',
+        description: '',
+      },
       /**
        * Optional columns of the project executions table. `showSolver` is the odd one out:
        * the solver column is shown unless it is explicitly set to false, so deployments with
@@ -270,6 +285,29 @@ const createAppConfig = () => ({
       showDashboardMainView: false,
 
       /**
+       * Filters of the executions history (e.g. the plant), next to its date filters. Each one
+       * offers "All" and the rows of a frontend-automation table (`joinFrom: 'plants.name'`), and
+       * sends the picked row's `id` to the executions list. With several DAGs the table is asked
+       * for the rows of the active DAG (`?schema=`). Needs frontend automation. Empty means date
+       * filters only. See README "Executions history filters".
+       */
+      executionFilters: [] as ExecutionFilter[],
+
+      /**
+       * Where the executions list is requested, e.g. `{ path: '/executions/', isExternal: true }`
+       * for a backend that filters it by the executions history filters. `null` means Cornflow's
+       * `GET /execution/`. The `get_list` the backend declares for a DAG in
+       * `GET /external/frontend-config/` comes first. See README "Execution endpoints".
+       */
+      executionsListEndpoint: null as ExecutionsListEndpoint | null,
+
+      /**
+       * Text of each DAG in the module selector, by DAG name (literal text or i18n key). Only used
+       * when `schema` (external config) lists several DAGs. A DAG without an entry shows its name.
+       */
+      schemaLabels: {} as Record<string, string>,
+
+      /**
        * Default landing view after login (route path segment, e.g. 'history-execution').
        * If the user's role forbids this view, the role's own `defaultView` (from rolesConfig) is used,
        * or the first allowed view from the priority list as ultimate fallback.
@@ -283,7 +321,6 @@ const createAppConfig = () => ({
       },
 
       sectionTitles: {
-        executions: null as string | null,
         masterData: null as string | null,
         inputData: null as string | null,
         results: null as string | null,
@@ -316,6 +353,18 @@ const createAppConfig = () => ({
 
       enableWarnings: false,
 
+      /**
+       * When true, users may switch to dark mode (or follow the system's) in their settings. Turn it
+       * on once the app's own screens and dashboards read well on dark surfaces.
+       */
+      enableDarkMode: false,
+
+      /**
+       * When true, users who sign in with Cornflow can generate a personal access token in their
+       * settings. The server decides whether tokens are allowed; this only hides the card.
+       */
+      enablePersonalTokens: true,
+
       enableSolutionRecalculation: false,
 
       enableMasterTableMatching: false,
@@ -336,9 +385,8 @@ const createAppConfig = () => ({
         enableEditAllMasterTables: false,
 
       /**
-       * When true, if any instance-check table marked with is_warning=false in the schema
-       * contains rows after checks run, the user is blocked from advancing to the next step.
-       * Requires the parent stepper to listen to the 'blocking-errors' emit from CreateExecutionCheckData.
+       * When true, the errors of the data checks (a check table marked with is_warning=false in
+       * the schema that has rows) stop the launch of the execution.
        */
       enableBlockAdvanceOnCheckErrors: false,
 
@@ -387,6 +435,26 @@ const createAppConfig = () => ({
         },
       },
 
+      /**
+       * The "create execution" screen. See docs/create-execution-flows.md.
+       * - `component`: the app's own flow instead of core's page, as a lazy import, e.g.
+       *   `() => import('@/app/views/MyCreateExecutionView.vue')`. A DAG sets a flow of its own in
+       *   `schemaOverrides.<dag>.parameters.createExecution.component`, which takes precedence over
+       *   this one; with neither, the DAG gets core's page.
+       * - `proposeName`: the rule that names the execution when its data is loaded; by default the
+       *   first file's name, or "Data of <date>", followed by the load filters.
+       */
+      createExecution: {
+        component: null as (() => Promise<unknown>) | null,
+        proposeName: null as ProposeExecutionName | null,
+      },
+
+      /**
+       * Developer tools on the "create execution" screen: creating an execution with an uploaded
+       * solution instead of running the solver.
+       */
+      isDeveloperMode: false,
+
       // Overridden from schema config when user enters the app (see general store setSchema + applySchemaConfigToAppConfig)
       solverConfig: {
         showSolverStep: true,
@@ -404,11 +472,22 @@ const createAppConfig = () => ({
           placeholder: 'projectExecution.steps.step7.timeLimitPlaceholder',
           suffix: 'projectExecution.steps.step7.secondsSuffix',
           // Optional: set minutes: true to use/display timeLimit in minutes.
-          icon: 'mdi-timer-sand',
           type: 'number',
         },
       ],
       fileProcessors: {},
+
+      /**
+       * The app's own summary of the loaded execution, the strip at the head of the views of an
+       * execution (input data, results, dashboards). By default it shows the creation date and
+       * the solver under the name, and the execution's state as a badge. A function here gets the
+       * execution and that default, and returns the `meta` line and/or the `badges` it shows
+       * instead, e.g. a badge for the kind of run read from `execution.config`:
+       *   executionSummary: (execution, defaults) => ({
+       *     badges: [{ label: execution.config.mode, tone: 'info' }, ...defaults.badges],
+       *   })
+       */
+      executionSummary: null as ExecutionSummaryResolver | null,
 
       // File extensions the instance upload accepts. Empty means the default
       // (json, xlsx, csv); narrow it to e.g. ['xlsx'] where only Excel is ever received.
@@ -532,6 +611,19 @@ const createAppConfig = () => ({
         },
       },
     },
+
+    /**
+     * Settings of each DAG, by DAG name, when `schema` (external config) lists several DAGs and
+     * they do not all work the same way. Each entry may set:
+     * - `parameters`: keys of `parameters` above with the DAG's value. Plain objects merge key by
+     *   key (`etl: { useEtlBackend: true }` keeps the other `etl` settings); arrays and any other
+     *   value replace the app's. `valuesJsonPath`, `schemaLabels`, `enableRolesManagement`,
+     *   `allowEditRoles` and `showOpenIdUsername` apply to the whole application and are ignored.
+     * - `dashboardLayout` / `instanceDashboardLayout`: the DAG's dashboard layouts.
+     * A DAG without an entry uses the settings above. The schema config in Cornflow still sets the
+     * solver and the config fields on top (see `solverConfig`).
+     */
+    schemaOverrides: {} as SchemaOverrides,
   },
 
   /**

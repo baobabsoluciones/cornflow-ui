@@ -20,6 +20,7 @@ import {
   normalizeGetListResponseToRows,
   isAllowLoadFromDbDisabled,
   isParameterPropertySchemaVisible,
+  isTableSchemaVisible,
   normalizeJsonSchemaPropertyTypeForUi,
   getInstanceSchemaRootForTables,
   normalizeTableNameForEtlLookup,
@@ -31,11 +32,6 @@ import {
   getSolutionSchemaRootForTables,
   getSolutionTableJsonSchemaForKey,
   pickInstanceDataForEtlPayload,
-  getMasterDataTableConfigForKey,
-  resolveAlternativeParameterPayloadShapeForTable,
-  buildAlternativeParameterInstanceData,
-  convertParameterNameValueArraysToObjectsForInstance,
-  patchInstanceSchemaRootForParameterTableEtlExport,
   isMasterDataParameterObjectTable,
   filterParameterObjectByVisibleProperties,
   stripInvisibleParameterPropertiesFromInstanceData,
@@ -46,8 +42,9 @@ import {
   displayValueMatchesValueNone,
   resolveDisplayValuesToFkIds,
   getExecutionConfigFromSchemaConfig,
-  getPreEtlConfigFields,
-  pickPreEtlConfigValues,
+  mergeAppConfigFields,
+  getLoadFilterFields,
+  pickLoadFilterValues,
   coerceValueToJsonSchemaField,
   coerceSolutionDataBySchema,
 } from '@cornflow-ui/core/utils/schemaUtils'
@@ -592,147 +589,6 @@ describe('pickInstanceDataForEtlPayload', () => {
   })
 })
 
-describe('getMasterDataTableConfigForKey', () => {
-  const masterData = {
-    my_table: { get_list: {} },
-    'other-table': { get_list: {} },
-    no_get: {},
-  }
-  test('exact and normalized lookups, requires get_list', () => {
-    expect(getMasterDataTableConfigForKey(null, 'x')).toBeNull()
-    expect(getMasterDataTableConfigForKey(masterData, 'my_table')).toBe(masterData.my_table)
-    expect(getMasterDataTableConfigForKey(masterData, 'other_table')).toBe(
-      masterData['other-table'],
-    )
-    expect(getMasterDataTableConfigForKey(masterData, 'no_get')).toBeNull()
-    expect(getMasterDataTableConfigForKey(masterData, 'missing')).toBeNull()
-  })
-})
-
-// ─── Alternative parameter payload shape & build ─────────────────────────────
-
-describe('resolveAlternativeParameterPayloadShapeForTable', () => {
-  test('object from instance parameter table schema', () => {
-    const instanceSchema = {
-      instance: { properties: { params: { type: 'object', properties: { a: {} } } } },
-    }
-    expect(
-      resolveAlternativeParameterPayloadShapeForTable('params', instanceSchema, null),
-    ).toBe('object')
-  })
-  test('arrayNameValue for name/value array items', () => {
-    const instanceSchema = {
-      instance: {
-        properties: {
-          eav: {
-            type: 'array',
-            items: { properties: { name: {}, value: {} } },
-          },
-        },
-      },
-    }
-    expect(
-      resolveAlternativeParameterPayloadShapeForTable('eav', instanceSchema, null),
-    ).toBe('arrayNameValue')
-  })
-  test('arrayWide for generic array tables', () => {
-    const instanceSchema = {
-      instance: {
-        properties: { rows: { type: 'array', items: { properties: { a: {}, b: {}, c: {} } } } },
-      },
-    }
-    expect(
-      resolveAlternativeParameterPayloadShapeForTable('rows', instanceSchema, null),
-    ).toBe('arrayWide')
-  })
-  test('falls back to automation config then default arrayWide', () => {
-    expect(resolveAlternativeParameterPayloadShapeForTable('x', null, { isParameterTable: true })).toBe(
-      'object',
-    )
-    expect(resolveAlternativeParameterPayloadShapeForTable('x', null, null)).toBe('arrayWide')
-  })
-})
-
-describe('buildAlternativeParameterInstanceData', () => {
-  test('builds object, arrayWide and arrayNameValue shapes', () => {
-    const fields = [
-      { id: 'f1', instancePath: 'params.alpha', type: 'number' },
-      { id: 'f2', instancePath: 'rows.beta', type: 'string' },
-      { id: 'f3', instancePath: 'bad', type: 'string' },
-    ]
-    const values = { f1: '12', f2: 'hello' }
-    const instanceSchema = {
-      instance: {
-        properties: {
-          params: { type: 'object', properties: { alpha: {} } },
-          rows: { type: 'array', items: { properties: { beta: {}, gamma: {} } } },
-        },
-      },
-    }
-    const out = buildAlternativeParameterInstanceData(fields as any, values, instanceSchema, null)
-    expect(out.params).toEqual({ alpha: 12 })
-    expect(out.rows).toEqual([{ beta: 'hello' }])
-    expect(out.bad).toBeUndefined()
-  })
-})
-
-describe('convertParameterNameValueArraysToObjectsForInstance', () => {
-  test('converts name/value arrays for parameter tables only', () => {
-    const data = {
-      params: [
-        { name: 'a', value: 1 },
-        { name: 'b', value: 2 },
-      ],
-      notParam: [{ name: 'x', value: 9 }],
-      plain: [{ foo: 1 }],
-    }
-    const instanceSchema = {
-      instance: {
-        properties: {
-          params: { type: 'object', properties: { a: {} } },
-          notParam: { type: 'array', items: {} },
-        },
-      },
-    }
-    const out = convertParameterNameValueArraysToObjectsForInstance(data, instanceSchema)
-    expect(out.params).toEqual({ a: 1, b: 2 })
-    // notParam is not a parameter object table → unchanged
-    expect(Array.isArray(out.notParam)).toBe(true)
-    expect(out.plain).toBe(data.plain)
-  })
-  test('returns input for non-object', () => {
-    expect(convertParameterNameValueArraysToObjectsForInstance(null as any, {})).toBeNull()
-  })
-})
-
-describe('patchInstanceSchemaRootForParameterTableEtlExport', () => {
-  test('returns root when no properties', () => {
-    expect(patchInstanceSchemaRootForParameterTableEtlExport({}, null)).toBeNull()
-  })
-  test('rewrites parameter tables to array, name/value layout preserved', () => {
-    const root = {
-      properties: {
-        params: { type: 'object', properties: { start_date: {}, end_date: {} }, required: ['start_date'] },
-        eav: { type: 'object', properties: { x: {} } },
-        untouched: { type: 'array', items: {} },
-      },
-    }
-    const data = {
-      params: { start_date: '2020', end_date: '2021' },
-      eav: [{ name: 'k', value: 'v' }],
-      untouched: [],
-    }
-    const out = patchInstanceSchemaRootForParameterTableEtlExport(data, root) as any
-    expect(out.properties.params.type).toBe('array')
-    expect(out.properties.params.items.properties).toEqual({ start_date: {}, end_date: {} })
-    expect(out.properties.eav.items.properties).toEqual({
-      name: { type: 'string' },
-      value: {},
-    })
-    expect(out.properties.untouched).toBe(root.properties.untouched)
-  })
-})
-
 describe('isMasterDataParameterObjectTable', () => {
   test('uses automation config or instance schema', () => {
     expect(isMasterDataParameterObjectTable('t', null, null)).toBe(false)
@@ -962,6 +818,61 @@ describe('transformJsonSchemaToAutomationFormat', () => {
     expect(result.chk.is_warning).toBe(true)
     expect(result.chk.isPrimitiveArray).toBe(true)
   })
+  test('names an array table with its schema title, or its key in words', () => {
+    const schema = {
+      properties: {
+        plants: {
+          type: 'array',
+          title: { en: 'Plants', es: 'Plantas' },
+          items: { properties: { code: { type: 'string' } } },
+        },
+        unit_costs: {
+          type: 'array',
+          title: 'Costs',
+          items: { properties: { value: { type: 'number' } } },
+        },
+        work_orders: { type: 'array', items: { properties: { id: { type: 'string' } } } },
+      },
+    }
+    const result = transformJsonSchemaToAutomationFormat(schema, null, 'instance')
+    expect(result.plants._originalTitle).toEqual({ en: 'Plants', es: 'Plantas' })
+    expect(result.unit_costs.title).toBe('Costs')
+    expect(result.work_orders.title).toBe('Work Orders')
+    expect(resolveTableConfigTitles(result, 'es').plants.title).toBe('Plantas')
+  })
+  test('leaves out array and parameter tables declared visible: false', () => {
+    const schema = {
+      properties: {
+        shown: { type: 'array', items: { properties: { a: { type: 'string' } } } },
+        explicitlyShown: {
+          type: 'array',
+          visible: true,
+          items: { properties: { a: { type: 'string' } } },
+        },
+        hiddenRows: {
+          type: 'array',
+          visible: false,
+          items: { properties: { a: { type: 'string' } } },
+        },
+        hiddenParams: {
+          type: 'object',
+          visible: false,
+          properties: { p: { type: 'integer' } },
+        },
+      },
+    }
+    const result = transformJsonSchemaToAutomationFormat(schema, null, 'solution')
+    expect(Object.keys(result).sort()).toEqual(['explicitlyShown', 'shown'])
+  })
+})
+
+describe('isTableSchemaVisible', () => {
+  test('is false only for an explicit visible: false', () => {
+    expect(isTableSchemaVisible({ type: 'array', visible: false })).toBe(false)
+    expect(isTableSchemaVisible({ type: 'array', visible: true })).toBe(true)
+    expect(isTableSchemaVisible({ type: 'array' })).toBe(true)
+    expect(isTableSchemaVisible(undefined)).toBe(true)
+  })
 })
 
 // ─── displayValueMatchesValueNone ────────────────────────────────────────────
@@ -1074,11 +985,11 @@ describe('getExecutionConfigFromSchemaConfig', () => {
     const result = getExecutionConfigFromSchemaConfig({ properties: { x: { type: 'string' } } })!
     expect(result.solverConfig.defaultSolver).toBe('MIPModel.gurobi')
   })
-  test('carries pre_etl, required and date-format fields', () => {
+  test('carries required and date-format fields', () => {
     const schemaConfig = {
       properties: {
-        horizon_days: { type: 'integer', default: 1, pre_etl: true },
-        date: { type: ['string', 'null'], format: 'date', pre_etl: true },
+        horizon_days: { type: 'integer', default: 1 },
+        date: { type: ['string', 'null'], format: 'date' },
         n_scenarios: { type: 'integer' },
         plain: { type: 'string' },
       },
@@ -1087,65 +998,281 @@ describe('getExecutionConfigFromSchemaConfig', () => {
     const fields = getExecutionConfigFromSchemaConfig(schemaConfig)!.configFields
     const byKey = Object.fromEntries(fields.map((f) => [f.key, f]))
 
-    expect(byKey.horizon_days.preEtl).toBe(true)
-    expect(byKey.date.preEtl).toBe(true)
-    expect(byKey.n_scenarios.preEtl).toBeUndefined()
-
     // Only the root `required` list marks a field as mandatory.
     expect(byKey.n_scenarios.required).toBe(true)
     expect(byKey.horizon_days.required).toBeUndefined()
 
     // `format: date` is what tells a date apart from any other string.
     expect(byKey.date.type).toBe('date')
-    expect(byKey.date.icon).toBe('mdi-calendar')
     expect(byKey.plain.type).toBe('text')
+  })
+  test('join_from makes the field a select fed by that frontend-automation table', () => {
+    const fields = getExecutionConfigFromSchemaConfig({
+      properties: {
+        plant_id: { type: 'integer', join_from: 'plants.name' },
+      },
+      required: ['plant_id'],
+    })!.configFields
+
+    expect(fields[0]).toMatchObject({
+      key: 'plant_id',
+      type: 'select',
+      joinFrom: 'plants.name',
+      required: true,
+    })
+  })
+  test('an array with join_from or items.enum is a select of several', () => {
+    const fields = getExecutionConfigFromSchemaConfig({
+      properties: {
+        product_ids: {
+          type: 'array',
+          items: { type: 'integer' },
+          join_from: 'products.code',
+        },
+        shifts: { type: 'array', items: { type: 'string', enum: ['day', 'night'] } },
+        notes: { type: 'array', items: { type: 'string' } },
+      },
+    })!.configFields
+    const byKey = Object.fromEntries(fields.map((f) => [f.key, f]))
+
+    expect(byKey.product_ids).toMatchObject({
+      type: 'select',
+      multiple: true,
+      joinFrom: 'products.code',
+    })
+    expect(byKey.shifts).toMatchObject({
+      type: 'select',
+      multiple: true,
+      options: [
+        { value: 'day', label: 'day' },
+        { value: 'night', label: 'night' },
+      ],
+    })
+    // Without options to pick from, an array is not a select.
+    expect(byKey.notes.type).toBe('text')
+    expect(byKey.notes.multiple).toBeUndefined()
+  })
+  test('ignores a join_from that is not <table>.<column>', () => {
+    const fields = getExecutionConfigFromSchemaConfig({
+      properties: { plant_id: { type: 'integer', join_from: 'plants' } },
+    })!.configFields
+
+    expect(fields[0].type).toBe('number')
+    expect(fields[0].joinFrom).toBeUndefined()
   })
 })
 
-// ─── pre-ETL config selectors ───────────────────────────────────────────────
+// ─── mergeAppConfigFields ────────────────────────────────────────────────────
 
-describe('getPreEtlConfigFields / pickPreEtlConfigValues', () => {
-  const fields = [
-    { key: 'horizon_days', title: '', type: 'number', preEtl: true },
-    { key: 'date', title: '', type: 'date', preEtl: true },
-    { key: 'n_scenarios', title: '', type: 'number' },
-  ]
+describe('mergeAppConfigFields', () => {
+  const schemaFields = getExecutionConfigFromSchemaConfig({
+    properties: {
+      solver: { enum: ['mip.gurobi'] },
+      timeLimit: { type: 'number' },
+      gapRel: { type: 'number' },
+      cornflow: { type: 'boolean' },
+      region: { type: 'string' },
+    },
+    required: ['region'],
+  })!.configFields
 
-  test('selects only the fields the schema marked pre_etl', () => {
-    expect(getPreEtlConfigFields(fields).map((f) => f.key)).toEqual([
-      'horizon_days',
-      'date',
-    ])
-    expect(getPreEtlConfigFields(null)).toEqual([])
+  const gapRelFromInstance = {
+    key: 'gapRel',
+    title: 'configParams.gapRel',
+    type: 'float',
+    source: 'parameters',
+    param: 'gap',
+    lookupType: 'arrayByValue',
+    lookupParam: 'PARAM_ID',
+    lookupValue: 'VALUE',
+  }
+
+  test('an app field with a source wins over the schema field with the same key', () => {
+    const merged = mergeAppConfigFields(schemaFields, [gapRelFromInstance])
+
+    expect(merged.find((f) => f.key === 'gapRel')).toMatchObject(
+      gapRelFromInstance,
+    )
   })
 
-  test('picks the pre-ETL values out of an execution config', () => {
+  test('an app field with a default wins over the schema field with the same key', () => {
+    const merged = mergeAppConfigFields(schemaFields, [
+      {
+        key: 'cornflow',
+        title: 'configParams.cornflow',
+        type: 'boolean',
+        default: true,
+      },
+    ])
+
+    expect(merged.find((f) => f.key === 'cornflow')!.default).toBe(true)
+  })
+
+  test('keeps the schema properties the app field does not set', () => {
+    const merged = mergeAppConfigFields(schemaFields, [
+      {
+        key: 'region',
+        title: 'configParams.region',
+        type: 'text',
+        default: 'north',
+      },
+    ])
+
+    expect(merged.find((f) => f.key === 'region')).toMatchObject({
+      default: 'north',
+      type: 'text',
+      required: true,
+    })
+  })
+
+  test('keeps an app field with a source the schema has no property for', () => {
+    const timeLimit3 = {
+      key: 'phaseTimeLimit',
+      title: 'configParams.phaseTimeLimit',
+      type: 'number',
+      source: 'parameters',
+      param: 'time_limit',
+    }
+
+    const merged = mergeAppConfigFields(schemaFields, [timeLimit3])
+
+    expect(merged.map((f) => f.key)).toEqual([
+      'timeLimit',
+      'gapRel',
+      'cornflow',
+      'region',
+      'phaseTimeLimit',
+    ])
+    expect(merged.at(-1)).toEqual(timeLimit3)
+  })
+
+  test('app fields without a source or a default give way to the schema', () => {
+    const merged = mergeAppConfigFields(schemaFields, [
+      { key: 'timeLimit', title: 'app.timeLimit', type: 'number' },
+      { key: 'onlyInApp', title: 'app.onlyInApp', type: 'text' },
+    ])
+
+    expect(merged).toEqual(schemaFields)
+  })
+
+  test('returns the schema fields when the app declares none', () => {
+    expect(mergeAppConfigFields(schemaFields, undefined)).toEqual(schemaFields)
+  })
+})
+
+// ─── Load filters ────────────────────────────────────────────────────────────
+
+describe('getLoadFilterFields', () => {
+  const query = {
+    type: 'object',
+    properties: {
+      plant: {
+        type: 'integer',
+        join_from: 'plants.name',
+        title: { en: 'Plant', es: 'Planta' },
+      },
+      start_date: { type: 'string', format: 'date', title: 'Start date' },
+      total_weeks: { type: 'integer', minimum: 1, default: 3, description: 'Weeks' },
+      products: { type: 'array', items: { type: 'integer' }, join_from: 'products.code' },
+      region: { type: 'string', enum: ['north', 'south'], in_config: 'region_code' },
+    },
+    required: ['plant', 'start_date', 'total_weeks'],
+  }
+
+  test('reads every property of the query as a load filter, in order', () => {
+    expect(getLoadFilterFields(query).map((f) => f.key)).toEqual([
+      'plant',
+      'start_date',
+      'total_weeks',
+      'products',
+      'region',
+    ])
+  })
+
+  test('reads each property as a config schema property', () => {
+    const byKey = Object.fromEntries(getLoadFilterFields(query).map((f) => [f.key, f]))
+
+    expect(byKey.plant).toMatchObject({ type: 'select', joinFrom: 'plants.name' })
+    expect(byKey.plant.multiple).toBeUndefined()
+    expect(byKey.start_date.type).toBe('date')
+    expect(byKey.total_weeks).toMatchObject({ type: 'number', default: 3 })
+    expect(byKey.products).toMatchObject({
+      type: 'select',
+      multiple: true,
+      joinFrom: 'products.code',
+    })
+    expect(byKey.region.options).toEqual([
+      { value: 'north', label: 'north' },
+      { value: 'south', label: 'south' },
+    ])
+  })
+
+  test('the root required makes a filter required', () => {
+    const required = getLoadFilterFields(query)
+      .filter((f) => f.required)
+      .map((f) => f.key)
+    expect(required).toEqual(['plant', 'start_date', 'total_weeks'])
+  })
+
+  test('keeps the title as the label, or the description without one', () => {
+    const byKey = Object.fromEntries(getLoadFilterFields(query).map((f) => [f.key, f]))
+
+    expect(byKey.plant.label).toEqual({ en: 'Plant', es: 'Planta' })
+    expect(byKey.start_date.label).toBe('Start date')
+    expect(byKey.total_weeks.label).toBe('Weeks')
+    expect(byKey.products.label).toBe('')
+  })
+
+  test('in_config names the execution-config key the value also goes to', () => {
+    const byKey = Object.fromEntries(getLoadFilterFields(query).map((f) => [f.key, f]))
+
+    expect(byKey.region.inConfig).toBe('region_code')
+    expect(byKey.plant.inConfig).toBeUndefined()
+  })
+
+  test('a query without properties asks for nothing', () => {
+    expect(getLoadFilterFields({ type: 'object', properties: {}, required: [] })).toEqual([])
+    expect(getLoadFilterFields(undefined)).toEqual([])
+  })
+})
+
+describe('pickLoadFilterValues', () => {
+  const fields = [
+    { key: 'horizon_days', title: '', type: 'number' },
+    { key: 'date', title: '', type: 'date' },
+  ]
+
+  test('picks the values of the given filters only', () => {
     expect(
-      pickPreEtlConfigValues(
-        { horizon_days: 3, date: '2026-09-28', n_scenarios: 10 },
-        fields,
-      ),
+      pickLoadFilterValues({ horizon_days: 3, date: '2026-09-28', n_scenarios: 10 }, fields),
     ).toEqual({ horizon_days: 3, date: '2026-09-28' })
   })
 
   test('drops empty values instead of sending them blank', () => {
-    // A loose form field cannot carry null, so an unset parameter is left out and the
+    // A loose form field cannot carry null, so an unset filter is left out and the
     // backend reads that as "not given" rather than as an empty value.
     expect(
-      pickPreEtlConfigValues(
+      pickLoadFilterValues(
         { horizon_days: 1, date: null, other: undefined },
-        [...fields, { key: 'other', title: '', type: 'text', preEtl: true }],
+        [...fields, { key: 'other', title: '', type: 'text' }],
       ),
     ).toEqual({ horizon_days: 1 })
-    expect(pickPreEtlConfigValues({ date: '' }, fields)).toEqual({})
-    expect(pickPreEtlConfigValues(null, fields)).toEqual({})
+    expect(pickLoadFilterValues({ date: '' }, fields)).toEqual({})
+    expect(pickLoadFilterValues(null, fields)).toEqual({})
+    expect(pickLoadFilterValues({ date: '2026-09-28' }, null)).toEqual({})
+  })
+
+  test('sends a list of picks as it is, and leaves an empty one out', () => {
+    const listFields = [{ key: 'product_ids', title: '', type: 'select', multiple: true }]
+    expect(pickLoadFilterValues({ product_ids: [3, 7] }, listFields)).toEqual({
+      product_ids: [3, 7],
+    })
+    expect(pickLoadFilterValues({ product_ids: [] }, listFields)).toEqual({})
   })
 
   test('keeps falsy values that are real answers', () => {
-    const boolFields = [{ key: 'flag', title: '', type: 'boolean', preEtl: true }]
-    expect(pickPreEtlConfigValues({ flag: false }, boolFields)).toEqual({
-      flag: false,
-    })
+    const boolFields = [{ key: 'flag', title: '', type: 'boolean' }]
+    expect(pickLoadFilterValues({ flag: false }, boolFields)).toEqual({ flag: false })
   })
 })
 

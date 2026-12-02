@@ -21,14 +21,16 @@ vi.mock('@cornflow-ui/core/api/Api', () => ({
   default: mockClient,
 }))
 
-// i18nUtils.getMessageFromResponseContent is pure but imports the i18n plugin
-// transitively; mock it to deterministic, identifiable strings.
-vi.mock('@cornflow-ui/core/utils/i18nUtils', () => ({
-  getMessageFromResponseContent: (content: any, fallback: string) => {
-    if (content && typeof content.message === 'string') return content.message
-    return fallback
-  },
+// Deployment config: one DAG unless a test lists several in `schemas`; `schema` is the active one.
+const mockConfig = vi.hoisted(() => ({
+  schema: 'dag_a',
+  schemas: [] as string[],
 }))
+vi.mock('@cornflow-ui/core/config', () => ({ default: mockConfig }))
+
+// Messages resolve with the real i18nUtils; only the current locale is stubbed.
+const { localeState } = vi.hoisted(() => ({ localeState: { value: 'en' } }))
+vi.mock('@cornflow-ui/core/plugins/i18n', () => ({ currentLocale: localeState }))
 
 // buildApiUrl: substitute {key} placeholders so we can assert on URLs.
 vi.mock('@cornflow-ui/core/utils/urlUtils', () => ({
@@ -94,6 +96,8 @@ function ok(content: any, status = 200) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockConfig.schema = 'dag_a'
+  mockConfig.schemas = []
 })
 
 afterEach(() => {
@@ -566,14 +570,62 @@ describe('TableRepository - downloadExcel', () => {
     expect(clickSpy).toHaveBeenCalled()
   })
 
-  test('throws parsed JSON error message on non-2xx', async () => {
-    const repo = new TableRepository(fullConfig())
-    const blob = new Blob([JSON.stringify({ message: 'bad export' })], {
-      type: 'application/json',
-    })
-    mockClient.getBlob.mockResolvedValue({ status: 500, blob, filename: null })
+  /** The backend answers the download with an error whose body is this JSON. */
+  function failWith(body: unknown, status = 400) {
+    const blob = new Blob([JSON.stringify(body)], { type: 'application/json' })
+    mockClient.getBlob.mockResolvedValue({ status, blob, filename: null })
+  }
 
-    await expect(repo.downloadExcel()).rejects.toThrow('bad export')
+  afterEach(() => {
+    localeState.value = 'en'
+  })
+
+  test('throws the message of a JSON error', async () => {
+    failWith({ message: 'Too many rows to download' }, 500)
+
+    await expect(new TableRepository(fullConfig()).downloadExcel()).rejects.toThrow(
+      'Too many rows to download',
+    )
+  })
+
+  test('throws the translation of the current locale when the message is translated', async () => {
+    localeState.value = 'es'
+    failWith({
+      message: {
+        en: 'Narrow the filters to download',
+        es: 'Acota los filtros para descargar',
+        fr: 'Affinez les filtres pour télécharger',
+      },
+    })
+
+    await expect(new TableRepository(fullConfig()).downloadExcel()).rejects.toThrow(
+      'Acota los filtros para descargar',
+    )
+  })
+
+  test('throws every message of a list, one per line', async () => {
+    failWith({ message: ['Too many rows', { en: 'Narrow the filters', es: 'Acota los filtros' }] })
+
+    await expect(new TableRepository(fullConfig()).downloadExcel()).rejects.toThrow(
+      'Too many rows\nNarrow the filters',
+    )
+  })
+
+  test('falls back to the default message when the JSON error has no message', async () => {
+    failWith({ status: 'error' })
+
+    await expect(new TableRepository(fullConfig()).downloadExcel()).rejects.toThrow(
+      'Download failed',
+    )
+  })
+
+  test('falls back to the default message when the JSON error cannot be parsed', async () => {
+    const blob = new Blob(['{not json'], { type: 'application/json' })
+    mockClient.getBlob.mockResolvedValue({ status: 400, blob, filename: null })
+
+    await expect(new TableRepository(fullConfig()).downloadExcel()).rejects.toThrow(
+      'Download failed',
+    )
   })
 
   test('falls back to default message when error blob is not JSON', async () => {
@@ -768,5 +820,122 @@ describe('TableRepository - pollAsyncUploadUntilTerminal', () => {
 
     expect(result.status).toBe('processing')
     expect(mockClient.get).toHaveBeenCalledTimes(1)
+  })
+})
+
+// ─── Tables several DAGs share ───────────────────────────────────────────────────
+
+describe('TableRepository - with several DAGs', () => {
+  /** A `demand` table several DAGs share, with a list and a download. */
+  const demandTable = () => ({
+    title: 'Demand',
+    [TableOperation.GET_LIST]: { url: '/demand/', http_method: 'GET' },
+    [TableOperation.DOWNLOAD_EXCEL]: {
+      url: '/demand/excel/',
+      http_method: 'GET',
+    },
+  })
+
+  beforeEach(() => {
+    mockConfig.schemas = ['dag_a', 'dag_b']
+    mockConfig.schema = 'dag_b'
+    ;(URL as any).createObjectURL = vi.fn(() => 'blob:url')
+    ;(URL as any).revokeObjectURL = vi.fn()
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    mockClient.get.mockResolvedValue(ok([]))
+    mockClient.getBlob.mockResolvedValue({
+      status: 200,
+      blob: new Blob(['data']),
+      filename: 'demand.xlsx',
+    })
+  })
+
+  test('the list carries the active DAG as schema', async () => {
+    await new TableRepository(demandTable()).getList()
+
+    expect(mockClient.get).toHaveBeenCalledWith(
+      '/demand/',
+      { schema: 'dag_b' },
+      {},
+      true,
+    )
+  })
+
+  test('a page of the list keeps its pagination and column filters next to schema', async () => {
+    await new TableRepository(demandTable()).getList({
+      limit: 50,
+      offset: 100,
+      plant_id: 3,
+    })
+
+    expect(mockClient.get).toHaveBeenCalledWith(
+      '/demand/',
+      { schema: 'dag_b', limit: 50, offset: 100, plant_id: 3 },
+      {},
+      true,
+    )
+  })
+
+  test('the download carries the active DAG as schema, with its filters', async () => {
+    await new TableRepository(demandTable()).downloadExcel({ plant_id: 3 })
+
+    expect(mockClient.getBlob).toHaveBeenCalledWith(
+      '/demand/excel/',
+      { schema: 'dag_b', plant_id: 3 },
+      true,
+    )
+  })
+
+  test('a schema given by the caller wins', async () => {
+    await new TableRepository(demandTable()).getList({ schema: 'dag_a' })
+
+    expect(mockClient.get).toHaveBeenCalledWith(
+      '/demand/',
+      { schema: 'dag_a' },
+      {},
+      true,
+    )
+  })
+
+  test('other operations do not carry schema', async () => {
+    const repo = new TableRepository({
+      ...demandTable(),
+      [TableOperation.GET_ITEM]: { url: '/demand/{idx}/', http_method: 'GET' },
+    })
+    mockClient.get.mockResolvedValue(ok({ id: 7 }))
+
+    await repo.getItem(7)
+
+    expect(mockClient.get).toHaveBeenCalledWith('/demand/7/', {}, {}, true)
+  })
+})
+
+describe('TableRepository - with a single DAG', () => {
+  test('the list and the download carry only the parameters of the caller', async () => {
+    ;(URL as any).createObjectURL = vi.fn(() => 'blob:url')
+    ;(URL as any).revokeObjectURL = vi.fn()
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    mockClient.get.mockResolvedValue(ok([]))
+    mockClient.getBlob.mockResolvedValue({
+      status: 200,
+      blob: new Blob(['x']),
+      filename: 'x.xlsx',
+    })
+    const repo = new TableRepository(fullConfig())
+
+    await repo.getList({ limit: 50, offset: 0 })
+    await repo.downloadExcel({ plant_id: 3 })
+
+    expect(mockClient.get).toHaveBeenCalledWith(
+      '/items/',
+      { limit: 50, offset: 0 },
+      {},
+      true,
+    )
+    expect(mockClient.getBlob).toHaveBeenCalledWith(
+      '/items/excel/',
+      { plant_id: 3 },
+      true,
+    )
   })
 })

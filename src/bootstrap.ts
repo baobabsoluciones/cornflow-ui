@@ -15,6 +15,7 @@ import { createApp, type App as VueApp, type Component } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 
 import { registerPlugins } from '@cornflow-ui/core/plugins'
+import { initTheme } from '@cornflow-ui/core/plugins/theme'
 
 import {
   MAppDrawer,
@@ -25,7 +26,6 @@ import {
   MBaseModal,
   MSnackbar,
   MTitleView,
-  MAppBarTab,
   MInfoCard,
   MPanelData,
   MInputField,
@@ -40,12 +40,14 @@ import { setDefaultLanguage } from '@cornflow-ui/core/plugins/i18n'
 import {
   resolveDefaultLanguage,
   resolveVisibleLanguages,
+  readConfiguredLanguages,
 } from '@cornflow-ui/core/plugins/languages'
 import { useGeneralStore } from '@cornflow-ui/core/stores/general'
 import getAuthService from '@cornflow-ui/core/services/AuthServiceFactory'
 import { registerPremiumModules } from '@cornflow-ui/core/plugins/extensions'
 import type { PremiumModule } from '@cornflow-ui/core/types/extension'
 import { frontendAutomationModule } from '@cornflow-ui/core/modules/frontend-automation'
+import { publishAppDescription } from '@cornflow-ui/core/utils/appDescription'
 
 export interface CreateCornflowAppOptions {
   /** Root component (normally the shell's App.vue). */
@@ -60,7 +62,7 @@ export async function createCornflowApp(
   options: CreateCornflowAppOptions,
 ): Promise<VueApp> {
   // Register modules first so registerPlugins() can inject their routes/locales.
-  // `frontend-automation` ships in core (master-data config source, always on);
+  // `frontend-automation` ships in core (master-data config source, on with an external app);
   // enterprise/consumer premium modules are appended after it.
   registerPremiumModules([
     frontendAutomationModule,
@@ -72,6 +74,7 @@ export async function createCornflowApp(
 
   // Update app config with initialized values
   appConfig.updateConfig()
+  publishAppDescription()
 
   // Set the document title from config
   if (config.name) {
@@ -79,9 +82,10 @@ export async function createCornflowApp(
   }
 
   // Set the default language from external config, restricted to the languages the project
-  // shows (`languages` in app config). `getLanguages` may be missing in older app configs.
+  // shows (`languages` in app config). Clients written before that setting have no
+  // `getLanguages`, so it is read through a helper rather than off the type.
   const visibleLanguages = resolveVisibleLanguages(
-    appConfig.getLanguages?.() ?? [],
+    readConfiguredLanguages(appConfig),
   )
   setDefaultLanguage(
     resolveDefaultLanguage(config.defaultLanguage, visibleLanguages),
@@ -99,7 +103,6 @@ export async function createCornflowApp(
   app.component('MDragNDropFile', MDragNDropFile)
   app.component('MBaseModal', MBaseModal)
   app.component('MTitleView', MTitleView)
-  app.component('MAppBarTab', MAppBarTab)
   app.component('MInfoCard', MInfoCard)
   app.component('MPanelData', MPanelData)
   app.component('MSnackbar', MSnackbar)
@@ -117,6 +120,10 @@ export async function createCornflowApp(
   if (authService.isAuthenticated()) {
     await useGeneralStore().initializeData()
   }
+
+  // The app's stylesheets are loaded by now: the theme (light, or the user's dark choice) is applied
+  // and Vuetify takes its colours from the design tokens.
+  initTheme()
 
   if (options.mount !== false) {
     app.mount(options.mount ?? '#app')

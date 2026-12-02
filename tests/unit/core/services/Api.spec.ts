@@ -27,7 +27,8 @@ vi.mock('@cornflow-ui/core/services/AuthServiceFactory', () => ({
 
 // Mock router
 const mockRouter = vi.hoisted(() => ({
-  push: vi.fn()
+  push: vi.fn(),
+  currentRoute: { value: { path: '/' } } as { value: { path: string } },
 }))
 
 vi.mock('@cornflow-ui/core/router', () => ({
@@ -506,6 +507,225 @@ describe('ApiClient', () => {
       expect(handleAuthFailureSpy).toHaveBeenCalled()
     })
 
+    const badRequest = (error: string) =>
+      new Response(JSON.stringify({ error }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      })
+
+    test.each([
+      'The token has expired, please login again',
+      'Invalid token, please try again with a new token',
+      'Authorization header is missing',
+      'Unable to authenticate the user',
+    ])('a 400 that says "%s" ends the session', async (error) => {
+      const handleAuthFailureSpy = vi.spyOn(apiClient, 'handleAuthFailure').mockImplementation(() => {})
+      vi.mocked(fetch).mockResolvedValue(badRequest(error))
+
+      await expect(apiClient['request']('/user/1/')).rejects.toThrow('Unauthorized: Session expired')
+      expect(handleAuthFailureSpy).toHaveBeenCalled()
+    })
+
+    test('any other 400 is the answer of the request', async () => {
+      const handleAuthFailureSpy = vi.spyOn(apiClient, 'handleAuthFailure').mockImplementation(() => {})
+      vi.mocked(fetch).mockResolvedValue(badRequest('Name is required'))
+
+      await expect(apiClient['request']('/execution/')).resolves.toEqual({
+        status: 400,
+        content: { error: 'Name is required' },
+      })
+      expect(handleAuthFailureSpy).not.toHaveBeenCalled()
+    })
+
+    test('a token 400 of the login itself does not end a session', async () => {
+      const handleAuthFailureSpy = vi.spyOn(apiClient, 'handleAuthFailure').mockImplementation(() => {})
+      vi.mocked(fetch).mockResolvedValue(badRequest('Invalid token, please try again with a new token'))
+
+      await expect(apiClient['request']('/login/')).resolves.toMatchObject({ status: 400 })
+      expect(handleAuthFailureSpy).not.toHaveBeenCalled()
+    })
+
+    test('a download or a stream answered with an expired token ends the session', async () => {
+      const handleAuthFailureSpy = vi.spyOn(apiClient, 'handleAuthFailure').mockImplementation(() => {})
+      vi.mocked(fetch).mockImplementation(async () => badRequest('The token has expired, please login again'))
+
+      await expect(apiClient.getBlob('/data/1/')).rejects.toThrow('Unauthorized: Session expired')
+      await expect(apiClient.postStream('/agent/', { message: 'x' })).rejects.toThrow('Unauthorized: Session expired')
+      expect(handleAuthFailureSpy).toHaveBeenCalledTimes(2)
+    })
+
+    describe('session renewal with the refresh token', () => {
+      const json = (status: number, body: unknown) =>
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      const renewed = () => json(200, { token: 'new-access', refresh_token: 'new-refresh' })
+      const refreshCalls = () =>
+        vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/token/refresh/'))
+
+      beforeEach(() => {
+        sessionStorageMock.setItem('token', 'old-access')
+        sessionStorageMock.setItem('refreshToken', 'old-refresh')
+      })
+
+      test('an expired access token is renewed and the request sent again with the new one', async () => {
+        vi.mocked(fetch)
+          .mockResolvedValueOnce(badRequest('The token has expired, please login again'))
+          .mockResolvedValueOnce(renewed())
+          .mockResolvedValueOnce(json(200, { id: 1 }))
+
+        await expect(apiClient.get('/user/1/')).resolves.toEqual({ status: 200, content: { id: 1 } })
+
+        const [url, init] = refreshCalls()[0]
+        expect(url).toBe('http://localhost:8000/token/refresh/')
+        expect(JSON.parse(String(init?.body))).toEqual({ refresh_token: 'old-refresh' })
+        const retried = vi.mocked(fetch).mock.calls[2][1]?.headers as Record<string, string>
+        expect(retried.Authorization).toBe('Bearer new-access')
+        expect(sessionStorageMock.getItem('token')).toBe('new-access')
+        expect(sessionStorageMock.getItem('refreshToken')).toBe('new-refresh')
+      })
+
+      test('a 401 is renewed too', async () => {
+        vi.mocked(fetch)
+          .mockResolvedValueOnce(json(401, { error: 'Unauthorized' }))
+          .mockResolvedValueOnce(renewed())
+          .mockResolvedValueOnce(json(200, {}))
+
+        await expect(apiClient.get('/user/1/')).resolves.toMatchObject({ status: 200 })
+      })
+
+      test('requests that find the session ended at once share one renewal', async () => {
+        vi.mocked(fetch).mockImplementation(async (url, init) => {
+          if (String(url).endsWith('/token/refresh/')) return renewed()
+          const headers = init?.headers as Record<string, string>
+          return headers.Authorization === 'Bearer new-access'
+            ? json(200, {})
+            : badRequest('The token has expired, please login again')
+        })
+
+        await Promise.all([apiClient.get('/a/'), apiClient.get('/b/'), apiClient.get('/c/')])
+
+        expect(refreshCalls()).toHaveLength(1)
+      })
+
+      test('a request that finds the session renewed by another one is sent again without renewing', async () => {
+        apiClient['authToken'] = 'old-access'
+        vi.mocked(fetch).mockImplementation(async (url, init) => {
+          if (String(url).endsWith('/token/refresh/')) return renewed()
+          const headers = init?.headers as Record<string, string>
+          if (headers.Authorization === 'Bearer new-access') return json(200, {})
+          // Another request renews the session while this one is on its way
+          apiClient['authToken'] = 'new-access'
+          return badRequest('The token has expired, please login again')
+        })
+
+        await expect(apiClient.get('/user/1/')).resolves.toMatchObject({ status: 200 })
+        expect(refreshCalls()).toHaveLength(0)
+      })
+
+      test('a refresh token cornflow no longer accepts ends the session', async () => {
+        const handleAuthFailureSpy = vi.spyOn(apiClient, 'handleAuthFailure').mockImplementation(() => {})
+        vi.mocked(fetch)
+          .mockResolvedValueOnce(badRequest('The token has expired, please login again'))
+          .mockResolvedValueOnce(json(401, { error: 'The session has expired, please log in again' }))
+
+        await expect(apiClient.get('/user/1/')).rejects.toThrow('Unauthorized: Session expired')
+        expect(handleAuthFailureSpy).toHaveBeenCalled()
+      })
+
+      test('a request is sent again only once', async () => {
+        const handleAuthFailureSpy = vi.spyOn(apiClient, 'handleAuthFailure').mockImplementation(() => {})
+        vi.mocked(fetch).mockImplementation(async (url) =>
+          String(url).endsWith('/token/refresh/') ? renewed() : json(401, {}),
+        )
+
+        await expect(apiClient.get('/user/1/')).rejects.toThrow('Unauthorized: Session expired')
+        expect(refreshCalls()).toHaveLength(1)
+        expect(handleAuthFailureSpy).toHaveBeenCalled()
+      })
+
+      test('without a refresh token there is nothing to renew', async () => {
+        sessionStorageMock.removeItem('refreshToken')
+        vi.spyOn(apiClient, 'handleAuthFailure').mockImplementation(() => {})
+        vi.mocked(fetch).mockResolvedValueOnce(json(401, {}))
+
+        await expect(apiClient.get('/user/1/')).rejects.toThrow('Unauthorized: Session expired')
+        expect(refreshCalls()).toHaveLength(0)
+      })
+
+      test.each(['/login/', '/logout/', '/user/reset-password/'])(
+        'the answer of %s is not renewed nor ends the session',
+        async (url) => {
+          const handleAuthFailureSpy = vi.spyOn(apiClient, 'handleAuthFailure').mockImplementation(() => {})
+          vi.mocked(fetch).mockResolvedValueOnce(badRequest('The token has expired, please login again'))
+
+          await expect(apiClient.put(url, {})).resolves.toMatchObject({ status: 400 })
+          expect(refreshCalls()).toHaveLength(0)
+          expect(handleAuthFailureSpy).not.toHaveBeenCalled()
+        },
+      )
+
+      test('a download and a stream are renewed too', async () => {
+        vi.mocked(fetch).mockImplementation(async (url, init) => {
+          if (String(url).endsWith('/token/refresh/')) return renewed()
+          const headers = init?.headers as Record<string, string>
+          return headers.Authorization === 'Bearer new-access'
+            ? new Response('data', { status: 200 })
+            : json(401, {})
+        })
+
+        await expect(apiClient.getBlob('/data/1/')).resolves.toMatchObject({ status: 200 })
+        await expect(apiClient.postStream('/agent/', { message: 'x' })).resolves.toMatchObject({ status: 200 })
+      })
+
+      test('logging out forgets the refresh token', () => {
+        apiClient['handleAuthFailure']()
+
+        expect(sessionStorageMock.getItem('refreshToken')).toBeNull()
+      })
+    })
+
+    describe('a password that has expired', () => {
+      test('keeps the user on the settings page until it is changed', async () => {
+        vi.useFakeTimers()
+        mockRouter.currentRoute = { value: { path: '/history-execution' } }
+        vi.mocked(fetch).mockResolvedValueOnce(
+          new Response(JSON.stringify({ error: 'Change it', error_code: 'password_rotation' }), {
+            status: 403,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+
+        await expect(apiClient.get('/execution/')).resolves.toMatchObject({ status: 403 })
+        await vi.runAllTimersAsync()
+
+        expect(sessionStorageMock.getItem('pwdChangeRequired')).toBe('true')
+        expect(mockRouter.push).toHaveBeenCalledWith({
+          path: '/user-settings',
+          query: { changePassword: 'true' },
+        })
+        vi.useRealTimers()
+      })
+
+      test('on the settings page already, stays there', async () => {
+        vi.useFakeTimers()
+        mockRouter.currentRoute = { value: { path: '/user-settings' } }
+        vi.mocked(fetch).mockResolvedValueOnce(
+          new Response(JSON.stringify({ error_code: 'password_rotation' }), {
+            status: 403,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+
+        await apiClient.get('/execution/')
+        await vi.runAllTimersAsync()
+
+        expect(mockRouter.push).not.toHaveBeenCalled()
+        vi.useRealTimers()
+      })
+    })
+
     test('request handles FormData body correctly', async () => {
       const formData = new FormData()
       formData.append('file', 'test')
@@ -670,6 +890,20 @@ describe('ApiClient', () => {
       expect(sessionStorageMock.setItem).toHaveBeenCalledWith('isAuthenticated', 'false')
       expect(apiClient['authToken']).toBeNull()
       expect(apiClient['tokenExpiration']).toBeNull()
+    })
+
+    test('handleAuthFailure remembers the page to come back to after the sign-in', async () => {
+      mockRouter.currentRoute = {
+        value: { path: '/history-execution', fullPath: '/history-execution?tab=2' },
+      } as any
+
+      vi.useFakeTimers()
+      apiClient['handleAuthFailure']()
+      await vi.runAllTimersAsync()
+      vi.useRealTimers()
+
+      await vi.waitFor(() => expect(mockRouter.push).toHaveBeenCalled())
+      expect(sessionStorageMock.setItem).toHaveBeenCalledWith('returnTo', '/history-execution?tab=2')
     })
 
     test('handleAuthFailure clears localStorage auth data', () => {

@@ -1,4 +1,5 @@
 import { ExperimentCore } from './Experiment'
+import type { ExecutionDataFilter } from '@cornflow-ui/core/utils/executionDataFilter'
 
 type UIPreferences = {
   inputData: { selectedTable: null | string; filters: null | object }
@@ -12,10 +13,19 @@ export class LoadedExecution {
   name: string
   description: string
   createdAt: string
+  /** Last update of the execution (when it finished, once it has). */
+  finishedAt: string | null
+  /** Who launched it: user name, and full name where the user has one. */
+  userName: string | null
+  userFullName: string | null
   state: number
   messageState: string
+  /** The solver's log status (`status_code`: the solution state), when the execution has one. */
+  solutionState: { status_code?: number | null } | null
   config: any
-  private readonly uiPreferences: UIPreferences
+  /** How the backend gives its data in parts, when it does: the value its narrowed tables carry. */
+  dataFilter: ExecutionDataFilter | null
+  private uiPreferences: UIPreferences
 
   constructor(params: {
     experiment: ExperimentCore
@@ -23,18 +33,28 @@ export class LoadedExecution {
     name: string
     description: string
     createdAt: string
+    finishedAt?: string | null
+    userName?: string | null
+    userFullName?: string | null
     state: number
     message: string
+    solutionState?: { status_code?: number | null } | null
     config: any
+    dataFilter?: ExecutionDataFilter | null
   }) {
     this.experiment = params.experiment
     this.executionId = params.executionId
     this.name = params.name
     this.description = params.description
     this.createdAt = params.createdAt
+    this.finishedAt = params.finishedAt ?? null
+    this.userName = params.userName ?? null
+    this.userFullName = params.userFullName ?? null
     this.state = params.state
     this.messageState = params.message
+    this.solutionState = params.solutionState ?? null
     this.config = params.config
+    this.dataFilter = params.dataFilter ?? null
     this.uiPreferences = {
       inputData: { selectedTable: null, filters: {} },
       outputData: { selectedTable: null, filters: {} },
@@ -68,6 +88,18 @@ export class LoadedExecution {
 
   getDashboardPreferences() {
     return this.uiPreferences.dashboard
+  }
+
+  /** Takes the tables, filters and dashboard picked on `other`, the same execution read before. */
+  keepPreferencesOf(other: LoadedExecution) {
+    this.uiPreferences = other.uiPreferences
+  }
+
+  /** The value to read this execution for again, or null when it is not read in parts. */
+  getDataFilterSelection() {
+    return this.dataFilter
+      ? { param: this.dataFilter.param, value: this.dataFilter.value }
+      : null
   }
 
   hasSolution() {

@@ -47,10 +47,10 @@ vi.mock('@cornflow-ui/core/views/IndexView.vue', () => ({
 vi.mock('@cornflow-ui/core/views/LoginView.vue', () => ({
   default: { name: 'LoginView', template: '<div>Login</div>' },
 }))
-vi.mock('@cornflow-ui/core/views/ProjectExecutionView.vue', () => ({
+vi.mock('@cornflow-ui/core/views/CreateExecutionView.vue', () => ({
   default: {
-    name: 'ProjectExecutionView',
-    template: '<div>ProjectExecution</div>',
+    name: 'CreateExecutionView',
+    template: '<div>CreateExecution</div>',
   },
 }))
 vi.mock('@cornflow-ui/core/views/HistoryExecutionView.vue', () => ({
@@ -70,6 +70,9 @@ vi.mock('@cornflow-ui/core/views/OutputDataView.vue', () => ({
 }))
 vi.mock('@cornflow-ui/core/views/UserSettingsView.vue', () => ({
   default: { name: 'UserSettingsView', template: '<div>UserSettings</div>' },
+}))
+vi.mock('@cornflow-ui/core/views/RolesManagementView.vue', () => ({
+  default: { name: 'RolesManagementView', template: '<div>RolesManagement</div>' },
 }))
 
 // Mock SectionView component used in configuration routes
@@ -239,8 +242,8 @@ describe('Router Configuration', () => {
     const mockTo = { path: '/dashboard', name: 'Dashboard' }
     const mockFrom = { path: '/project-execution' }
 
-    // Access the beforeEach guard
-    const guards = router.options.routes?.[1]?.beforeEnter
+    // Access the guard of the app's root route
+    const guards = router.options.routes?.find((route) => route.path === '/')?.beforeEnter
     expect(guards).toBeDefined()
   })
 
@@ -307,5 +310,13 @@ describe('Router Configuration', () => {
 
     // Verify the router was created (we can't easily test the exact history type due to internal implementation)
     expect(typeof router.push).toBe('function')
+  })
+  test('the create-execution screen shows the flow of the active DAG', async () => {
+    vi.resetModules()
+    const { default: router } = await import('@cornflow-ui/core/router/index')
+    const root = router.getRoutes().find((route) => route.path === '/')
+    const projectExecution = root?.children?.find((route) => route.path === 'project-execution')
+
+    expect((projectExecution?.component as any)?.name).toBe('CreateExecutionFlowView')
   })
 })

@@ -6,6 +6,174 @@ Cornflow-UI is a Vue.js application that serves as the user interface for Cornfl
 
 Cornflow-UI follows a modular architecture organized into distinct functional areas. The application structure is designed to be flexible and adaptable to different optimization problems while maintaining consistency across implementations.
 
+## Side menu
+
+- The menu takes the full height of the window; the execution tab bar starts where it ends.
+- It heads with **New execution**, a button filled in the app's primary colour, for a user who may
+  create executions (the `project-execution` view). It starts a new execution afresh.
+- It keeps apart what belongs to the loaded execution from what is the same for all of them. The
+  loaded execution heads a block that holds its own groups: its input data, its results with the
+  dashboards, and the app sections that need an execution (`requiresSelectedExecution`). The
+  other groups follow, below a divider, the history first.
+- **Folded** (default): a 56 px rail with the app's icon (with several DAGs, the initial of the
+  active one on it), a round "+" for a new execution, the loaded execution (a dot in the colour of
+  its state) boxed with the icons of its groups, one icon per shared group, and the user's
+  initial. Resting the pointer on it opens the whole menu over the content; it folds again when
+  the pointer leaves. Clicking an icon pins it open.
+- **Expanded** (250 px; pinned, the content moves aside):
+  - the full logo and the pin, which keeps the menu open or lets it fold again. Below, in one
+    line, the app name and, with several DAGs, the active one (its label from `schemaLabels`); for
+    a user who may switch DAG, that line is a pill that opens the module selector (see
+    [Module selector and top bar](#module-selector-and-top-bar));
+  - **New execution**, to the screen that creates one;
+  - **Loaded execution**: the selected execution with its date and state. It opens the DAG's
+    five latest executions (a dot in the colour of each state) to switch to, and "See full
+    history". Picking one loads it if needed and selects its tab, as "Load" does in the history.
+    Its groups follow inside the same block; with none loaded, the block says what will show
+    there;
+  - the shared groups;
+  - the user (to the user settings) and "Log out", which asks first.
+- The groups are an accordion, one open at a time. An open group lists its pages, one level: a
+  group of tables is one page, whose tables show as its tabs. The group of the current page opens
+  on its own; closed, it shows a dot when it holds the current page, and how many pages it has.
+- **Narrow screens** (768 px or less): pinned, the menu lies over the content with a scrim, and
+  closes with the X.
+- **Groups**, in order: the history of executions (a page of its own), the entries of premium
+  modules, the app's sections (`appSections`), master data (one group per schema section, or a single
+  "Master data"), and, with an execution selected, its input data and results with the
+  dashboards; last, administration for admins when roles management is on. Each one is gated by
+  the user's roles and the active DAG.
+- **Location**: `components/AppDrawer.vue`, `components/app-drawer/DrawerGroup.vue` (a group
+  and its pages), `components/app-drawer/DrawerExecutionList.vue`,
+  `composables/navigation/useDrawerSections.ts` (the groups and their scope) and
+  `composables/navigation/useDrawerExecutions.ts` (the loaded and latest executions).
+
+### Execution tab bar
+
+At the foot of the app, from where the side menu ends, a tab per loaded execution
+(`components/ExecutionTabBar.vue`):
+
+- Each tab has a dot in the colour of the execution's state, as the side menu shows it: a finished
+  execution reads as its solution ("Optimal"), any other as its own state; a running one shows a
+  spinner. The selected tab is marked; clicking it again deselects it.
+- The × closes a tab; closing the selected one deselects its execution, as clicking it again does.
+- From the keyboard the bar is a tab list: Tab reaches the selected tab, the arrows (and Home, End) move between tabs, Enter or Space selects one, and Delete closes it.
+  A new execution starts from the side menu ("New execution").
+- Premium modules may decorate the tabs (`decorateExecutionTabs`), e.g. the ⭐ of the current plan.
+
+### Execution summary
+
+The views of the loaded execution (input data, results, dashboard) carry a summary of it beside
+their title (`components/ExecutionSummary.vue`): its name, the date it was created and its solver
+under the name (the solver only where `showExtraProjectExecutionColumns.showSolver` is not
+`false`), and its state as a badge, as the tab bar reads it. Resting the pointer on the name opens
+the execution's details, as in the history.
+
+An app says something else with `parameters.executionSummary` in `src/app/config.ts`: a function
+that gets the loaded execution and the core's summary, and returns the `meta` line and/or the
+`badges` it shows instead (`types/executionSummary.ts`); what it leaves out keeps the core's. Each
+badge is a `label`, a `tone` (`neutral`, `primary`, `info`, `success`, `warning`, `danger`) and an
+optional `title` (its tooltip):
+
+```ts
+executionSummary: (execution, defaults) => ({
+  meta: `${execution.config.days} days · ${defaults.meta}`,
+  badges: [
+    { label: execution.config.mode === 'week' ? 'Strategic' : 'Operational', tone: 'info' },
+    ...defaults.badges,
+  ],
+}),
+```
+
+The app's own views of the execution (`dashboardRoutes`, `appSections`) place it beside their
+title with `<ExecutionSummary />` (`@cornflow-ui/core/components/ExecutionSummary.vue`). As a
+parameter, a DAG can set its own (`schemaOverrides`).
+
+## User settings
+
+The user's own page (`views/UserSettingsView.vue`, reached from the user at the foot of the side
+menu), a card per subject:
+
+- **Account**: the name, e-mail, user name and roles of who is signed in.
+- **Appearance**, when the app offers dark mode (`enableDarkMode`): light, dark or as the system
+  is (see [Dark mode](#dark-mode)).
+- **Language** of the app, among the ones it offers (`languages` in the app config).
+- **Password**, when the app signs in with Cornflow (`auth.type: 'cornflow'`): the current one and
+  the new one twice, with Cornflow's password policy ticked as it is typed (see
+  [Password policy](#password-policy)). It is sent once it meets all of it. Changing it closes every
+  session of the user, so the page goes to the sign-in to enter with the new one. When the password
+  has expired or must be renewed, the card says so and the app keeps the user here until it is
+  changed.
+- **Two-factor authentication**, when the app signs in with Cornflow: whether it is on. Off, it can
+  be turned on (a QR code and its secret for the authenticator app, its first code, and the
+  one-time backup codes); on, it can be reset, for a changed or lost phone, after a confirmation.
+  Resetting it closes every session of the user, so the page goes to the sign-in; a server that
+  requires two-factor authentication asks for the enrollment again there. A server that does not
+  offer two-factor authentication (Cornflow's `MFA_ENABLED` off, the default of security levels 1
+  and 2) answers the enrollment with a 501, and the card says so in place of the button.
+- **Personal access token**, when the app signs in with Cornflow and offers it
+  (`enablePersonalTokens`, on by default): a long-lived token for scripts and integrations,
+  read-only if asked, confirmed with a two-factor code when the user has it. It is shown once, and
+  generating one revokes the previous one. A server with personal tokens off says so in place of
+  the form.
+
+## Roles management
+
+The administrators' page (`views/RolesManagementView.vue`, under Administration when
+`enableRolesManagement` is on): the roles of the app on the left, to filter the users by one (and,
+with `allowEditRoles`, to add, rename and delete them); the users on the right, to search them and
+edit their name, e-mail and roles.
+
+On a Cornflow server with the security hardening:
+
+- **Platform roles** (`platform_viewer`, `platform_planner`, `platform_admin`) belong to the staff
+  that runs the deployment. A platform administrator is an administrator too, with platform-only
+  actions on top (`store.isPlatformAdmin`).
+- From security level 2 the server keeps the list of roles to platform administrators. Anyone else
+  opening the page is told so, and keeps the users without the roles panel or the edit button
+  (editing a user means picking among the roles), to unlock accounts and reset two-factor
+  authentication. A server without platform roles keeps the whole page for every administrator.
+- Granting a platform role the user does not have yet asks an administrator who has two-factor
+  authentication for a code of their authenticator app.
+- A locked account (too many failed sign-in attempts) shows so in its row, which can unlock it.
+  The server decides who may: a client administrator at security levels 1 and 2, except for users
+  with platform roles, and only a platform administrator at level 3; a refusal says so. Any
+  administrator can reset a user's two-factor authentication, for a changed or lost phone. Both
+  ask for a confirmation first.
+
+## Help menu and guided tours
+
+The "?" button at the top right of every view opens the help menu: a tour of the app, the tour of
+the page the user is on (when it has one), the help centre with the files of `helpMenuFiles` and
+the licences.
+
+A guided tour dims the window and goes step by step over the parts of the screen, each with a card
+beside it. It shows only when the user starts it from the help menu. The tours
+(`composables/onboarding/tours.ts`):
+
+- **The app**: the side menu, a new execution, the loaded execution and its list of the latest
+  ones, what every execution shares, the open executions, the help and the account.
+- **Pages**:
+  - the execution history: what each row and each part of the detail says;
+  - create execution, with an example of checks that find errors and warnings, and how to fix the
+    data;
+  - the data tables (input data, results and master data), button by button, with the ways the
+    table can be uploaded in bulk and where to read what a column holds;
+  - user settings and roles management.
+
+A step points at the element marked `data-tour="<target>"` and reads its title and text from
+`onboarding.<tour>.<step>` in the locales. Besides, a step can:
+
+- **Open what it shows** (`reveal`): a menu, the buttons of a row, the detail of an execution. The
+  component that owns it says how with `onTourReveal('<part>', open)`, and the tour closes it when it
+  moves on. `shownWith` names what must be on the screen for such a step.
+- **Explain terms** (`terms`), read from `onboarding.<tour>.<step>.terms.<term>`, or the ones the
+  page gives with `provideTourTerms('<target>', terms)` when they depend on what it holds.
+- **Show an example** (`example`): a component drawn in the card, out of reach.
+
+A step whose element is not on the screen (a button the user may not use, a panel of another state)
+is left out. A popover a tour opens keeps the focus on the tour's card and only the tour closes it.
+
 ## Execution management section
 
 The execution management section handles the complete lifecycle of optimization executions, from creation to historical tracking.
@@ -20,18 +188,266 @@ The execution management section handles the complete lifecycle of optimization 
   - Execution metadata display (creation date, solver used, status, etc.)
 - **Location**: `HistoryExecutionView.vue`
 
-### Project execution
+The history is a list and a detail side by side. The list has the filters, the number of
+executions and the executions grouped by day; the detail shows the selected one (the newest when the
+history opens):
 
-- **Purpose**: Step-by-step execution creation workflow
+```
+List                                                           Detail
+[🔍 Search by name or description]                             Plan week 42 · adjustment         ☆ 🗑
+[📅 Date Last 30 days ▾] [Plant All ▾] [+ Add filter]          [Replanning]
+11 executions                                 Clear filters    EXECUTION  ✓ Success
+TODAY · 21 OCT  3                                              SOLUTION   ✓ Optimal
+✓ Plan week 42 · adjustment [Replanning] After line 2   10:48  [Load execution] [Download Excel]
+  • Optimal · admin · mip_solver · ⏱ 3 min 00 s                PROGRESS  ✓ Queued ── ✓ Execution ── ✓ Success
+                                                               EXECUTION DATA · EXECUTION PARAMETERS
+```
+
+- **A row** shows the execution state, the name with its "replanning" and "current plan" tags, the
+  description and the time; under them, the solution state, the user, the solver and the duration. Load and Excel are on the row when
+  the pointer is on it, and resting the pointer opens a summary of the execution beside the list.
+- **The detail** has, next to the name, "mark as current plan" (when the latest-plan module is
+  on) and delete (after a confirmation); then the execution and solution states with their
+  explanation, the server's message when the execution failed, load and download Excel, the progress (queued, running with the
+  time used of its limit, and how it ended), its data and the parameters it was launched with
+  (`configFields`, with their titles; a parameter fed by a frontend-automation table shows the name,
+  not the id). The data rows follow `showExtraProjectExecutionColumns`: user name or full name,
+  finish time, solver and time limit appear only where the app shows them.
+- **Narrow screens** (under 860px): the list takes the whole width, and selecting an execution
+  replaces it with the detail and a "Back to the list".
+
+- **Search**: keeps the executions whose name or description contains the text.
+- **Table filters** (`executionFilters`, see below): one chip each, always there.
+- **Date**: today, yesterday, last 7 days, last 30 days (the default) or a custom range.
+- **Add filter**: a searchable menu, grouped, with the filters a user can add as chips and remove
+  with their cross: execution state, user, solution state, solver and, when replanning is on
+  (`enableRecalculationOnMasterEdit`), origin (model or replanning). Their options show how many
+  executions each one leaves, given the search and the other filters.
+- **Clear filters**: back to how the history opens.
+
+The table filters and the date range go to the executions list request; the search and the added
+filters work on the list already loaded. That list brings at most 100 executions per date range;
+when it comes back full, the history says so and asks to narrow the date.
+
+The chips are generic components (`components/core/filters/`: `FilterChip`, `DateFilterChip`,
+`AddFilterMenu`); the filters on the loaded list live in
+`composables/project-execution/useExecutionHistoryFilters.ts`. The list and the detail are
+`components/project-execution/` (`ExecutionList`, `ExecutionListItem`, `ExecutionDetailHeader`,
+`ExecutionStateBadge`), and what they show of an execution comes from
+`composables/project-execution/useExecutionDetails.ts`.
+
+### Execution history filters (optional)
+
+Chips of the history filter bar (e.g. plant, program). They decide which executions the history
+lists, and nothing else: a loaded execution shows as it is, and the master-data tables keep their
+own column filters.
+
+Their options come from a frontend-automation table (see
+[Selectors fed by frontend-automation tables](#selectors-fed-by-frontend-automation-tables)):
+
+```ts
+// src/app/config.ts, core.parameters
+executionFilters: [
+  { key: 'plant_id', labelKey: 'filters.plant', icon: 'mdi-factory', joinFrom: 'plants.name' },
+  { key: 'program_id', labelKey: 'filters.program', joinFrom: 'programs.name' },
+],
+executionsListEndpoint: { path: '/executions/', isExternal: true },
+```
+
+- `key`: query parameter of the executions list that carries the picked value.
+- `labelKey`: i18n key or literal text of the selector label. `icon`: optional Material Design icon.
+- `joinFrom`: `<table>.<column>` of the frontend-automation table the options come from.
+
+Each selector offers "All" (no parameter) and one option per row of its table. A filter whose table
+gives no options (or that the application has no frontend automation for) is not shown. The filters
+are independent of each other. With several DAGs, the table is asked for the rows of the active DAG
+(`?schema=<active DAG>`, see [Selectors fed by frontend-automation tables](#selectors-fed-by-frontend-automation-tables)),
+and a DAG switch asks them again.
+
+**Executions list.** Cornflow's `GET /execution/` ignores query parameters it does not know, so the
+picked values only filter the list when it comes from an endpoint that does: the `get_list` the backend
+declares for the DAG (see [Execution endpoints](#execution-endpoints-optional)) or, for every DAG,
+`executionsListEndpoint`. That endpoint receives the same query parameters as `GET /execution/` plus
+the picked values (the row `id`s), and returns the same shape.
+
+⚠️ The backend decides which rows each user may see: the frontend-automation table and the
+executions list have to leave out what the user may not use.
+
+### Execution endpoints (optional)
+
+By default every execution is read from Cornflow. A backend that serves the executions of a DAG its
+own way (grouped, filtered by its own data, narrowed to what each user may see) declares, per DAG
+and per operation, which of its endpoints the core uses instead. They come in the `executions` section of
+`GET /external/frontend-config/`, the same answer that carries the
+[load filters](#load-filters-get-externalfrontend-config):
+
+```json
+{
+  "etl": { "...": "..." },
+  "executions": {
+    "dag_a": { "get_list": "/executions/" },
+    "dag_b": {
+      "get_list": "/executions/",
+      "get_detail": "/executions/{id}/",
+      "get_data": "/executions/{id}/data/"
+    },
+    "dag_c": {
+      "get_list": "/executions/",
+      "get_detail": "/executions/{id}/",
+      "put_detail": "/executions/{id}/",
+      "delete_detail": "/executions/{id}/",
+      "get_data": "/executions/{id}/data/",
+      "get_instance_data": "/instances/{id}/data/"
+    }
+  }
+}
+```
+
+`dag_a` lists its history from the backend and does everything else through Cornflow. `dag_b`
+reads its executions from the backend, and uploads solutions, deletes executions and reads
+instances through Cornflow. `dag_c` does everything through the backend. Any other DAG does
+everything through Cornflow.
+
+**The request.** `GET /external/frontend-config/` is asked once after the login, with the user's
+token, when the app has an external backend ([hasExternalApp](#hasexternalapp)). One answer covers
+every DAG. Without an external backend, or with a 404 or any other error, every execution is read
+from Cornflow.
+
+**Where each operation goes.** Each operation on the executions of a DAG goes to the first source
+that has it:
+
+| Order | Source                                                                   | Covers                                                                              |
+| ----- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| 1     | `executions.<DAG>.<key>` of the frontend config, always under `/external` | Every key                                                                           |
+| 2     | `executionsListEndpoint` of the app config                               | `get_list` only                                                                     |
+| 3     | Cornflow                                                                 | `/execution/`, `/execution/{id}/`, `/execution/{id}/data/`, `/instance/{id}/data/` |
+
+The list is resolved for the DAG it lists; the other keys for the active DAG. A DAG switch closes
+the loaded executions, so an execution is never read with the endpoints of another DAG.
+
+**The keys.**
+
+Each key is one operation, named as the method of the request and what it acts on. Two keys may
+declare the same route.
+
+| Key                 | Request                                                                                                                                          | `{id}`                                              | Cornflow's            | What the core uses it for                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `get_list`          | `GET` with the query of `GET /execution/` (`schema`, `limit`, `creation_date_gte`, `creation_date_lte`) plus the picked [history filters](#execution-history-filters-optional) | -                                                   | `/execution/`         | The history and the latest executions                                                                                         |
+| `get_detail`        | `GET`                                                                                                                                            | The execution                                       | `/execution/{id}/`    | The state of a running execution while it is polled, who launched a loaded execution and when it finished, the DAG of an execution |
+| `put_detail`        | `PUT` with `{ data }`                                                                                                                            | The execution                                       | `/execution/{id}/`    | An uploaded solution                                                                                                          |
+| `delete_detail`     | `DELETE`                                                                                                                                         | The execution                                       | `/execution/{id}/`    | A deletion from the history                                                                                                   |
+| `get_data`          | `GET`                                                                                                                                            | The execution                                       | `/execution/{id}/data/` | Loading an execution (from the history, once created, the data checks while they run) and building its Excel download        |
+| `get_instance_data` | `GET`                                                                                                                                            | The instance: the `instance_id` that `get_data` returns | `/instance/{id}/data/` | The instance of a loaded or downloaded execution                                                                             |
+
+- A route is a path relative to `/external` that starts with `/`. `{id}` is replaced by the id, URL
+  encoded; every key but `get_list` needs it.
+- A route that is not usable (not a path, or without `{id}` where the id goes) is ignored with a
+  warning in the console, and the read goes to the next source.
+- The endpoints of a DAG serve **every** execution of that DAG, also the ones the core creates by
+  itself: the data checks of an instance (read through `get_data` and `get_detail` while they run) and the
+  historical KPIs. An endpoint that serves executions of its own, such as groups of executions,
+  answers for a plain execution as Cornflow does.
+- The backend decides what each user may see, as in the executions list.
+
+**What the core reads from each answer.** The shape is Cornflow's:
+
+| Key                 | Fields                                                                                                                                                                                  |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_list`          | A list. Of each item: `id`, `name`, `description`, `created_at`, `updated_at`, `state`, `message`, `config`, `log`, `indicators`, `data_hash`, `schema`, `instance_id`, `user_id`, `username`, `first_name`, `last_name` |
+| `get_detail`        | `id`, `schema`, `state`, `updated_at`, `username`, `first_name`, `last_name`                                                                                                           |
+| `put_detail`        | A 2xx status; the body is not read                                                                                                                                                      |
+| `delete_detail`     | A 200 status                                                                                                                                                                            |
+| `get_data`          | `id`, `instance_id` (required: the instance is read with it), `data`, `checks`, `name`, `description`, `created_at`, `state`, `message`, `log`, `config`, `data_filter` (optional) and, with `enableKpisResponseMerge`, `kpis` |
+| `get_instance_data` | `id`, `data`, `checks`, `data_filter` (optional)                                                                                                                                        |
+
+**Executions read in parts.** An execution too large to send whole (one with hundreds of plants or
+products, each with rows per day) can come with some of its tables narrowed to one value. The
+answer of `get_data` or of `get_instance_data` says so in `data_filter`:
+
+```json
+"data_filter": {
+  "param": "plant",
+  "title": { "en": "Plant", "es": "Planta" },
+  "value": "P1",
+  "options": [
+    { "value": "P1", "label": "P1 · North" },
+    { "value": "P2", "label": "P2 · South" }
+  ],
+  "tables": ["demand", "stock"]
+}
+```
+
+| Field     | What it is                                                                         |
+| --------- | ---------------------------------------------------------------------------------- |
+| `param`   | The query parameter that picks the value                                           |
+| `title`   | What is picked, as text or by language                                             |
+| `value`   | The value the narrowed tables carry                                                |
+| `options` | The values that can be picked, with the text the selector shows (`label`)          |
+| `tables`  | The tables of that answer (instance or solution) narrowed to `value`               |
+
+- Over each table in `tables`, the input data and the results show a bar with the value and a
+  selector of `options`, with a search box. Picking another value reads the execution again, the
+  solution and the instance alike, with `?<param>=<value>`, and keeps the table, the filters and
+  the dashboard picked on it. The other tables show no bar.
+- `param`, `title`, `value` and `options` are read from the solution's answer, and from the
+  instance's when the solution has no `data_filter`. Each answer names its own `tables`.
+- An answer without `data_filter` shows as it is, with no bar. One whose `data_filter` lacks a
+  field, or has one of another type, is ignored with a warning in the console.
+- A running execution that finishes is read again for the value it shows, and the Excel download
+  of a loaded execution has the part on screen.
+- The backend decides the value without `?<param>`, and answers for a value it does not offer as
+  for any wrong request.
+
+**What is always Cornflow's.** Creating instances and executions, launching data checks
+(`POST /data-check/...`), the instance the create flow has just stored and checks
+(`GET /instance/<id>/data/`), and the files of an execution generated by the backend
+(`GET /execution/files/<id>/`).
+
+Implementation: `utils/executionEndpoints.ts` (`resolveExecutionEndpoint`),
+`utils/frontendConfig.ts`, `repositories/ExecutionRepository.ts`,
+`repositories/InstanceRepository.ts` (`getInstance`, `getInstanceData`), `stores/general.ts`
+(`fetchFrontendConfig`, `setExecutionDataFilterValue`). Executions read in parts:
+`utils/executionDataFilter.ts`, `components/section-view/ExecutionDataFilterStrip.vue` and
+`views/SectionView.vue`.
+
+**Several DAGs.** The options come from the frontend-automation tables of the active DAG (a table
+declared with `schemas` only offers its rows on those DAGs). A DAG switch loads the options again:
+a filter keeps its value while the new DAG still offers it, and goes back to "All" otherwise. A DAG
+can declare its own filters, or none, in `schemaOverrides` (see [Several DAGs in one application](#several-dags-in-one-application)).
+
+### Create execution
+
+- **Purpose**: bring the data of a new execution in, review it, check it, set its parameters and
+  launch it.
+- **Flows** (`createExecution` in `src/app/config.ts`, see
+  [docs/create-execution-flows.md](docs/create-execution-flows.md)):
+  - **Core's page** (default): one page, the data card on the left and the launch panel on the
+    right.
+  - **The app's own** (`component`), on every DAG: built with the same logic
+    (`useExecutionDraft`) and blocks, or creating its executions through the app's backend.
+  - **A DAG's own** (`component` in the DAG's entry of `schemaOverrides`), which takes precedence
+    over the app's on that DAG.
 - **Features**:
-  - Multi-step execution creation process
-  - Pre-ETL parameters, asked in the load step itself when the config schema declares any - see [Pre-ETL parameters](#pre-etl-parameters-pre_etl)
-  - Instance file upload and validation
-  - Solver configuration (when enabled)
-  - Parameter configuration (when enabled)
-  - Execution review and confirmation
-- **Location**: `ProjectExecutionView.vue`
-- **Configuration**: Controlled by `executionSolvers`, `solverConfig`, and `configFieldsConfig` in `src/app/config.ts`
+  - Data from one or several files, or from the database through the ETL (files replace the
+    tables with the same name)
+  - Load filters asked before the data is brought, as the backend describes them for each DAG - see
+    [Load filters](#load-filters-get-externalfrontend-config)
+  - Schema errors grouped by table in plain words, with a download of all of them
+  - Review and edit of the tables, comparison with master tables, ETL origin switches; the table
+    fills the data card, and the card's header has the Excel menu (download the data, or
+    overwrite it with a workbook) and "Maximize"
+  - Data checks, out of date as soon as the data changes; optionally blocking. Each check reads as
+    one line with what it found, and its detail is a table titled from the checks schema (a check
+    or column without `title` shows its key in words)
+  - Parameters: the ones to decide on first, the ones with a default under "Advanced"
+  - What is still missing to launch, each item taking the user to it
+  - A proposed name, the launched execution followed live, a draft kept when leaving half done,
+    and relaunching an execution with changes
+- **Location**: `CreateExecutionFlowView.vue` (the route), `CreateExecutionView.vue`,
+  `components/create-execution/`, `composables/create-execution/`
+- **Configuration**: `createExecution`, `executionSolvers`, `solverConfig`, `configFieldsConfig`,
+  `configFields`, `etl`, `enableBlockAdvanceOnCheckErrors` and `isDeveloperMode` in
+  `src/app/config.ts` - see [Create execution configuration](#create-execution-configuration)
 
 ### Master table matching (instance synchronization)
 
@@ -69,17 +485,23 @@ Examples of matched table names:
 
 #### Visual indicators
 
-- Tables with master table matches display a badge in the tab header
-- Different colors indicate synchronization status (green = identical, orange = has differences)
-- Difference summary shows counts of added, removed, and modified rows
+- The tab of a table with a master table shows whether it is identical to it or has differences
+  (a spinner while comparing, an alert when the comparison failed).
+- A bar over the table names the master table and counts the rows only in the loaded data (+),
+  only in the master (−) and modified (✎), or says "Identical". Its menu offers "Use master data"
+  and "Save to master", each after a confirmation.
 
-#### Data comparison modal
+#### Data comparison
 
-Users can open a detailed comparison view showing:
+"Compare" opens the comparison of the table with its master:
 
-- **Summary tab**: Overview of data counts and differences
-- **Side by side tab**: Both datasets displayed in parallel
-- **Changes tab**: Detailed list of all differences with field-level comparison
+- **Summary**: the rows on each side and four cards (new, removed, modified, identical).
+- **Side by side**: the loaded rows and the master rows aligned row by row, the cells that differ
+  tinted. Each row can be removed from the loaded data or restored from the master.
+- **Changes**: one card per row that differs, filtered by kind; a modified field shows the master
+  value struck through and the loaded one.
+
+What is done here stays as pending changes of the table, reviewed and applied like any other edit.
 
 #### Configuration
 
@@ -141,8 +563,9 @@ When uploading data with `factoria_nombre = "Factory A"`, the system:
 #### Implementation details
 
 - **Composable**: `useMasterTableMatch.ts` manages detection, comparison, and synchronization
-- **Components**: `DataComparisonModal.vue` displays the comparison interface
-- **Integration**: `ExecutionDataView.vue` renders match indicators and action buttons
+- **Components**: `DataComparisonDialog.vue` displays the comparison (its lines come from
+  `utils/dataComparison.ts`); `TableSourceStrip.vue` is the bar over the table
+- **Integration**: `ExecutionDataView.vue` renders the match indicators and the bar
 
 ## Configuration tables section (optional)
 
@@ -154,7 +577,7 @@ The frontend-automation system is a powerful schema-driven approach that automat
 
 #### How it works
 
-1. **Schema definition**: The backend provides an OpenAPI-compatible schema through the `/frontend-automation/` endpoint
+1. **Schema definition**: The external backend provides an OpenAPI-compatible schema through the `GET /external/frontend-automation/` endpoint, asked once after the login when the app has one ([hasExternalApp](#hasexternalapp)). Without an external backend there is no master data
 2. **Dynamic generation**: The frontend automatically transforms this schema into interactive table interfaces
 3. **CRUD operations**: Full Create, Read, Update, Delete functionality is generated based on schema definitions
 4. **Three-level hierarchy**: Tables are organized as **Section → Group → Table** for navigation (sections and groups are optional)
@@ -242,13 +665,13 @@ The `required` array in each table definition lists property names that must be 
 
 For `type: "string"`, the optional `format` property controls the input and display:
 
-| `format`    | Input in modal / table                   | Description            |
+| `format`    | Input in the table                       | Description            |
 | ----------- | ---------------------------------------- | ---------------------- |
 | `date`      | Date picker / `type="date"`              | Date only (YYYY-MM-DD) |
 | `date-time` | Datetime input / `type="datetime-local"` | Date and time          |
 | `time`      | Time input / `type="time"`               | Time (HH:mm)           |
 
-These apply in the **add/edit modal** and in **inline table editing** (including the pending-changes review modal).
+These apply when editing a cell, in the row being added, in bulk edit and in the review of the pending changes. The table shows the values in the user's format (27/10/2026, 27/10/2026 14:30).
 
 Example:
 
@@ -343,8 +766,8 @@ Example in `paths`:
 - **Multi-language support**: Titles and descriptions support multiple languages
 - **Foreign key relationships**: Automatic handling of foreign key dependencies
 - **Bulk operations**: Support for bulk upload, update, and delete operations
-- **Advanced filtering**: Dynamic filter generation based on field types; list query parameters (section 3.1) support date range filters (“Desde” / “Hasta”) when the path defines `datetime_gte` / `datetime_lte` with `symmetric`
-- **Inline editing**: Direct table cell editing capabilities
+- **Filters**: a filter per column, edited by its type (text, number range, dates, list of values, yes/no); list query parameters (section 3.1) take the filters they can apply, and date range filters (“Desde” / “Hasta”) when the path defines `datetime_gte` / `datetime_lte` with `symmetric`. The rest apply to the loaded rows
+- **Editing**: cell by cell, like a spreadsheet; the changes stay pending until they are reviewed and saved (see [Data tables](#data-tables))
 - **Export functionality**: Excel export for all table data
 
 #### Navigation hierarchy (sections and groups)
@@ -362,7 +785,7 @@ So you can have: (a) only groups and tables (one "Master data" block), or (b) se
 You can add **custom sub-sections** (e.g. dashboards or custom views) inside any section that comes from the schema (`available_automations.sections`). Those sub-sections are configured in `src/app/config.ts` and appear in the drawer under that section, alongside the section’s tables.
 
 - **Configuration**: In `createAppConfig()`, set `frontendAutomationSectionSubsections`: a map from **section id** (same as in the schema, e.g. `planificaciones-atenea`) to an array of sub-section definitions.
-- **Each sub-section** has: `path` (URL segment, e.g. `dashboard`), `name`, `titleKey` (i18n), `icon`, and `component` (lazy-loaded Vue component).
+- **Each sub-section** has: `path` (URL segment, e.g. `dashboard`), `name`, `titleKey` (i18n), `icon`, and `component` (lazy-loaded Vue component), and optionally `roles` and `schemas` to show it only to some roles or on some DAGs.
 - **Route**: Sub-sections are served under `/configuration/section/{sectionId}/{path}` (e.g. `/configuration/section/planificaciones-atenea/dashboard`).
 - **Drawer**: The app merges these entries into the master data navigation: for each schema section, the drawer shows the section’s tables plus the configured sub-sections. All configuration for this feature lives under `src/app/` (config, views, locales).
 
@@ -432,23 +855,20 @@ Tables can be restricted to users who have access to specific schemas (DAGs). Th
 | `["schema_a", "schema_b"]` | Users with access to `schema_a` **OR** `schema_b` |
 | `[]` (empty array)         | **No one** (table hidden)                         |
 
+A table with `schemas` is also shown only while the session works on one of those DAGs: in a
+deployment with several DAGs (see [Several DAGs](#several-dags-in-one-application)),
+switching DAG switches the master-data tables with it.
+
 ##### How user schemas are determined
 
-When a user logs in, the backend returns user information through the `/user/{id}/` endpoint. The response may include an optional `schemas` property:
+In a deployment that lists several DAGs (`schema` with several names in the external configuration), the core asks
+Cornflow which DAGs the user may use (`GET /schema/`, from Cornflow's DAG permissions) right after
+the login, and those are the user's schemas.
 
-```json
-{
-  "id": 1,
-  "first_name": "John",
-  "last_name": "Doe",
-  "username": "johndoe",
-  "email": "john@example.com",
-  "schemas": ["schema_cliente_a", "schema_cliente_b"]
-}
-```
-
-- If `schemas` is **not present** or is **empty**: User has access to ALL frontend automation tables
-- If `schemas` **contains values**: User only sees tables that match their allowed schemas
+- With a **single DAG** the core makes no such request: the user has no schema restriction and
+  sees every table of the active DAG
+- With **several DAGs**, the user only sees tables whose `schemas` include one of the DAGs Cornflow
+  grants them
 
 ##### Use cases
 
@@ -465,15 +885,73 @@ When a user logs in, the backend returns user information through the `/user/{id
 - The `schemas` values must match the DAG names the user has access to
 - If a user has access to **any** of the listed schemas, the table is visible
 - Groups are still shown even if some tables within them are hidden (only visible tables appear as tabs)
-- This filtering happens in the frontend based on the user's permissions returned by the backend
+- This filtering happens in the frontend; the backend still has to refuse what a user may not use
+
+#### Tables several DAGs share
+
+A table several DAGs share (its `schemas` list more than one, or none) can hold rows that apply to
+one DAG or another, e.g. a `demand` table with a `plant_id` column where each DAG plans the plants
+of one type. In a deployment with several DAGs (`schema` with more than one name), every list
+(`get_list`) and every download (`download_excel_table`) of a frontend-automation table carries
+the active DAG as `schema`, the same name Cornflow takes in `GET /execution/?schema=`, next to the
+parameters the request already has (page, column filters, search):
+
+```text
+GET /demand/?schema=<active DAG>&limit=50&offset=0&plant_id=3
+GET /demand/excel/?schema=<active DAG>&plant_id=3
+```
+
+- The backend can use it to return only the rows of that DAG. A backend that ignores it returns
+  every row, so the parameter is safe to send to any table.
+- With a single DAG the requests carry no `schema`.
+- `TableRepository` adds it to `getList` and `downloadExcel`, so every list the core asks gets it:
+  the tables of the frontend-automation sections and their pages, the referenced tables of joined
+  columns, the [selectors fed by frontend-automation tables](#selectors-fed-by-frontend-automation-tables)
+  and the master tables matched against the data of an execution.
+- A DAG switch builds the views again, so the open table is asked again from its first page with
+  the new DAG. The referenced tables are cached per DAG: the first one asked on the new DAG empties
+  the cache, and rows that arrive late for the DAG left behind are not kept.
+
+What a backend receives, and what it should do with it, is in
+[docs/backend-several-dags.md](docs/backend-several-dags.md).
+
+#### Selectors fed by frontend-automation tables
+
+When a selector offers values that live in the database (an [execution history filter](#execution-history-filters-optional),
+a [load filter](#load-filters-get-externalfrontend-config)), its options **always come from a
+frontend-automation table**. The selector names the table and the column it shows with
+`join_from`, in the same `<table>.<column>` format frontend automation uses for foreign keys:
+
+```text
+join_from: "plants.name"
+            │       └── column shown as the option text
+            └────────── frontend-automation table whose list gives the options
+```
+
+- The options are the rows of the table's `get_list` (e.g. `GET /plants/`), as the backend returns
+  them for the user.
+- The value of each option is the row's `id`; that is what the filter sends and what the execution
+  config stores.
+- The text is the row's value in the named column.
+
+**Several DAGs.** The list carries the active DAG as `schema`, as every list of a
+frontend-automation table does (see [Tables several DAGs share](#tables-several-dags-share)):
+`GET /plants/?schema=<active DAG>`. The backend can use it to offer only the rows that apply to
+that DAG, e.g. a `plants` table with a `type` column where each DAG plans the plants of one type.
+On a DAG switch every selector asks its options again, so it never offers the rows of the DAG left
+behind; a history filter whose value the new DAG does not offer goes back to "All".
+
+⚠️ **It needs frontend automation.** The table has to be one of the application's
+frontend-automation tables. In a project without frontend automation these selectors cannot be
+used for now: they get no options, and the browser console says which table is missing.
 
 #### Implementation details
 
 - **Repository**: `SchemaRepository.ts` fetches the schema and returns both table config and `available_automations.sections`; the store keeps sections in `masterDataSections`.
 - **Utils**: `schemaUtils.ts` transforms the schema (including sections and per-table `section` from table/group) into the internal config format.
 - **Service**: `FrontendAutomationService.ts` provides `getMasterDataNavigationWithSections()` to build section → group → table navigation; schema-defined sections are ordered above the default "Master data" block.
-- **Drawer**: `AppDrawer.vue` uses schema sections when present (`masterDataSectionsForDrawer`) and falls back to a single "Master data" section when no schema sections exist. It merges in config-driven sub-sections from `frontendAutomationSectionSubsections` (see [Sub-sections within frontend-automation sections](#sub-sections-within-frontend-automation-sections)).
-- **Component**: `CoreTable.vue` renders the dynamic table interface.
+- **Drawer**: `useDrawerSections.ts` makes one group per schema section when there are any, and a single "Master data" group otherwise. It merges in config-driven sub-sections from `frontendAutomationSectionSubsections` (see [Sub-sections within frontend-automation sections](#sub-sections-within-frontend-automation-sections)).
+- **Component**: `SectionDataTable.vue` renders each table with `CoreDataTable` (see [Data tables](#data-tables)).
 - **View**: `SectionView.vue` manages table display and navigation.
 - **Section sub-sections**: Routes for config-defined sub-sections use `configuration/section/:sectionId/:subsectionKey`; `ConfigurationSectionSubsectionView.vue` (in `src/app/views/`) loads and renders the component from config.
 
@@ -497,6 +975,8 @@ Instance tables are organized based on schema definitions:
 1. **Default grouping**: If no specific groups are defined, all tables are grouped under "Input tables"
 2. **Custom grouping**: Tables can be organized into logical groups as defined in the schema
 3. **Individual tables**: Each table can have its own dedicated view
+4. **Hidden tables**: A table declared `"visible": false` in the schema gets no drawer entry and no tab, and is left out of the Excel download. Its data stays in the instance or solution, so custom dashboards can still read it — the usual case for tables that only feed a dashboard
+5. **Tables without schema**: An array table present in the data but not declared in the schema is listed only when `showTablesWithoutSchema` is `true`. It joins the default group and takes its columns and their types from its first row. In the instance review tabs, a table matched to a master table counts as declared. The Excel download includes these tables either way
 
 ### Validation tables
 
@@ -548,6 +1028,8 @@ Solution tables follow the same organization principles as input data:
 1. **Default grouping**: If no specific groups are defined, all tables are grouped under "Output tables"
 2. **Custom grouping**: Tables can be organized into logical groups as defined in the schema
 3. **Individual tables**: Each table can have its own dedicated view
+4. **Hidden tables**: `"visible": false` hides a solution table the same way it hides an input table
+5. **Tables without schema**: `showTablesWithoutSchema` applies to solution tables the same way it applies to input tables
 
 ### Validation tables
 
@@ -566,6 +1048,7 @@ Applications can define custom dashboards for results visualization:
 
 - **Configuration**: Defined in `src/app/config.ts` under `dashboardPages`
 - **Purpose**: Provide visual insights into optimization results
+- **Gating**: a page may declare `roles` and `schemas` (as app sections do) to show only to some roles or on some DAGs; its route in `dashboardRoutes` declares the same in `meta: { roles, schemas }`
 
 ### Automatic dashboards
 
@@ -579,6 +1062,131 @@ The application includes an automatic dashboard system that intelligently genera
 
 For detailed documentation on automatic dashboards, including configuration options, widget types, and customization, see [Automatic Dashboards Documentation](docs/AUTO_DASHBOARDS_README.md).
 
+## Several DAGs (optional)
+
+For applications that serve more than one model. It is off unless configured: an application with
+a single DAG in `schema` makes no extra request and shows exactly the same interface.
+
+### Several DAGs in one application
+
+> For the backend of such a deployment (which requests carry the active DAG, and how to answer
+> them), see [docs/backend-several-dags.md](docs/backend-several-dags.md).
+
+**Configuration.** List the DAGs in the same `schema` setting, separated by commas; the first is
+the DAG the deployment opens with:
+
+```env
+VITE_APP_SCHEMA=planning_dag,stock_dag
+```
+
+or, in `values.json`, `"schema": "planning_dag,stock_dag"` (an array works too). A `schema` with a
+single name is a single-DAG deployment, so existing deployments need no change, and the build and
+runtime pipelines that already pass `VITE_APP_SCHEMA` / `schema` carry the list as it is. Labels for
+the module selector go in `src/app/config.ts` (`schemaLabels`, by DAG name: literal text or an i18n
+key):
+
+```ts
+schemaLabels: { planning_dag: 'Planning', stock_dag: 'Stock' },
+```
+
+**Which DAG each user enters.** After the login the core asks Cornflow which DAGs the user may use
+(`GET /schema/`, from Cornflow's DAG permissions) and keeps those listed in `schema`:
+
+| DAGs granted | What the user sees |
+| --- | --- |
+| One | The application on that DAG, with no selector |
+| Several | The header of the side menu is the module selector. The session starts on the DAG picked earlier in the session, else `schema`, else the first granted |
+| None | A message saying the user has no access to any module |
+
+⚠️ **The backend decides.** Cornflow grants every DAG to every user unless the deployment runs with
+`OPEN_DEPLOYMENT=0` and the users have their DAG permissions; only then does `GET /schema/` tell
+users apart, and only then does Cornflow refuse to create instances or executions of a DAG the user
+does not have. The interface follows what the backend says; it is not what keeps users out.
+
+**Switching.** Picking another DAG does not reload the page. The core closes the loaded executions,
+the selection and the historical KPIs, applies the settings of the new DAG (see below), reloads the
+schema and its instance and solution tables, and reloads the views. If executions are open, or an
+execution is being created, it asks first. The user stays on the view on screen when the new DAG has
+it, and goes to the default view (the new DAG's `defaultView`) when it does not: views of the
+selected execution (input data, results, dashboards and app sections with
+`requiresSelectedExecution`), routes gated to other DAGs, and master-data tables, groups or section
+sub-sections the new DAG lacks.
+
+**Per-DAG navigation.** App sections, dashboard pages, frontend-automation section sub-sections and
+their routes may declare `schemas` (see [App-specific sections](#app-specific-sections-appsections),
+[Custom dashboards](#custom-dashboards) and
+[Frontend-automation section subsections](#frontend-automation-section-subsections-frontendautomationsectionsubsections)),
+and master-data tables already declare theirs. The drawer and the router follow the active DAG.
+
+**Settings per DAG.** By default every DAG works with the `parameters` of `src/app/config.ts`. When
+the DAGs do not all work the same way (one replans after master-data edits and another does not, one
+loads its instance through the ETL backend…), give each one its own settings in
+`core.schemaOverrides`, by DAG name:
+
+```ts
+core: {
+  parameters: { /* the settings of every DAG */ },
+  schemaOverrides: {
+    stock_dag: {
+      parameters: {
+        enableRecalculationOnMasterEdit: false,
+        etl: { useEtlBackend: true },
+        defaultView: 'project-execution',
+        createExecution: { component: () => import('@/app/views/StockLauncherView.vue') },
+      },
+      dashboardLayout: [ /* the custom dashboards of this DAG */ ],
+    },
+  },
+},
+```
+
+- The settings of a DAG are the app's `parameters` with its `parameters` on top. Plain objects merge
+  key by key (`etl: { useEtlBackend: true }` keeps the rest of `etl`); arrays and any other value
+  replace the app's. A DAG without an entry works with the app's `parameters`.
+- `dashboardLayout` and `instanceDashboardLayout` replace the app's layouts on that DAG.
+- `createExecution.component` gives the DAG a create-execution flow of its own; the other DAGs keep
+  the app's flow, or core's page (see
+  [docs/create-execution-flows.md](docs/create-execution-flows.md)). Switching DAG mounts the flow
+  of the new DAG.
+- `valuesJsonPath`, `schemaLabels`, `enableRolesManagement`, `allowEditRoles`,
+  `showOpenIdUsername`, `enableDarkMode` and `enablePersonalTokens` apply to the whole application: a DAG entry cannot set
+  them. A key the app's
+  `parameters` does not declare is ignored too. Both log a console warning naming the DAG.
+- The schema config in Cornflow still sets the solver and the config fields on top of the DAG's
+  settings, as it does for a single DAG.
+- The settings apply when the session enters a DAG: after the login and on every switch. The core
+  reads them through the store, so the drawer, the views and the premium modules
+  (`ctx.getConfig()`) follow a switch.
+- The Instance, Solution and Experiment classes are shared by every DAG. Logic that differs per DAG
+  in them reads the active DAG (`useGeneralStore().getSchemaName`).
+
+The side menu shows the active DAG beside the application name, with its label from
+`schemaLabels`; folded, the app's icon carries its initial.
+
+### Module selector and top bar
+
+For a user who may switch DAG, the line under the logo in the side menu (the app name and the
+active DAG) is the module selector: it lists the DAGs, the active one checked. Picking another switches at
+once, unless the switch would discard work (executions open in tabs, or an execution being created):
+then it asks first. After the switch, a view the new DAG doesn't have is left for its default view.
+The logic is in `composables/navigation/useSchemaSwitch.ts`.
+
+The top of the layout is a fixed stack, in this order: the top bar, the staging notice and the
+global banners of premium modules (`app-banners`), which keep their own `position: fixed` and land
+below the other two. The views start below the whole stack. The top bar is a light band tinted with
+the app's primary colour and only shows while it has something in it: what premium modules mount
+with the `app-top-bar` slot of `globalComponents`. Premium modules also get:
+
+- an `onActiveSchemaChanged(schema, ctx)` hook, to reset what they keep per DAG;
+- `ctx.getActiveSchema()` in the extension context;
+- the active DAG's settings in `ctx.getConfig()` and `ctx.isFeatureEnabled()` (see
+  [Settings per DAG](#several-dags-in-one-application)). Reads through the context are reactive, so
+  a `computed` follows a switch; a module that reads `@/app/config` directly gets the app's
+  settings, not the DAG's.
+
+`ctx.getRoleNames()` reads the roles of the logged-in user from the store, so a component or drawer
+entry gated by role (`isVisible`) shows as soon as the login loads the user.
+
 ## Technical implementation
 
 ### Schema processing
@@ -588,7 +1196,7 @@ The application processes schemas through several layers:
 1. **API Layer**: `SchemaRepository.ts` fetches schema data from backend
 2. **Transformation**: `schemaUtils.ts` converts schemas to internal format
 3. **Service Layer**: `FrontendAutomationService.ts` provides utility functions
-4. **Component Layer**: `CoreTable.vue` renders dynamic interfaces
+4. **Component Layer**: `CoreDataTable.vue` renders the tables (through `SectionDataTable.vue` and `ExecutionDataView.vue`)
 5. **View Layer**: `SectionView.vue` manages navigation and display
 
 ### Dynamic route generation
@@ -606,8 +1214,9 @@ Routes are automatically generated based on schema definitions:
 Unlike `dashboardPages` / `instanceDashboardPages` (which add subsections inside Results and Input data), **app sections** define standalone top-level sections and optional subsections in the main navigation and router. They are built dynamically from `src/app/config.ts`:
 
 - **Configuration**: In `createAppConfig()`, set the `appSections` array. Each entry has `path`, `name`, `titleKey`, `icon`, `component` (lazy import), and optional `subPages` with the same shape.
+- **Gating**: optional `roles` (role names) and `schemas` (DAG names) show an entry only to users with one of those roles, and only while the session works on one of those DAGs. They gate the drawer entry and the route (the route goes to the forbidden page).
 - **Router**: Routes are registered via `getAppSectionRoutes()` (used in `src/router/index.ts`).
-- **Drawer**: Menu items are built from `getAppSections()` in `AppDrawer.vue` (title resolved with i18n from `titleKey`).
+- **Drawer**: Menu items are built from `getAppSections()` in `useDrawerSections.ts` (title resolved with i18n from `titleKey`).
 
 Example: one section with one view (e.g. Agent), or multiple sections with subsections, without touching the router or drawer code.
 
@@ -622,6 +1231,8 @@ Custom sub-sections (e.g. dashboards) can be added **inside** a frontend-automat
 | `titleKey`  | `string` | i18n key for the drawer label                                                          |
 | `icon`      | `string` | Material Design icon (e.g. `mdi-view-dashboard`)                                       |
 | `component` | function | Lazy-loaded Vue component: `() => import('@/app/views/...')`                           |
+| `roles`     | `string[]` | Optional. Shown (drawer and view) only to users with one of these role names         |
+| `schemas`   | `string[]` | Optional. Shown (drawer and view) only while the session works on one of these DAGs  |
 
 See [Sub-sections within frontend-automation sections](#sub-sections-within-frontend-automation-sections) for a full example.
 
@@ -679,7 +1290,7 @@ Create a `.env` file (for local development only) or set environment variables o
 ```env
 # Core configuration
 VITE_APP_BACKEND_URL=https://your-backend-url
-VITE_APP_SCHEMA=rostering
+VITE_APP_SCHEMA=rostering                  # Several DAGs: comma-separated, the first is the default
 VITE_APP_NAME=Rostering
 
 # Application behavior
@@ -688,7 +1299,6 @@ VITE_APP_IS_STAGING_ENVIRONMENT=false      # true/false (also accepts 1/0)
 VITE_APP_USE_HASH_MODE=false               # true/false (also accepts 1/0)
 VITE_APP_DEFAULT_LANGUAGE=en               # en, es, fr
 VITE_APP_IS_DEVELOPER_MODE=false           # true/false (also accepts 1/0)
-VITE_APP_ENABLE_SIGNUP=false               # true/false (also accepts 1/0)
 
 # Authentication configuration
 VITE_APP_AUTH_TYPE=cornflow                # Options: cornflow, azure, cognito
@@ -703,7 +1313,7 @@ VITE_APP_AUTH_PROVIDERS=google,microsoft   # For Cognito: comma-separated list
 
 #### Method 2: JSON configuration
 
-Copy `public/values.template.json` to `public/values.json` and configure your values (for local development only). For production, configure this json in an accesible path. Defined path by default is `/values.json` but this can be overwritten in `app/config.ts` with `valuesJsonPath`. Used automatically when no environment variables are detected.
+Copy `public/values.template.json` to `public/values.json` and configure your values (for local development only). For production, configure this json in an accesible path. Defined path by default is `/values.json` but this can be overwritten in `app/config.ts` with `valuesJsonPath`. The path is resolved against the page: `/values.json` points at the root of the host, and a relative `values.json` finds the file next to an app served under a sub-path (an app at `/app/` reads `/app/values.json`). Used automatically when no environment variables are detected.
 
 ```json
 {
@@ -715,7 +1325,6 @@ Copy `public/values.template.json` to `public/values.json` and configure your va
   "useHashMode": false,
   "defaultLanguage": "en",
   "isDeveloperMode": false,
-  "enableSignup": false,
   "auth_type": "cornflow",
   "cognito": {
     "region": "your-region",
@@ -788,7 +1397,8 @@ This file contains **internal application-specific configuration** that is part 
       tableDashboards: { ... },
       executionStates: { ... },
       solutionStates: { ... },
-    }
+    },
+    schemaOverrides: {}, // Settings of each DAG when the app serves several (see "Settings per DAG")
   },
   dashboardPages: [],
   dashboardRoutes: [],
@@ -805,16 +1415,23 @@ This file contains **internal application-specific configuration** that is part 
 
 | Parameter                     | Type       | Description                                           |
 | ----------------------------- | ---------- | ----------------------------------------------------- |
-| `valuesJsonPath`              | `string`   | Path to the external JSON configuration file          |
+| `valuesJsonPath`              | `string`   | Path to the external JSON configuration file, resolved against the page (relative for apps under a sub-path) |
 | `useEtlBackend`               | `boolean`  | Enable ETL backend integration                        |
 | `showOpenIdUsername`          | `boolean`  | Display user full name and email from openId login    |
-| `showTablesWithoutSchema`     | `boolean`  | Display tables that don't have a defined schema       |
+| `showTablesWithoutSchema`     | `boolean`  | List data tables the schema does not declare          |
 | `allowEditInstance`           | `boolean`  | Allow users to edit instances from input data section |
 | `enableAutoInstanceDashboard` | `boolean`  | Auto-generate dashboards for instance tables          |
 | `enableAutoSolutionDashboard` | `boolean`  | Auto-generate dashboards for solution tables          |
 | `enableMasterTableMatching`   | `boolean`  | Enable master table matching during instance review   |
+| `enableDarkMode`              | `boolean`  | Users may switch to dark mode in their settings (see [Dark mode](#dark-mode)) |
+| `enablePersonalTokens`        | `boolean`  | Users who sign in with Cornflow may generate a personal access token in their settings (default `true`; the server decides whether tokens are allowed) |
 | `executionSolvers`            | `string[]` | List of available solvers for execution               |
 | `instanceFileFormats`         | `string[]` | File extensions the instance upload accepts. Empty or absent means the default (`json`, `xlsx`, `csv`). |
+| `executionFilters`            | `ExecutionFilter[]` | Filters of the execution history, fed by frontend-automation tables. Empty means date filters only. See [Execution history filters](#execution-history-filters-optional) |
+| `executionSummary`            | `ExecutionSummaryResolver` \| `null` | The app's own summary of the loaded execution; `null` means the core's. See [Execution summary](#execution-summary) |
+| `executionsListEndpoint`      | `{ path, isExternal }` \| `null` | Endpoint of the executions list; `null` means Cornflow's `GET /execution/`. The `get_list` the backend declares for a DAG comes first (see [Execution endpoints](#execution-endpoints-optional)) |
+| `schemaLabels`                | `Record<string, string>` | Text of each DAG in the module selector, by DAG name. See [Several DAGs](#several-dags-in-one-application) |
+| `login`                       | `{ layout, subtitle, description }` | Sign-in page: `layout` is `'photo'` (default) or `'brand'`. See [Sign-in page](#sign-in-page) |
 
 #### showExtraProjectExecutionColumns
 
@@ -844,7 +1461,6 @@ Customize navigation section titles using i18n keys. See [Custom section titles]
 
 | Property     | Type             | Description                                                                |
 | ------------ | ---------------- | -------------------------------------------------------------------------- |
-| `executions` | `string \| null` | Custom i18n key for executions section (default: `navigation.executions`)  |
 | `masterData` | `string \| null` | Custom i18n key for master data section (default: `navigation.masterData`) |
 | `inputData`  | `string \| null` | Custom i18n key for input data section (default: `navigation.inputData`)   |
 | `results`    | `string \| null` | Custom i18n key for results section (default: `navigation.results`)        |
@@ -855,17 +1471,17 @@ Controls the solver selection step. See [Solver step documentation](#solver-step
 
 | Property         | Type      | Description                                      |
 | ---------------- | --------- | ------------------------------------------------ |
-| `showSolverStep` | `boolean` | Show solver selection step in execution creation |
-| `defaultSolver`  | `string`  | Default solver when step is skipped              |
+| `showSolverStep` | `boolean` | Let the user pick the solver when creating an execution |
+| `defaultSolver`  | `string`  | Solver used when it is not asked, and picked to start with |
 
 #### configFieldsConfig
 
-Controls the configuration fields step. See [Config fields documentation](#configuration-parameters-step-configfieldsconfig) for details.
+Controls the parameters of a new execution. See [Parameters: configFieldsConfig](#parameters-configfieldsconfig) for details.
 
 | Property               | Type      | Description                                         |
 | ---------------------- | --------- | --------------------------------------------------- |
-| `showConfigFieldsStep` | `boolean` | Show config fields step in execution creation       |
-| `autoLoadValues`       | `boolean` | Auto-load values from instance when step is skipped |
+| `showConfigFieldsStep` | `boolean` | Show the parameters when creating an execution      |
+| `autoLoadValues`       | `boolean` | With them hidden, take their values from the instance or their default |
 
 #### tableDashboards
 
@@ -885,13 +1501,19 @@ Maps status codes to display properties. Each state entry contains:
 | `color`      | `string` | Color identifier for the status chip |
 | `messageKey` | `string` | i18n key for the tooltip message     |
 | `codeKey`    | `string` | i18n key for the status label        |
+| `icon`       | `string` | Optional `mdi-*` icon of the state   |
+
+The colour gives the tone: `green` success, `orange` warning, `red` danger, `purple` primary,
+`blue` info and `grey` neutral. Without `icon` each tone has its own. Running (`0`) and queued
+(`-7`) executions look the same in every app, a spinner and a clock, whatever their colour.
 
 ## 2.2. App folder configuration
 
 Inside the app folder, there are several changes that can be done to configurate your client project. This folder is meant to be for all customizations done for the client.
 
-- `assets/logo`: This directory should contain the logo images for the application. The name should be the same as the default ones (logo.png and full_logo.png)
-- `app/assets/style/variables.css`: This file should define the main colors of the application. Mantain the variable names and only change the colors.
+- `assets/logo`: This directory should contain the logo images for the application. The name should be the same as the default ones (logo.png and full_logo.png; company_logo.png, light on dark, for the `brand` sign-in page)
+- `assets/login_background.png`: the background of the `photo` sign-in page (see [Sign-in page](#sign-in-page)).
+- `app/assets/style/variables.css`: This file should define the main colors of the application. Mantain the variable names and only change the colors. The core's design tokens and the Vuetify theme take their colours from these variables (see [Design tokens](#design-tokens)).
 - `models`: This directory should define the instance, solution, experiment, and execution models for the application. It always extends the main classes but methods can be overwritten.
 - `views`: This directory should contain all the custom views needed for the application.
 - `components`: This directory should contain any additional components that are not in the core components.
@@ -905,6 +1527,125 @@ Inside the app folder, there are several changes that can be done to configurate
    - `user_manual_es.pdf` for Spanish
    - `user_manual_fr.pdf` for French
 
+## Design tokens
+
+`src/assets/styles/tokens.css` is the one source of colour, type, spacing, radii and shadows for the
+core's components, which read the tokens instead of fixed values. `src/assets/styles/main.css`
+imports it, so an application gets the tokens with the core's stylesheet. It also imports
+`field.css`: the box of a form field (border, hover, focus, `is-invalid`, disabled), which
+`CoreTextField`, `CoreSelect`, `CoreMultiSelect` and `CoreSearchInput` take with the `core-field`
+class.
+
+- **Colour** (`--color-primary`, `--color-success`, `--color-text`, `--color-surface`…) comes from
+  the app's `variables.css` (`--primary`, `--success`, `--title`…). An application changes its
+  palette there; a variable it does not declare falls back to the core's default.
+- **Type**: `--font-sans`, `--font-mono`, sizes `--text-xs` to `--text-2xl`, and
+  `--font-weight-regular|medium|bold`.
+- **Spacing**: one base unit, `--spacing` (4px); sizes are its multiples,
+  e.g. `calc(var(--spacing) * 4)`.
+- **Radii** `--radius-sm` to `--radius-xl` and `--radius-full`; **shadows** `--shadow-sm|md|lg`.
+
+The tokens are declared on `body`, where the app variables live. Their names follow Tailwind 4's
+theme variables.
+
+**Vuetify.** When the app starts, and on each change between light and dark, the Vuetify theme's
+`primary` is set to the app's `--color-primary` (`applyTokensToTheme` in `src/plugins/vuetify.ts`),
+so Vuetify components with `color="primary"` paint with the same colour as the core's own
+components. A token written otherwise than in hex (a `color-mix`) is read as the colour the browser
+computes; a token that is not a colour leaves the theme's default, with a console warning.
+
+### Dark mode
+
+With `enableDarkMode` in the app's parameters, each user picks light, dark or the system's in their
+settings ("Appearance"); the choice stays in the browser (`plugins/theme.ts`). Dark puts
+`data-theme="dark"` on `body`, which swaps the colour tokens for dark ones (`tokens.css`), and
+switches Vuetify to its dark theme.
+
+- The dark tokens keep the app's palette: the primary and the tones are lightened so they read on
+  dark surfaces, and their soft backgrounds and borders mix with the surface instead of white.
+- The app variables that older screens read directly (`--title`, `--subtitle`, `--background`…)
+  are dark too. `--primary` is the app's own: a screen that paints text with it, instead of
+  `--color-primary`, keeps the darker colour.
+- The flag is off by default, and applies to the whole application (a DAG cannot set it): turn it
+  on once the app's own screens and dashboards read well on dark surfaces. The catalog has a
+  light/dark switch to review the core's components in both.
+
+**Catalog.** `npm run catalog` opens the component catalog (`dev/catalog/`): the tokens and every
+core component with its variants and states. It is a development page and is not part of the
+package. Every component styled with the tokens has a block there that names it
+(`tests/unit/core/catalog.spec.ts` checks it), so a new component comes with its block.
+
+### Core components
+
+The core's own components live in `src/components/core/` and are written without Vuetify: they
+take their look from the tokens, with the styles inside each component.
+
+| Component | What it is |
+| --- | --- |
+| `CoreIcon`, `CoreSpinner` | A Material Design Icons glyph (`mdi-*`); a loading ring |
+| `CoreButton` | Filled, outlined, text and icon buttons, in five sizes, with `loading` |
+| `CoreTextField`, `CoreSelect` | A text box (text, numbers, dates, times, passwords, several lines) and a dropdown, in three sizes |
+| `CoreCheckbox`, `CoreSwitch` | A checkbox (with an indeterminate state) and an on/off switch |
+| `CoreSegmentedControl` | Joined buttons where one is picked, to switch views or modes |
+| `CoreMultiSelect` | A dropdown to pick several options, with a search box when the list is long |
+| `CoreBadge` | A short status or tag, as a pill or a dot, in a tone |
+| `CoreAlert` | A message inside the page (error, warning, info, success) with an optional action |
+| `CoreEmptyState`, `CoreSkeleton`, `CoreProgressBar` | Empty and loading states, progress |
+| `CoreDescriptionList`, `CoreTimeline` | Label/value pairs; the steps of a process |
+| `CorePopover`, `CorePopoverPanel`, `CoreMenu` | A floating panel and the list inside it |
+| `CoreDialog`, `table/CoreConfirmDialog` | A modal dialog; a confirmation |
+| `CoreHoverCard` | A preview that opens when the pointer rests on its trigger |
+| `CoreSnackbar` | The app's toast (`showSnackbar`) |
+| `table/CoreSearchInput`, `filters/*` | The search box and the filter chips |
+| `CoreTitleView` | The title of a view, with an `actions` slot |
+
+### Data tables
+
+Every table of data (master data, the input data and results of an execution, the review of a new
+execution and the checks) is a `CoreDataTable` (`src/components/core/data-table/`):
+
+| Piece | What it is |
+| --- | --- |
+| `CoreDataTable` | The card: tabs and source bar (slots), toolbar, grid, footer with the row count and the pending changes, the selection bar and the bulk dialogs |
+| `CoreDataGrid`, `DataGridEditor` | The grid: only the visible rows are drawn; sort, resize and fit columns, density, first column fixed; a cell is picked with a click or the arrows and edited with Enter, F2, a double click or by typing; Delete empties it |
+| `DataTableTabs` | The tables of a group, with their row count, pending changes, check level, master comparison and data origin |
+| `filters/ConditionFilterChip` | A column filter as a chip, always visible, with an editor by type |
+| `PendingChangesPanel` | The review of the pending changes beside the table, expandable to a dialog where the values can be corrected |
+| `BulkEditDialog`, `BulkUploadDialog`, `RelaunchDialog` | Set fields in the selected rows; upload a file (modes, progress); launch an edited execution as a new one |
+| `TableSourceStrip`, `DataComparisonDialog` | Data origin and master-table comparison of a table |
+| `ParametersTable`, `MessageList` | A table of one record as a list of its fields; a check that only returns sentences |
+
+The table shows and edits; the screen owns the data. It gets the rows already filtered and in order
+and is told the search, the filters, the order and the selection (`v-model`), so a table can filter
+on the server or in the browser. `useDataTableRows` filters, searches and sorts rows held in the
+browser; `useDataTableChanges` and `pendingChangeGroups` connect a table and the review to the
+pending changes (`useTableChanges`). The model (`DataColumn`, `DataFilter`…) is in `types.ts`, the
+formatting and parsing of values in `utils/dataTable.ts`.
+
+A table of one record (the parameters of the master data or of an instance) shows as a list of its
+fields. A yes/no column whose property in the table schema has `"pinsRow": true` pins its row: it
+shows as a switch, and the rows where it is on are highlighted. The catalog has every piece ("Data
+tables").
+
+The create-execution screen has blocks of its own in `src/components/create-execution/` (the data
+card, the launch panel, the checks, the parameters…), built with the `Core*` components and fed by
+`useExecutionDraft`; an app composes them into a flow of its own - see
+[docs/create-execution-flows.md](docs/create-execution-flows.md).
+
+Overlays (popover, menu, dialog, hover card) are built on [Reka UI](https://reka-ui.com), which
+gives focus handling, keyboard and ARIA without styles. The views use the `Core*` components, not
+Reka directly.
+
+Tones (`neutral`, `primary`, `info`, `success`, `warning`, `danger`) have four tokens each:
+`--color-<tone>` and its `-soft`, `-border` and `-strong` variants (see `tokens.css`). The class
+`core-tone--<tone>` (`tone.css`, imported by `main.css`) gives an element and what it holds the
+tone's colours as `--tone`, `--tone-soft`, `--tone-strong` and `--tone-border`; `CoreAlert`,
+`CoreBadge`, `CoreButton`, `CoreProgressBar` and `CoreTimeline` paint with them. Overlays sit
+above Vuetify's with `--z-popover`, `--z-dialog` and `--z-toast`.
+The execution tab bar at the foot of the window is `--bottom-bar-height` tall, as is the side
+menu's user row beside it; an app view that fills the window leaves it free:
+`height: calc(100vh - var(--bottom-bar-height))`.
+
 ## 3. Important disclaimer
 
 It's important not to edit any other file or folders. Only the folders, files and images just mentioned can be edited.
@@ -916,12 +1657,11 @@ It's important not to edit any other file or folders. Only the folders, files an
 | Parameter               | Description                   | Environment Variable              | JSON Key               | Values                           |
 | ----------------------- | ----------------------------- | --------------------------------- | ---------------------- | -------------------------------- |
 | **Backend URL**         | API server endpoint           | `VITE_APP_BACKEND_URL`            | `backend_url`          | URL string                       |
-| **Schema**              | Application schema name       | `VITE_APP_SCHEMA`                 | `schema`               | String identifier                |
+| **Schema**              | Application schema (DAG) name, or several comma-separated (see [Several DAGs](#several-dags-in-one-application)) | `VITE_APP_SCHEMA` | `schema` | String identifier, comma-separated list or array |
 | **App Name**            | Application display name      | `VITE_APP_NAME`                   | `name`                 | String                           |
 | **Hash Mode**           | Router mode (hash vs history) | `VITE_APP_USE_HASH_MODE`          | `useHashMode`          | `true`/`false` (accepts `1`/`0`) |
 | **Default Language**    | UI language                   | `VITE_APP_DEFAULT_LANGUAGE`       | `defaultLanguage`      | A visible core language (`en`, `es`, `fr`) |
 | **Developer Mode**      | Enable dev features           | `VITE_APP_IS_DEVELOPER_MODE`      | `isDeveloperMode`      | `true`/`false` (accepts `1`/`0`) |
-| **Enable Signup**       | Show registration option      | `VITE_APP_ENABLE_SIGNUP`          | `enableSignup`         | `true`/`false` (accepts `1`/`0`) |
 | **External App**        | API URL prefix mode           | `VITE_APP_EXTERNAL_APP`           | `hasExternalApp`       | `true`/`false` (accepts `1`/`0`) |
 | **Staging Environment** | Show staging banner           | `VITE_APP_IS_STAGING_ENVIRONMENT` | `isStagingEnvironment` | `true`/`false` (accepts `1`/`0`) |
 
@@ -960,21 +1700,27 @@ The application automatically converts these formats to proper boolean values.
 
 #### isDeveloperMode
 
-- **Purpose**: Enables developer features
-- **`true`**: Shows solution upload in execution creation
-- **`false`**: Standard user experience
+- **Purpose**: Turns on developer mode on the create-execution screen for this deployment (see
+  [Developer mode](#developer-mode-isdevelopermode)), without rebuilding the app
+- **`true`**: The launch offers "Upload a solution instead of resolving"
+- **`false`**: Developer mode follows `isDeveloperMode` of the app config
 
 #### hasExternalApp
 
-- **Purpose**: Controls API request URLs
-- **`true`**: Prefixes requests with `/cornflow`
-- **`false`**: Direct API requests
+- **Purpose**: Says whether the app has an external backend next to Cornflow
+- **`true`**: Prefixes Cornflow requests with `/cornflow`, and asks the external backend
+  `GET /external/frontend-config/` and `GET /external/frontend-automation/` after the login (see
+  [Load filters](#load-filters-get-externalfrontend-config),
+  [Execution endpoints](#execution-endpoints-optional) and
+  [Frontend-automation system](#frontend-automation-system))
+- **`false`**: Direct API requests, no frontend config and no master data: no load filters, and
+  every execution is read from Cornflow
 
 #### OAuth providers (Cognito only)
 
-- **Supported**: `google`, `microsoft`, `facebook`
+- **Supported**: `google` (the user pool's Google provider) and `microsoft` (its provider named `AzureAD`)
 - **Format**: Comma-separated string or array
-- **Behavior**: Only configured providers will work; others show error messages
+- **Behavior**: each sign-in button goes to its own provider; a button whose provider is not listed says so
 
 ## Advanced features
 
@@ -987,6 +1733,49 @@ The application supports three authentication methods. The server must be proper
 ```env
 VITE_APP_AUTH_TYPE=cornflow
 ```
+
+Cornflow's own sign-in, with what a Cornflow server with the security hardening asks of the client.
+A server without it answers with none of these, and the app signs in as with a username and password
+only.
+
+- **Session**: the login gives a short-lived access token and a refresh token. When a request finds
+  the access token expired (a 401, or a 400 whose error is about the token), the Api client
+  (`ApiClient.renewSession`) exchanges the refresh token at `POST /token/refresh/` and sends the
+  request again, once; requests that find it expired at the same time share one renewal, and a
+  request that finds it already renewed by another one is just sent again. When the refresh token is
+  no longer accepted (inactivity, the absolute cap, a password change), the session ends and the app
+  goes to the sign-in. Logging out closes the session on the server too (`POST /logout/`). Service
+  users and servers with refresh tokens off get no refresh token.
+- **Back to the page after a forced sign-in**: when the session ends, the page being shown (path and
+  query) is kept for the tab, and the next sign-in, with Cornflow or a single sign-on provider, goes
+  back to it once instead of the home page (`utils/returnTo`). Only pages of the app are followed: an
+  absolute URL, a `//host` and the sign-in and sign-out pages are ignored. Logging out forgets it.
+- **Two-factor authentication**: a user who has it is asked for the code of their authenticator app,
+  or one of their backup codes, after the password. When the server requires it (`MFA_REQUIRED=1`)
+  and the user has none yet, the sign-in goes through the enrollment first: a QR code (and its
+  secret, to type it in), the first code, and the one-time backup codes. The enrollment uses a
+  temporary token that is dropped if the user goes back.
+- **Password that must change**: when the password has expired, was reset by an administrator or
+  belongs to a newly provisioned account, the server answers 403 (`password_rotation`) on every
+  endpoint but the profile ones. The app takes the user to their settings, says why, and keeps them
+  there until the password is changed.
+- **Password recovery**: "Forgot your password?" on the sign-in asks for an e-mail, and the server
+  sends a link to `/reset-password?token=…` (the server's `CORNFLOW_UI_URL` must point at the app).
+  The page takes the token out of the address at once and asks for the new password twice. The
+  answer never says whether the e-mail belongs to an account.
+- **Refusals**: too many attempts from one address (429) and an account locked after too many
+  failed attempts (only a platform administrator unlocks it) say so, instead of "wrong credentials".
+- After the sign-in, a notice says when the previous one was.
+
+##### Password policy
+
+The password forms (user settings and the reset page) tick Cornflow's policy as the user types
+(`utils/passwordPolicy.ts`, `composables/usePasswordPolicy.ts`): at least 12 characters; upper and
+lower case letters, a digit and a special character; no spaces; no runs of 6 or more digits (such
+as dates); and hard to guess, scored with zxcvbn against common passwords and keyboard patterns (3
+or more out of 4, the server's threshold). The zxcvbn dictionaries load the first time a form
+needs them. The server has the last word: it also rejects the user's personal data and their last
+passwords, and the form shows its reason.
 
 #### Azure OpenID authentication
 
@@ -1007,6 +1796,38 @@ VITE_APP_AUTH_USER_POOL_ID=your_cognito_user_pool_id
 VITE_APP_AUTH_DOMAIN=your_cognito_domain
 VITE_APP_AUTH_PROVIDERS=google,microsoft
 ```
+
+#### Sign-in page
+
+The sign-in page has two layouts, picked with `login.layout` in the app config (`core.parameters`):
+
+| `layout` | What it shows |
+| --- | --- |
+| `photo` (default) | `assets/login_background.png` fills the window. The form sits on a white card on the right; the app's full logo (`full_logo.png`) and the product mark sit on a small card at the bottom left |
+| `brand` | A panel in the app's primary colour on the left, with the company logo (`company_logo.png`, shown in white), the app name and `login.description`; the form on the right |
+
+```ts
+parameters: {
+  login: {
+    layout: 'brand',
+    subtitle: 'login.subtitle', // under the title; an i18n key or the text itself
+    description: 'login.description', // brand layout only; an i18n key or the text itself
+  },
+}
+```
+
+- The title is the app name (`VITE_APP_NAME` / `name`), its first word in bold.
+- Without `subtitle` the page says "Sign in to continue."; without `description` the brand panel
+  shows none.
+- The form always signs in against Cornflow, with the two-factor steps and the password recovery
+  request of [Cornflow authentication](#cornflow-authentication-default). The Microsoft and Google
+  buttons are always there and go through the deployment's external auth (Azure, or Cognito with
+  `VITE_APP_AUTH_PROVIDERS`); on a deployment without them configured, picking one says so.
+- Under the form, a notice that access is for authorised people only and may be monitored.
+- The footer offers the app's languages (`languages` in the app config) when it has more than one.
+- **Location**: `components/SignInLanding.vue` (the layouts), `components/sign-in/SignInForm.vue`,
+  `components/sign-in/SignInLanguages.vue` and `composables/sign-in/useSignIn.ts`; the reset page,
+  `views/ResetPasswordView.vue`.
 
 ### Dashboard preferences
 
@@ -1086,11 +1907,10 @@ The application allows customization of navigation section titles through i18n k
 
 #### Default section titles
 
-The application has four main navigation sections with default titles:
+The application has three main navigation sections with default titles:
 
 | Section Key  | English Default      | Spanish Default         | French Default           |
 | ------------ | -------------------- | ----------------------- | ------------------------ |
-| `executions` | Executions           | Ejecuciones             | Exécutions               |
 | `masterData` | Configuration tables | Tablas de configuración | Données de configuration |
 | `inputData`  | Input data           | Datos de entrada        | Données d'entrée         |
 | `results`    | Results              | Resultados              | Résultats                |
@@ -1105,7 +1925,6 @@ Add custom translations in your app's locale files (`src/app/plugins/locales/*.t
 // src/app/plugins/locales/en.ts
 export default {
   sectionTitles: {
-    executions: 'Plans', // Custom title for executions
     masterData: 'Master Data', // Custom title for configuration
     inputData: 'Inputs', // Custom title for input data
     results: 'Outputs', // Custom title for results
@@ -1115,7 +1934,6 @@ export default {
 // src/app/plugins/locales/es.ts
 export default {
   sectionTitles: {
-    executions: 'Planes',
     masterData: 'Datos Maestros',
     inputData: 'Entradas',
     results: 'Salidas',
@@ -1130,7 +1948,6 @@ You can also point to specific translation keys in `src/app/config.ts`:
 ```typescript
 parameters: {
   sectionTitles: {
-    executions: 'myApp.nav.plans',      // Use custom i18n key
     masterData: null,                    // Use default (navigation.masterData)
     inputData: 'myApp.nav.inputs',      // Use custom i18n key
     results: null,                       // Use default (navigation.results)
@@ -1290,53 +2107,64 @@ For example, in a scheduling application, one file might contain employee data, 
 
 The system automatically detects files that match the configured prefixes and processes them using the corresponding methods before merging all the processed parts into the final instance. Files that don't match any configured prefix are processed using the standard method.
 
-### Create project execution steps customization
+<a id="create-execution-configuration"></a>
 
-#### Solver step: solverConfig
+### Create execution configuration
 
-Controls the solver selection step and default solver for executions.
+#### Flow: createExecution
 
-- `showSolverStep` (boolean):
-  - If true, shows the solver selection step to the user.
-  - If false, skips the step and uses the value in `defaultSolver` automatically.
-- `defaultSolver` (string):
-  - The solver to use if `showSolverStep` is false.
-  - Used in the execution config as `newExecution.config.solver`.
+- `component` (lazy component, optional): the app's own flow instead of core's page, e.g.
+  `() => import('@/app/views/MyCreateExecutionView.vue')`. A DAG gets a flow of its own with
+  `createExecution.component` in its entry of `schemaOverrides`, which takes precedence over this
+  one on that DAG (see [Settings per DAG](#several-dags-in-one-application)).
+- `proposeName` (function, optional): how the execution is named when its data is loaded; by
+  default the first file's name, or "Data of <date>", followed by the load filters.
 
-#### Configuration parameters step: configFieldsConfig
+See [docs/create-execution-flows.md](docs/create-execution-flows.md) for building a flow of your own.
 
-Controls the config fields step and value loading for execution parameters.
+#### Solver: solverConfig
 
-- `showConfigFieldsStep` (boolean):
-  - If true, shows the config fields step to the user.
-  - If false, skips the step and loads values automatically from the instance or defaults.
-- `autoLoadValues` (boolean):
-  - If true, loads config field values from the instance (or default) when the step is skipped.
-  - Used in ProjectExecutionView.vue to call value loading after the instance is loaded or before steps that need config values.
+- `showSolverStep` (boolean): whether the user picks the solver: a choice under the parameters'
+  "Advanced", shown only when there is more than one solver.
+- `defaultSolver` (string): the solver used when it is not asked, and the one picked to start
+  with. It goes in the execution config as `config.solver`.
 
-#### Configuration parameters step: configFields
+#### Parameters: configFieldsConfig
+
+- `showConfigFieldsStep` (boolean): whether the launch panel shows the parameters.
+- `autoLoadValues` (boolean): with the parameters hidden, their values are settled from the loaded
+  instance (fields with a `source`) or their default.
+
+With the parameters shown, loading the data fills the fields that declare a `source` with the value
+the loaded file has for them, and the user can still change it; those fields are tagged "From the
+file". A field the file does not have keeps its value (its default, until the user types one).
+
+The parameters to decide on (required, or without a default) come first and the ones
+with a default are folded under "Advanced" with a summary of their values. Only the required ones
+(the config schema's root `required`) stop the launch.
+
+#### Parameters: configFields
 
 Defines the configuration fields for execution parameters. Each field can have:
 
 - `key` (string): Unique identifier for the field (used as config property).
 - `title` (string): Translation key for the field label.
-- `placeholder` (string): Translation key for the field placeholder.
+- `placeholder` (string): Translation key of the hint an empty number, date or text field shows (parameters and load filters). A key with no text shows none.
 - `suffix` (string): Translation key for the field suffix (e.g., units).
-- `icon` (string): Material Design icon name.
 - `type` ('number' | 'float' | 'boolean' | 'text' | 'date' | 'select'): Field type.
-- `source` (string, optional): Table name in instance.data to get the value from (e.g., 'eParametros').
+- `source` (string, optional): Table name in instance.data to get the value from (e.g., 'parameters').
 - `param` (string, optional): Key or ID to look up in the source table/array.
 - `lookupType` (string, optional): How to look up the value in the source. Supported:
   - 'arrayByValue': Looks for an object in the array where [lookupParam] === param, returns [lookupValue].
   - If null, searches directly as key[value] for source[param].
 - `lookupParam` (string, optional, for arrayByValue): The property to match in the array (e.g., 'ID').
-- `lookupValue` (string, optional, for arrayByValue): The property to return from the found object (e.g., 'VALOR').
+- `lookupValue` (string, optional, for arrayByValue): The property to return from the found object (e.g., 'value').
 - `default` (any, optional): Default value if not found in the instance. It only fills a key that has no value yet, so it never overwrites an answer the user already gave or the config of the execution being edited.
 - `options` (Array<{label: string, value: any}>, for select type): Options for select fields.
-- `preEtl` (boolean, from the schema): Set from `"pre_etl": true`. See [Pre-ETL parameters](#pre-etl-parameters-pre_etl).
-- `required` (boolean, from the schema): Set when the config schema's root `required` lists the key. Only the pre-ETL step reads it, to decide what blocks **Continue**.
+- `joinFrom` (string, from the schema): Set from `"join_from": "<table>.<column>"`. The field is a select whose options are the rows of that frontend-automation table. See [Selectors fed by frontend-automation tables](#selectors-fed-by-frontend-automation-tables).
+- `required` (boolean, from the schema): Set when the config schema's root `required` lists the key. A required parameter or load filter that is empty stops the launch or the load.
 
-**Fields derived from the backend schema.** Once the app has the schema from `GET /schema/<name>/`, `getExecutionConfigFromSchemaConfig` (in `schemaUtils.ts`) rebuilds `configFields` from `schema.config.properties` and replaces whatever `src/app/config.ts` declared, so the backend schema is the source of truth. The mapping:
+**Fields derived from the backend schema.** Once the app has the schema from `GET /schema/<name>/`, `getExecutionConfigFromSchemaConfig` (in `schemaUtils.ts`) rebuilds `configFields` from `schema.config.properties`, so the backend schema is the source of truth for which fields exist and how they look. The fields `src/app/config.ts` declares with a `source` or a `default` say something the schema cannot (where this app reads the value, or what it sends when nothing else does), so `mergeAppConfigFields` keeps them on top: their properties win over those of the schema field with the same key, and they are kept even when the schema has no such property. The rest of the fields declared in `src/app/config.ts` give way to the schema. When a field with a `source` finds no value in the loaded instance, the browser console says so. The mapping:
 
 | In the schema | Becomes |
 | --- | --- |
@@ -1345,86 +2173,160 @@ Defines the configuration fields for execution parameters. Each field can have:
 | `type: 'string'` | `type: 'text'` |
 | `type: 'string'` + `format: 'date'` | `type: 'date'` (date input; the value stays a `YYYY-MM-DD` string, as the schema's `pattern` expects) |
 | a non-empty `enum` | `type: 'select'` with its options |
+| `join_from: '<table>.<column>'` | `type: 'select'` with the rows of that frontend-automation table as options |
 | `default` | `default` |
-| `pre_etl: true` | `preEtl: true` |
 | listed in the root `required` | `required: true` |
 
 The `solver` and `msg` keys are skipped; `solver` drives the solver step instead.
 
-<a id="pre-etl-parameters-pre_etl"></a>
+<a id="load-filters-get-externalfrontend-config"></a>
 
-#### Pre-ETL parameters (`pre_etl`)
+#### Load filters (`GET /external/frontend-config/`)
 
-Some execution-config parameters decide **which data the ETL brings in**, not how the model solves. They have to be answered before the load happens, because loading the instance is what calls the ETL. A parameter says it is one of those in the backend's config JSON schema:
+Some values decide **which data the ETL brings in**, not how the model solves: the plant, the
+dates, the weeks. They have to be answered before the load happens, because loading the instance
+is what calls the ETL. The backend says which ones each DAG asks for in
+`GET /external/frontend-config/`.
+
+**The request.** After the login, with the user's token, when the app has an external backend
+([hasExternalApp](#hasexternalapp)). One answer covers every DAG of the user, so a DAG switch reads
+it again without asking. The same answer can say where the executions of each DAG are read from
+(see [Execution endpoints](#execution-endpoints-optional)). Only the premium ETL module, which
+brings data through an ETL, asks the load filters.
+
+**The answer.** By DAG name (the `schema`); only the user's DAGs:
 
 ```json
 {
-  "properties": {
-    "horizon_days": { "type": "integer", "default": 1, "pre_etl": true },
-    "date": { "type": ["string", "null"], "format": "date", "pre_etl": true },
-    "n_scenarios": { "type": "integer" }
-  },
-  "required": ["n_scenarios"]
+  "etl": {
+    "dag_1": {
+      "exists": true,
+      "query": {
+        "type": "object",
+        "properties": {
+          "plant": {
+            "type": "integer",
+            "join_from": "plants.name",
+            "title": { "en": "Plant", "es": "Planta", "fr": "Usine" }
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": { "en": "Start date", "es": "Fecha de inicio", "fr": "Date de début" }
+          },
+          "total_weeks": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 3,
+            "title": { "en": "Total weeks", "es": "Semanas totales", "fr": "Semaines totales" }
+          },
+          "products": {
+            "type": "array",
+            "items": { "type": "integer" },
+            "join_from": "products.code",
+            "title": { "en": "Products", "es": "Productos", "fr": "Produits" }
+          }
+        },
+        "required": ["plant", "start_date", "total_weeks"]
+      }
+    },
+    "dag_2": { "exists": false, "query": { "type": "object", "properties": {}, "required": [] } }
+  }
 }
 ```
 
-**Where they are asked.** In the load-instance step itself, in the left column under the dropzone, so they read as part of loading rather than as a separate stage. They are not a third alternative next to `alternativeParameterFields`: that column is an **either/or** with the upload, while these travel with whichever way the data is loaded.
+- `exists` says whether the DAG has an ETL. The interface does not read it: whether the data can
+  come from the database is the app's `etl.useEtlBackend` and `etl.enableLoadFromDb`.
+- A DAG the answer leaves out, a 404 or any error of the endpoint mean the same: no load filters.
+- `query` is a JSON schema. Every property is a load filter, read like a property of the config
+  schema (see the mapping in [Parameters: configFields](#parameters-configfields)): `type`,
+  `format`, `default`, `enum`, `items`, `join_from`. Root `required` makes a filter required.
+- `title` is the label: one text per language (the active one, else `en`, else the key) or a plain
+  text. Without `title`, `description` is used the same way.
+- `in_config: "<key>"` (optional): the value also goes to the execution config under that key, so it
+  reaches the data checks and the solve. Without it the value only goes to the ETL. A config
+  parameter a load filter fills this way is not asked again among the parameters.
 
-```
-┌───────────────────────────┐  │  ┌────────────────────┐
-│    drop your files        │  │  │ From: ___________  │
-│                           │ ─O─ │ To:   ___________  │
-├───────────────────────────┤  │  └────────────────────┘
-│ Days           Date       │  │
-│ [3        ]    [01/09/26] │  │
-│ Seed                      │  │
-│ [         ]               │  │
-└───────────────────────────┘  │
-  [Load files]                      [Load parameters]
-```
+**Options from the database.** A filter with `join_from: "<table>.<column>"` is a select with one
+option per row of that frontend-automation table: the text is the row's `<column>` and the value
+sent is the row's `id`. With `"type": "array"` it is a select of several, and the ETL gets the list
+as its items separated by commas (`3,7,12`). See
+[Selectors fed by frontend-automation tables](#selectors-fed-by-frontend-automation-tables);
+without frontend automation the select has no options.
 
-The fields go two per row, wrapping as needed: three of them give a row of two and a row
-of one. On a narrow screen they fall back to a single column. Elsewhere the component
-keeps its historical stacked layout, so no other step changes.
+**Where they are asked.** Before the data is brought, so they read as part of loading rather than
+as a separate stage: the data card, while empty, shows them in a grid, above "Upload files" and "Get
+data" when the database is offered, and in the drop zone otherwise (the ETL gets them with the files
+too). Once loaded they become text in the card's header ("North plant · since 01/10/2026 · 4 tables ·
+58 rows") and are changed with **Load filters**, which brings the data again.
 
-The panel is shown whenever the config schema marks at least one parameter with `pre_etl: true`. In edit mode there is no load step at all -- the instance already exists and no ETL call is made -- so those parameters go back to the regular parameters step.
+Where the data comes from: files are always offered, and the database when `etl.useEtlBackend`
+and `etl.enableLoadFromDb` are set (and the ETL module is enabled). Files picked together with
+the database replace the tables with the same name and the database fills in the rest.
 
-**Nothing is asked twice.** While the load step is asking for them, they are removed from the regular parameters step. Offering them again there would mislead: by then the ETL has already filtered the data, and a new value would not reload it. If every config parameter is pre-ETL, the regular step is dropped rather than shown empty.
+A relaunch has no load at all -- the instance already exists -- so it asks no load filters.
 
-**What blocks what.** A missing required pre-ETL value disables the **load** buttons (files, load from DB and load parameters), not **Continue**. Loading is the point of no return: once the data is in, filtering it differently means loading it again. **Continue** keeps its usual condition, an instance being loaded.
+**What blocks what.** A missing required filter disables the **load** button ("Get data"), not the
+launch: loading is the point of no return, and once the data is in, filtering it differently means
+loading it again.
 
-**Changing one after loading.** The loaded instance is kept -- throwing away a load over a keystroke would be worse -- but a warning appears in the panel saying the loaded data was not filtered with the new value and the data has to be loaded again. The new value still reaches the data checks and the execution.
+**Changing one after loading.** The loaded instance is kept -- throwing away a load over a
+keystroke would be worse -- but the user is told the data was not brought with the new value:
+"You changed the filters" in the data card and "Reload the data with the current filters" in
+what is missing.
 
-**Required vs optional.** A parameter is mandatory only when the config schema's root `required` lists it. A nullable one such as `date` can be left blank on purpose - that is how the backend is told to resolve it itself. For the same reason an empty value is never appended to the ETL form: a loose form field cannot carry `null`, so leaving the key out is what says "not given".
+**Empty values.** A filter can be left blank on purpose when it is not required - that is how the
+backend is told to resolve it itself. An empty value is never appended to the ETL form: a loose form
+field cannot carry `null`, so leaving the key out is what says "not given".
 
-**Where the values go.** They live in `newExecution.config` like any other parameter, so they reach everywhere the config already reached, plus the ETL:
+**Where the values go.**
 
 | Request | What it carries |
 | --- | --- |
-| `POST /external/etl/` | The pre-ETL parameters only, as loose form fields in the body - one field per parameter, not a JSON blob and not a query arg. Values are stringified, and an empty one is left out. The premium ETL module does the appending. |
-| `POST /data-check/instance/<id>/` | The whole execution config, as `{ config }`. This body used to go out empty; it is sent so the checks run under the same parameters the ETL filtered with and the solve will use. |
-| `POST /execution/` | The whole execution config, unchanged. |
+| `POST /external/etl/` | The load filters, as loose form fields in the body - one field per filter, not a JSON blob and not a query arg. Values are stringified, and an empty one is left out. The premium ETL module does the appending (and `?schema=` with `etl.sendSchema`). |
+| `POST /data-check/instance/<id>/` | The DAG of the instance and the execution config, as `{ schema, config }`: the filters with `in_config` among the config. |
+| `POST /execution/` | The execution config, unchanged. |
 
-**Labels.** The fields use the `configParams.<key>` translation keys like any other config parameter, so a new pre-ETL parameter needs its label added in `src/app/plugins/locales/`.
+Implementation: `stores/general.ts` (`fetchFrontendConfig`, `getLoadFilterFields`),
+`utils/frontendConfig.ts`, `schemaUtils.ts` (`getLoadFilterFields`, `pickLoadFilterValues`),
+`useExecutionDraft.ts` (`loadFilterFields`, `filters`, `filtersChanged`), `ExecutionDataCard.vue`,
+`LoadFiltersForm.vue`, `useInstanceProcessing.ts`.
 
-Implementation: `CreateExecutionLoadInstance.vue` (the panel, the button gating and the changed-after-load warning), `CreateExecutionConfigParams.vue` (`scope` prop: `'preEtl' | 'standard' | 'all'`, and `layout`: `'stack' | 'grid'`), `ProjectExecutionView.vue` (`preEtlAskedInLoadStep`, `configParamsScope`), `schemaUtils.ts` (`getPreEtlConfigFields`, `pickPreEtlConfigValues`), `useInstanceProcessing.ts`, `InstanceRepository.ts`.
+#### Data checks: enableBlockAdvanceOnCheckErrors
 
-#### Instance editing: allowEditInstance
+The data checks run when the user asks (**Check**): the instance is stored, the checks run with the
+DAG of that instance and the execution config (`POST /data-check/instance/<id>/` with
+`{ schema, config }`) and the result shows one group per check table. A deployment closed to the DAGs
+of each user rejects a data check without `schema`; the data-check KPIs of an execution
+(`POST /data-check-kpis/execution/<id>/`, in the historical KPIs and when the execution files are
+regenerated) send `{ schema }` with the DAG of that execution, read from its details
+(`GET /execution/<id>/`, or the endpoint of [Execution endpoints](#execution-endpoints-optional)).
+Editing the data afterwards marks them out of date. They are optional: launching without them only
+shows a note. With `enableBlockAdvanceOnCheckErrors`, rows in a check table whose schema has
+`is_warning: false` stop the launch until they are fixed.
 
-Controls whether users can edit existing instances from the input data section.
+#### Developer mode: isDeveloperMode
 
-- `allowEditInstance` (boolean):
-  - If true, adds an "Edit input data" option in the dropdown menu when viewing input data tables.
-  - When clicked, redirects to the project execution view in edit mode, skipping the instance loading step and starting directly at the "Review instance" step with the currently selected execution's instance.
-  - If false, the edit option is not available.
+With `isDeveloperMode` the launch has a menu with "Upload a solution instead of resolving": the
+execution is created without running the solver (`?run=0`) and gets the uploaded solution (JSON,
+XLSX or CSV), checked against the solution schema.
 
-#### Implementation in ProjectExecutionView.vue:
+It is on when `isDeveloperMode` is true in `src/app/config.ts` (every deployment of the app) or in
+the deployment's `values.json` / `VITE_APP_IS_DEVELOPER_MODE` (that deployment only, e.g. pre).
 
-- `solverConfig` is used to determine if the solver step is shown and to set the default solver.
-- `configFieldsConfig` is used to determine if the config fields step is shown and to auto-load values.
-- `configFields` is used to render the config fields step, auto-load values from the instance, and display the config summary in the confirmation step.
-- a `preEtl` flag on a config field moves it into the load step, next to the upload, and sends it to the ETL - see [Pre-ETL parameters](#pre-etl-parameters-pre_etl).
-- `allowEditInstance` enables instance editing functionality in SectionView.vue for input data sections.
+#### Relaunching an execution: allowEditInstance
+
+- `allowEditInstance` (boolean): adds "Create a new execution from the current input data" to the
+  menu of the input data tables. It opens the create-execution screen with an editable copy of the
+  selected execution's data, parameters and description, named after it ("Plan 42 · with
+  changes").
+
+#### Leaving half done
+
+Leaving the page with something loaded or typed asks first: save a draft and leave, leave without
+saving, or stay. The draft is kept in the browser (IndexedDB, one per DAG and user) and offered
+when the user comes back. It keeps the data, the unapplied edits and, after an ETL load, the ETL
+review with its origin switches, still to be sent to the backend.
 
 ## Router configuration
 
@@ -1647,3 +2549,4 @@ describe('YourComponent', () => {
 - Edit the `.env` file or `values.json` to add necessary configuration
 - Run `npm run dev` to start a local development server
 - A new tab will be opened in your browser
+- Run `npm run catalog` to open the component catalog (see [Design tokens](#design-tokens))

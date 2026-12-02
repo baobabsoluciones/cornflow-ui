@@ -27,7 +27,10 @@ import type { LatestPlanController } from '@cornflow-ui/core/types/latestPlan'
  * couple to the entire config shape. Will be refined when wiring createCornflowApp.
  */
 export interface ConfigAccessor {
-  /** Returns the `core` block of the internal config (parameters, etc.). */
+  /**
+   * Returns the `core` block of the internal config, with the active DAG's `parameters` (see
+   * `core.schemaOverrides`). Reads are reactive: a `computed` follows a DAG switch.
+   */
   getCore: () => { parameters: Record<string, unknown> } & Record<string, unknown>
   /** Generic read-only access for cases not covered above. */
   get: <T = unknown>(path: string) => T | undefined
@@ -47,6 +50,8 @@ export interface ExtensionContext {
    * module does NOT import `@/app/rolesConfig` to gate its routes/menus.
    */
   isViewAllowed: (viewId: string) => boolean
+  /** DAG (schema) the session is working on. Optional so hand-built contexts keep compiling. */
+  getActiveSchema?: () => string
 }
 
 /** §3.1 Route contributed by a premium module (added as a child of the root route '/'). */
@@ -69,6 +74,12 @@ export interface PremiumDrawerSection {
   to?: string
   /** Relative position in the drawer (lower = earlier). */
   order?: number
+  /**
+   * `'admin'`: the entry is a page of the core's Administration group instead of a group of its own
+   * (`title`, `icon` and `to` become its page; `subPages` are ignored). The group is shown to admins
+   * only when it has a page, so an entry gated by `isVisible` does not leave an empty heading.
+   */
+  parent?: 'admin'
   subPages?: { titleKey: string; icon: string; to: string }[]
   /** Role/condition gating; if omitted, visible to everyone. */
   isVisible?: (ctx: ExtensionContext) => boolean
@@ -102,8 +113,15 @@ export interface ExecutionTabDecoratorContext extends ExtensionContext {
   routeName?: string
 }
 
-/** Layout zones where premium global components can be mounted. */
-export type PremiumGlobalComponentSlot = 'app-banners' | 'app-fabs' | 'app-modals'
+/**
+ * Layout zones where premium global components can be mounted. `app-top-bar` is the bar above the
+ * views (next to the core's module selector); it is only shown while something in it is visible.
+ */
+export type PremiumGlobalComponentSlot =
+  | 'app-banners'
+  | 'app-fabs'
+  | 'app-modals'
+  | 'app-top-bar'
 
 /** §3.3 Global component (banner/FAB/modal) mounted in the core's layout. */
 export interface PremiumGlobalComponent {
@@ -119,15 +137,6 @@ export interface PremiumGlobalComponent {
 /** §3.4 i18n messages per language, merged over the core's (precedence: app > premium > core). */
 export type PremiumLocaleMessages = Record<string /* lang */, Record<string, unknown>>
 
-/** §3.5 Injectable step of the execution-creation wizard (e.g. ETL in load-instance). DRAFT. */
-export interface PremiumWizardStep {
-  wizard: 'project-execution'
-  anchor: { step: 'load-instance'; position: 'replace' | 'augment' }
-  component: Component
-  isEnabled?: (ctx: ExtensionContext) => boolean
-  /** Advance blocking (e.g. ETL requires loading data before continuing). */
-  blocksAdvance?: (ctx: ExtensionContext) => boolean
-}
 
 /** §3.6 Contribution to a named zone of a core view (declarative registration, not Vue slots). */
 export interface PremiumViewSlot {
@@ -158,15 +167,15 @@ export interface TableEditStrategy {
 export interface EtlBackendOperations {
   /**
    * POST `/external/etl/` with the uploaded files; returns the raw response body.
-   * `preEtlParams` holds the execution-config values the schema marked `pre_etl: true`;
-   * they go in the request form (one field per parameter) so the backend can filter the
-   * data it loads. Omitted keys mean "not given".
+   * `preEtlParams` holds the values of the load filters the DAG's ETL asks for
+   * (`GET /external/frontend-config/`); they go in the request form (one field per filter) so
+   * the backend can filter the data it loads. Omitted keys mean "not given".
    */
   useEtlBackend: (
     files: File[],
     preEtlParams?: Record<string, unknown>,
   ) => Promise<any>
-  /** Direct load from DB via ETL (no files); returns the raw response body. */
+  /** Direct load from DB via ETL (no files), with the same `preEtlParams`; returns the raw response body. */
   useEtlBackendFromDb: (
     preEtlParams?: Record<string, unknown>,
   ) => Promise<any>
@@ -221,8 +230,6 @@ export interface PremiumModule {
   globalComponents?: PremiumGlobalComponent[]
   /** §3.4 i18n messages per language. */
   locales?: PremiumLocaleMessages
-  /** §3.5 Injectable wizard steps. */
-  wizardSteps?: PremiumWizardStep[]
   /** §3.6 Contributions to core view zones. */
   viewSlots?: PremiumViewSlot[]
   /**
@@ -250,6 +257,15 @@ export interface PremiumModule {
    * until they finish. E.g.: latest-plan preloads the latest plan here.
    */
   onInitialDataLoaded?: (ctx: ExtensionContext) => void | Promise<void>
+  /**
+   * Hook after the session switched to another DAG (schema). The core has already closed the
+   * loaded executions and reloaded the schema; the module resets whatever it keeps per DAG
+   * (e.g. a pinned plan). Awaited by `setActiveSchema`.
+   */
+  onActiveSchemaChanged?: (
+    schema: string,
+    ctx: ExtensionContext,
+  ) => void | Promise<void>
   /** Escape hatch: free registration on the Vue instance (plugins, provide/inject…). */
   setup?: (app: App, ctx: ExtensionContext) => void
 }

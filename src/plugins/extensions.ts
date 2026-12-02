@@ -12,8 +12,13 @@
  * will be guaranteed by the bootstrap refactor (createCornflowApp) in a later step.
  */
 import type { RouteRecordRaw, Router } from 'vue-router'
-import appConfig from '@/app/config'
+import { getActivePinia } from 'pinia'
 import { isViewAllowed as appIsViewAllowed } from '@/app/rolesConfig'
+import { useGeneralStore } from '@cornflow-ui/core/stores/general'
+import {
+  getAppCoreConfig,
+  getAppParameters,
+} from '@cornflow-ui/core/utils/appParameters'
 import type {
   PremiumModule,
   ExtensionContext,
@@ -67,15 +72,29 @@ function deepMerge(
 
 function buildConfigAccessor(): ConfigAccessor {
   return {
-    getCore: () => appConfig.getCore() as { parameters: Record<string, unknown> } & Record<string, unknown>,
+    getCore: () => getAppCoreConfig() as { parameters: Record<string, unknown> } & Record<string, unknown>,
     get: <T = unknown>(path: string): T | undefined =>
       path
         .split('.')
-        .reduce<any>((acc, key) => (acc == null ? undefined : acc[key]), appConfig.getCore()),
+        .reduce<any>((acc, key) => (acc == null ? undefined : acc[key]), getAppCoreConfig()),
   }
 }
 
+/** The session store, or `null` before Pinia is installed (e.g. while the router is built). */
+function getSessionStore(): ReturnType<typeof useGeneralStore> | null {
+  return getActivePinia() ? useGeneralStore() : null
+}
+
+/**
+ * Role names of the logged-in user. They are read from the store, so a `computed` that gates on
+ * them (banners, drawer entries) re-evaluates once the login has loaded the user; before that,
+ * from the copy `fetchUser` keeps in sessionStorage.
+ */
 function getRoleNames(): string[] {
+  const roles = getSessionStore()?.getUser?.roles
+  if (Array.isArray(roles) && roles.length > 0) {
+    return roles.map((role: { name: string }) => role.name)
+  }
   try {
     const stored = sessionStorage.getItem('userRoles')
     if (stored) return JSON.parse(stored)
@@ -92,7 +111,7 @@ export function getExtensionContext(): ExtensionContext {
     getConfig: () => config,
     getRoleNames,
     isFeatureEnabled: (featureId: string): boolean => {
-      const params = (appConfig.getCore()?.parameters ?? {}) as Record<string, any>
+      const params = (getAppParameters() ?? {}) as Record<string, any>
       const feature = params[featureId]
       if (feature && typeof feature === 'object' && 'enabled' in feature) {
         return Boolean(feature.enabled)
@@ -101,6 +120,7 @@ export function getExtensionContext(): ExtensionContext {
     },
     isViewAllowed: (viewId: string): boolean =>
       appIsViewAllowed(getRoleNames(), viewId),
+    getActiveSchema: (): string => getSessionStore()?.getSchemaName ?? '',
   }
 }
 
@@ -185,9 +205,20 @@ export function getMergedPremiumLocales(): PremiumLocaleMessages {
 export async function runPremiumInitialDataHooks(): Promise<void> {
   const ctx = getExtensionContext()
   await Promise.all(
-    enabledModules(ctx).map((m) =>
-      m.onInitialDataLoaded ? m.onInitialDataLoaded(ctx) : undefined,
-    ),
+    enabledModules(ctx).map((m) => Promise.resolve(m.onInitialDataLoaded?.(ctx))),
+  )
+}
+
+/**
+ * Runs the `onActiveSchemaChanged` hooks of the enabled modules and awaits them all. The core
+ * calls it from `setActiveSchema`, once the session already works on the new DAG.
+ */
+export async function runPremiumActiveSchemaChangedHooks(
+  schema: string,
+): Promise<void> {
+  const ctx = getExtensionContext()
+  await Promise.all(
+    enabledModules(ctx).map((m) => Promise.resolve(m.onActiveSchemaChanged?.(schema, ctx))),
   )
 }
 

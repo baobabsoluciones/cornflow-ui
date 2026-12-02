@@ -1,0 +1,117 @@
+<!--
+  DateFilterChip: the date filter of a list, with presets (today, last 7 days…) and a custom range
+  that asks for its first and last day without closing the menu.
+-->
+<template>
+  <FilterChip
+    v-bind="$attrs"
+    :label="label"
+    icon="mdi-calendar-blank-outline"
+    :value="modelValue"
+    :options="presetOptions"
+    :keep-open-value="customValue"
+    :menu-width="300"
+    @pick="emit('update:modelValue', $event)"
+  >
+    <template #after-options>
+      <div v-if="modelValue === customValue" class="date-filter__range">
+        <label class="date-filter__field">
+          <span class="date-filter__label">{{ fromLabel }}</span>
+          <CoreTextField
+            type="date"
+            size="small"
+            :model-value="from"
+            :max="to ?? undefined"
+            data-testid="date-filter-from"
+            @update:model-value="emit('update:from', String($event))"
+          />
+        </label>
+        <label class="date-filter__field">
+          <span class="date-filter__label">{{ toLabel }}</span>
+          <CoreTextField
+            type="date"
+            size="small"
+            :model-value="to"
+            :min="from ?? undefined"
+            data-testid="date-filter-to"
+            @update:model-value="emit('update:to', String($event))"
+          />
+        </label>
+      </div>
+    </template>
+  </FilterChip>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import CoreTextField from '@cornflow-ui/core/components/core/CoreTextField.vue'
+import FilterChip from '@cornflow-ui/core/components/core/filters/FilterChip.vue'
+import { formatDay } from '@cornflow-ui/core/utils/date'
+
+defineOptions({ name: 'CoreDateFilterChip', inheritAttrs: false })
+
+export interface DatePreset {
+  value: string
+  label: string
+}
+
+const props = withDefaults(
+  defineProps<{
+    label: string
+    /** Picked preset value. */
+    modelValue: string | null
+    presets: DatePreset[]
+    /** Preset that asks for a range; its days are `from` and `to` (YYYY-MM-DD). */
+    customValue?: string
+    from?: string | null
+    to?: string | null
+    fromLabel: string
+    toLabel: string
+  }>(),
+  { customValue: 'custom', from: null, to: null },
+)
+
+const emit = defineEmits<{
+  'update:modelValue': [value: unknown]
+  'update:from': [value: string]
+  'update:to': [value: string]
+}>()
+
+const { locale } = useI18n()
+
+/** The presets, with the custom one showing its range once both days are given. */
+const presetOptions = computed(() =>
+  props.presets.map((preset) => ({
+    value: preset.value,
+    title:
+      preset.value === props.customValue && props.from && props.to
+        ? `${formatDay(props.from, locale.value)} – ${formatDay(props.to, locale.value)}`
+        : preset.label,
+  })),
+)
+</script>
+
+<style scoped>
+.date-filter__range {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: calc(var(--spacing) * 2);
+  margin-top: calc(var(--spacing) * 1.5);
+  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 1)
+    calc(var(--spacing) * 1);
+  border-top: 1px solid var(--color-divider);
+}
+
+.date-filter__field {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 1);
+  min-width: 0;
+}
+
+.date-filter__label {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+</style>
