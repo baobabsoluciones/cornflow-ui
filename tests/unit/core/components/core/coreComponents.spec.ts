@@ -1,4 +1,4 @@
-import { describe, test, expect } from 'vitest'
+import { afterEach, beforeEach, describe, test, expect, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import CoreAlert from '@cornflow-ui/core/components/core/CoreAlert.vue'
@@ -681,5 +681,62 @@ describe('CoreSegmentedControl', () => {
   test('takes the soft look of a group switch', () => {
     const wrapper = mount(CoreSegmentedControl, { props: { modelValue: 'summary', options, variant: 'soft' } })
     expect(wrapper.classes()).toContain('core-segmented--soft')
+  })
+
+  describe('sliding pill', () => {
+    // jsdom has no layout: each option is laid out 100px wide, one after the other.
+    const layout: Record<string, PropertyDescriptor> = {
+      offsetWidth: { configurable: true, get: () => 100 },
+      offsetHeight: { configurable: true, get: () => 30 },
+      offsetTop: { configurable: true, get: () => 3 },
+      offsetLeft: {
+        configurable: true,
+        get(this: HTMLElement) {
+          return 3 + 100 * Array.from(this.parentElement?.querySelectorAll('[role="radio"]') ?? []).indexOf(this)
+        },
+      },
+    }
+    const saved = Object.fromEntries(
+      Object.keys(layout).map((key) => [key, Object.getOwnPropertyDescriptor(HTMLElement.prototype, key)]),
+    )
+
+    beforeEach(() => {
+      vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+        callback(0)
+        return 0
+      })
+      Object.defineProperties(HTMLElement.prototype, layout)
+    })
+
+    afterEach(() => {
+      for (const [key, descriptor] of Object.entries(saved)) {
+        if (descriptor) Object.defineProperty(HTMLElement.prototype, key, descriptor)
+        else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[key]
+      }
+      vi.unstubAllGlobals()
+    })
+
+    test('slides under the option picked in the soft look', async () => {
+      const wrapper = mount(CoreSegmentedControl, { props: { modelValue: 'summary', options, variant: 'soft' } })
+      await flushPromises()
+      const pill = () => wrapper.find('[data-testid="core-segmented-pill"]')
+      expect(wrapper.classes()).toContain('has-pill')
+      expect(pill().attributes('style')).toContain('translate(3px, 3px)')
+      expect(pill().attributes('style')).toContain('width: 100px')
+      expect(pill().classes()).toContain('is-placed')
+
+      await wrapper.setProps({ modelValue: 'changes' })
+      await flushPromises()
+      expect(pill().attributes('style')).toContain('translate(103px, 3px)')
+    })
+
+    test('is not drawn in the solid look nor with no option picked', async () => {
+      const solid = mount(CoreSegmentedControl, { props: { modelValue: 'summary', options } })
+      const none = mount(CoreSegmentedControl, { props: { modelValue: undefined, options, variant: 'soft' } })
+      await flushPromises()
+      expect(solid.find('[data-testid="core-segmented-pill"]').exists()).toBe(false)
+      expect(none.find('[data-testid="core-segmented-pill"]').exists()).toBe(false)
+      expect(none.classes()).not.toContain('has-pill')
+    })
   })
 })
