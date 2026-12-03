@@ -118,7 +118,6 @@ export const HISTORY_TOUR: Tour = {
       shownWith: 'history-row',
       reveal: 'history-detail',
     },
-    { key: 'newExecution', target: 'history-new-execution' },
   ],
 }
 
