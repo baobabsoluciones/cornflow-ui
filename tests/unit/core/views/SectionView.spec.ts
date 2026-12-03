@@ -160,7 +160,7 @@ vi.mock('@cornflow-ui/core/composables/useTableChanges', () => ({
 }))
 
 // ---- recalculation controller (premium-or-inert; SectionView consumes it via the registry) ----
-const mockRecalculationController = {
+const mockRecalculationController: any = {
   checkPlanDataAfterMasterDataChange: vi.fn(async () => undefined),
   runSolutionRecalculation: vi.fn(async () => undefined),
   buildRecalculationExecutionName: vi.fn(
@@ -301,6 +301,9 @@ const resetState = () => {
   mockRecalculationController.buildRecalculationExecutionName = vi.fn(
     (name?: string | null) => String(name ?? '') || 'Recalculated',
   )
+  delete mockRecalculationController.replanExecutionEdits
+  mockGeneralStoreState.frontendConfig = null
+  mockGeneralStoreState.getSchemaName = 'planning_a'
 
   Object.assign(mockCoreParams, {
     enableSolutionRecalculation: false,
@@ -603,6 +606,102 @@ describe('SectionView', () => {
       expect(vm.recalculationValidationError).toBe('boom')
     })
 
+  })
+
+  // -------------------------------------------------------------------------
+  // Replanning: the edits go to the premium module
+  // -------------------------------------------------------------------------
+  describe('replanning', () => {
+    const editedExecution = {
+      executionId: 'e1',
+      name: 'Plan week 45',
+      description: 'd',
+      config: { timeLimit: 60 },
+      instance: { data: { rows: [{ id: 1 }] } },
+      solution: { data: { out: [{ id: 1 }] } },
+    }
+
+    const turnReplanningOn = () => {
+      mockGeneralStoreState.frontendConfig = {
+        replanning: { planning_a: { exists: true, actions: ['none', 'rerun'] } },
+      }
+      mockRecalculationController.replanExecutionEdits = vi.fn(async () => true)
+      mockSectionConfig.sectionType.value = 'results'
+      mockGeneralStoreState.selectedExecution = editedExecution
+    }
+
+    test('the DAG with the block makes the data of the execution editable', () => {
+      turnReplanningOn()
+      const vm = createWrapper().vm as any
+      expect(vm.isReadOnlyDataSection).toBe(false)
+      expect(vm.isRecalculationSection).toBe(true)
+      expect(vm.saveButtonLabel).toBe('dataTable.pending.save')
+    })
+
+    test('saving hands the edits over and drops them once the user decided', async () => {
+      turnReplanningOn()
+      const vm = createWrapper().vm as any
+      vm.saveReview()
+      await flushPromises()
+
+      expect(vm.relaunchOpen).toBe(false)
+      expect(mockRecalculationController.replanExecutionEdits).toHaveBeenCalledWith(
+        expect.objectContaining({
+          executionId: 'e1',
+          instanceData: { rows: [{ id: 1 }] },
+          solutionData: { out: [{ id: 1 }] },
+          executionName: 'Plan week 45',
+          executionDescription: 'd',
+          executionConfig: { timeLimit: 60 },
+          summary: expect.any(String),
+        }),
+      )
+      expect(mockRecalculationController.runSolutionRecalculation).not.toHaveBeenCalled()
+      expect(mockTableChangesState.clearAllChanges).toHaveBeenCalled()
+    })
+
+    test('the edits stay pending when the user cancels', async () => {
+      turnReplanningOn()
+      mockRecalculationController.replanExecutionEdits = vi.fn(async () => false)
+      const vm = createWrapper().vm as any
+      vm.saveReview()
+      await flushPromises()
+
+      expect(mockRecalculationController.replanExecutionEdits).toHaveBeenCalled()
+      expect(mockTableChangesState.clearAllChanges).not.toHaveBeenCalled()
+    })
+
+    test('with the block and enableSolutionRecalculation, saving still replans', async () => {
+      turnReplanningOn()
+      mockCoreParams.enableSolutionRecalculation = true
+      const vm = createWrapper().vm as any
+      vm.saveReview()
+      await flushPromises()
+
+      expect(vm.relaunchOpen).toBe(false)
+      expect(mockRecalculationController.replanExecutionEdits).toHaveBeenCalled()
+    })
+
+    test('a DAG without the block relaunches as before', async () => {
+      turnReplanningOn()
+      mockGeneralStoreState.frontendConfig = null
+      mockCoreParams.enableSolutionRecalculation = true
+      const vm = createWrapper().vm as any
+      vm.saveReview()
+      await flushPromises()
+
+      expect(vm.relaunchOpen).toBe(true)
+      expect(vm.saveButtonLabel).toBe('dataTable.relaunch.action')
+      expect(mockRecalculationController.replanExecutionEdits).not.toHaveBeenCalled()
+    })
+
+    test('without a module that replans, the block alone keeps the data read-only', () => {
+      turnReplanningOn()
+      delete mockRecalculationController.replanExecutionEdits
+      const vm = createWrapper().vm as any
+      expect(vm.isReadOnlyDataSection).toBe(true)
+      expect(vm.isRecalculationSection).toBe(false)
+    })
   })
 
   // -------------------------------------------------------------------------
