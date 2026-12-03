@@ -28,7 +28,8 @@ Cornflow-UI follows a modular architecture organized into distinct functional ar
   - **New execution**, to the screen that creates one;
   - **Loaded execution**: the selected execution with its date and state. It opens the DAG's
     five latest executions (a dot in the colour of each state) to switch to, and "See full
-    history". Picking one loads it if needed and selects its tab, as "Load" does in the history.
+    history". Picking one loads it if needed, selects its tab and opens its default view, as
+    "Load" does in the history (see [Default view of an execution](#default-view-of-an-execution)).
     Its groups follow inside the same block; with none loaded, the block says what will show
     there;
   - the shared groups;
@@ -45,8 +46,37 @@ Cornflow-UI follows a modular architecture organized into distinct functional ar
   the user's roles and the active DAG.
 - **Location**: `components/AppDrawer.vue`, `components/app-drawer/DrawerGroup.vue` (a group
   and its pages), `components/app-drawer/DrawerExecutionList.vue`,
-  `composables/navigation/useDrawerSections.ts` (the groups and their scope) and
-  `composables/navigation/useDrawerExecutions.ts` (the loaded and latest executions).
+  `composables/navigation/useDrawerSections.ts` (the groups and their scope),
+  `composables/navigation/useDrawerExecutions.ts` (the loaded and latest executions) and
+  `composables/navigation/useExecutionLanding.ts` (the page a loaded execution opens on).
+
+### Default view of an execution
+
+Loading an execution, from the menu's selector or with "Load execution" in the history, and
+"See the result" once one is launched open a page of it:
+
+1. the page set by `executionDefaultView` in `core.parameters`: a route of the menu without its
+   leading slash (`'plan-summary'`), or a group of routes for its first page (`'results'`,
+   `'input-data'`);
+2. else, or when the menu does not offer that page, the first page of its results;
+3. else the first page of its input data; with neither, the user stays where they are.
+
+```ts
+parameters: {
+  executionDefaultView: 'plan-summary', // null (default): the first page of the results
+}
+```
+
+- **The pages are the menu's.** A page the user's role or the active DAG leaves out of the menu is
+  never opened. With several DAGs, each one may set its own in `schemaOverrides`.
+- **Without a solution** (queued, running, failed, infeasible…), the results are empty, so the
+  execution never opens on a page of its results: it opens the default view when that is outside
+  the results, else its input data.
+- **From a page of the execution** (its input data, its results and dashboards, an app section
+  with `requiresSelectedExecution`) the user stays on it, now with the other execution, so the same
+  table can be compared between executions. From any other page (the history, master data,
+  administration, the user settings) the default view opens.
+- An execution that fails to load opens no page; the error says so.
 
 ### Execution tab bar
 
@@ -213,6 +243,8 @@ TODAY · 21 OCT  3                                              SOLUTION   ✓ O
   (`configFields`, with their titles; a parameter fed by a frontend-automation table shows the name,
   not the id). The data rows follow `showExtraProjectExecutionColumns`: user name or full name,
   finish time, solver and time limit appear only where the app shows them.
+- **Load** (on the row or in the detail) loads the execution, selects its tab and opens its
+  default view (see [Default view of an execution](#default-view-of-an-execution)).
 - **Narrow screens** (under 860px): the list takes the whole width, and selecting an execution
   replaces it with the detail and a "Back to the list".
 
@@ -1431,6 +1463,7 @@ This file contains **internal application-specific configuration** that is part 
 | `executionSummary`            | `ExecutionSummaryResolver` \| `null` | The app's own summary of the loaded execution; `null` means the core's. See [Execution summary](#execution-summary) |
 | `executionsListEndpoint`      | `{ path, isExternal }` \| `null` | Endpoint of the executions list; `null` means Cornflow's `GET /execution/`. The `get_list` the backend declares for a DAG comes first (see [Execution endpoints](#execution-endpoints-optional)) |
 | `schemaLabels`                | `Record<string, string>` | Text of each DAG in the module selector, by DAG name. See [Several DAGs](#several-dags-in-one-application) |
+| `executionDefaultView`        | `string` \| `null` | Page a loaded execution opens on (a route of the side menu, or `'results'` / `'input-data'`); `null` means the first page of its results. See [Default view of an execution](#default-view-of-an-execution) |
 | `login`                       | `{ layout, subtitle, description }` | Sign-in page: `layout` is `'photo'` (default) or `'brand'`. See [Sign-in page](#sign-in-page) |
 
 #### showExtraProjectExecutionColumns

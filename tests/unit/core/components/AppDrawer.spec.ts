@@ -4,8 +4,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
-const { state, auth, snackbar, appConfig } = vi.hoisted(() => ({
+const { state, auth, snackbar, appConfig, landing } = vi.hoisted(() => ({
   state: { store: null as any, sections: [] as any[], executions: null as any, canCreate: true },
+  landing: { openSelectedExecution: vi.fn(async () => true) },
   auth: { logout: vi.fn() },
   snackbar: vi.fn(),
   appConfig: {
@@ -29,6 +30,9 @@ vi.mock('@cornflow-ui/core/composables/navigation/useDrawerSections', async (imp
 }))
 vi.mock('@cornflow-ui/core/composables/navigation/useDrawerExecutions', () => ({
   useDrawerExecutions: () => state.executions,
+}))
+vi.mock('@cornflow-ui/core/composables/navigation/useExecutionLanding', () => ({
+  useExecutionLanding: () => landing,
 }))
 
 import AppDrawer from '@cornflow-ui/core/components/AppDrawer.vue'
@@ -410,6 +414,28 @@ describe('AppDrawer', () => {
     items[1].click()
     await flushPromises()
     expect(state.executions.open).toHaveBeenCalledWith(expect.objectContaining({ id: 'e2' }))
+  })
+
+  test('the execution picked opens its default view, once it is loaded', async () => {
+    state.store.isDrawerPinned = true
+    ;({ wrapper } = await mountDrawer())
+    await wrapper.find('[data-testid="app-drawer-execution"]').trigger('click')
+    await flushPromises()
+    document.body.querySelectorAll<HTMLButtonElement>('.drawer-executions__item')[0].click()
+    await flushPromises()
+    expect(landing.openSelectedExecution).toHaveBeenCalledTimes(1)
+    expect(document.body.querySelector('[data-testid="drawer-executions"]')).toBeNull()
+  })
+
+  test('an execution that fails to load opens no page', async () => {
+    state.store.isDrawerPinned = true
+    state.executions.open.mockResolvedValue(false)
+    ;({ wrapper } = await mountDrawer())
+    await wrapper.find('[data-testid="app-drawer-execution"]').trigger('click')
+    await flushPromises()
+    document.body.querySelectorAll<HTMLButtonElement>('.drawer-executions__item')[0].click()
+    await flushPromises()
+    expect(landing.openSelectedExecution).not.toHaveBeenCalled()
   })
 
   test('log out asks first, then logs out and goes to sign in', async () => {
