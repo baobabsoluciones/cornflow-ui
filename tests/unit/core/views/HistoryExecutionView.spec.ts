@@ -10,6 +10,12 @@ import { HISTORY_TOUR } from '@cornflow-ui/core/composables/onboarding/tours'
 import { useTour } from '@cornflow-ui/core/composables/onboarding/useTour'
 import appConfig from '@/app/config'
 
+// Opening the default view after a load is useExecutionLanding's (see its spec).
+const landing = vi.hoisted(() => ({ openSelectedExecution: vi.fn(async () => true) }))
+vi.mock('@cornflow-ui/core/composables/navigation/useExecutionLanding', () => ({
+  useExecutionLanding: () => landing,
+}))
+
 // Mock CoreTitleView component
 vi.mock('@cornflow-ui/core/components/core/CoreTitleView.vue', () => ({
   default: {
@@ -458,6 +464,7 @@ describe('HistoryExecutionView', () => {
         expect(mockShowSnackbar).toHaveBeenCalledWith(
           'Execution loaded successfully',
         )
+        expect(landing.openSelectedExecution).toHaveBeenCalledTimes(1)
       })
 
       test('manages loading state correctly', async () => {
@@ -487,6 +494,7 @@ describe('HistoryExecutionView', () => {
           'Error loading execution',
           'error',
         )
+        expect(landing.openSelectedExecution).not.toHaveBeenCalled()
       })
 
       test('shows error message on exception', async () => {
@@ -503,6 +511,7 @@ describe('HistoryExecutionView', () => {
           'Error loading execution',
           'error',
         )
+        expect(landing.openSelectedExecution).not.toHaveBeenCalled()
       })
     })
 

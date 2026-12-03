@@ -28,6 +28,8 @@ import type {
   PremiumGlobalComponent,
   PremiumGlobalComponentSlot,
   PremiumLocaleMessages,
+  PremiumView,
+  PremiumViewSlot,
   MasterDataConfigContribution,
   ExecutionTab,
   EtlBackendOperations,
@@ -165,6 +167,19 @@ export function getPremiumGlobalComponents(
     .flatMap((m) => m.globalComponents ?? [])
     .filter((c) => c.slot === slot)
     .filter((c) => (c.isVisible ? c.isVisible(ctx) : true))
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+}
+
+/**
+ * §3.6 What the enabled modules mount in the zone `zone` of the core view `view`, filtered by
+ * visibility and sorted. The view renders them with `PremiumViewZone`.
+ */
+export function getPremiumViewSlots(view: PremiumView, zone: string): PremiumViewSlot[] {
+  const ctx = getExtensionContext()
+  return enabledModules(ctx)
+    .flatMap((m) => m.viewSlots ?? [])
+    .filter((s) => s.view === view && s.zone === zone)
+    .filter((s) => (s.isVisible ? s.isVisible(ctx) : true))
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
 }
 

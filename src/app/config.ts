@@ -314,6 +314,16 @@ const createAppConfig = () => ({
        */
       defaultView: 'history-execution',
 
+      /**
+       * Page an execution opens on once it is loaded from the side menu or the history, or viewed
+       * after launching it (route path segment of a page of the menu, e.g. 'plan-summary';
+       * 'results' or 'input-data' for the first page of that group). `null` means the first page
+       * of its results. An execution without a solution never opens on its results, and a user
+       * already on a page of the loaded execution stays on it. See README "Default view of an
+       * execution".
+       */
+      executionDefaultView: null as string | null,
+
       latestPlanConfig: {
         enableLatestPlan: false,
         showStarInTabBar: false,

@@ -43,6 +43,10 @@ test.describe('load an execution', () => {
 
     await expectSelected(page, execution.id, execution.name)
     await expect(executionTabs(page)).toHaveCount(start + 1)
+    await expect(
+      page,
+      'it opens the default view of the execution',
+    ).not.toHaveURL((url) => url.href.endsWith(HISTORY))
   })
 
   test('from its detail in the history', async ({ page, api, uat }) => {
@@ -109,6 +113,8 @@ test.describe('tabs of the loaded executions', () => {
     const start = await tabsAtStart(page)
     await loadFromHistoryRow(page, first.name)
     await expectSelected(page, first.id, first.name)
+    // Loading opens the execution's default view: back to the history for the second.
+    await openHistory(page)
     await loadFromHistoryRow(page, second.name)
     await expectSelected(page, second.id, second.name)
     await expect(executionTabs(page)).toHaveCount(start + 2)
@@ -136,6 +142,7 @@ test.describe('tabs of the loaded executions', () => {
     const start = await tabsAtStart(page)
     await loadFromHistoryRow(page, kept.name)
     await expectSelected(page, kept.id, kept.name)
+    await openHistory(page)
     await loadFromHistoryRow(page, closed.name)
     await expectSelected(page, closed.id, closed.name)
     await openExecutionView(page, 'input-data')

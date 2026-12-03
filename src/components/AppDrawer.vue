@@ -21,7 +21,7 @@
   - Narrow screens: pinned, it lies over the content with a scrim, and closes with the X.
 
   The groups and their pages come from `useDrawerSections`, the executions from
-  `useDrawerExecutions`.
+  `useDrawerExecutions`. Picking an execution opens its default view (`useExecutionLanding`).
 -->
 <template>
   <div
@@ -311,6 +311,7 @@ import {
   useDrawerExecutions,
   type DrawerExecution,
 } from '@cornflow-ui/core/composables/navigation/useDrawerExecutions'
+import { useExecutionLanding } from '@cornflow-ui/core/composables/navigation/useExecutionLanding'
 import { useSchemaSwitch } from '@cornflow-ui/core/composables/navigation/useSchemaSwitch'
 
 defineOptions({ name: 'CoreAppDrawer', inheritAttrs: false })
@@ -327,6 +328,7 @@ const router = useRouter()
 const { t } = useI18n()
 const { sections, canCreateExecution } = useDrawerSections()
 const executions = reactive(useDrawerExecutions())
+const { openSelectedExecution } = useExecutionLanding()
 const modules = reactive(useSchemaSwitch())
 
 const pinned = computed(() => Boolean(store.isDrawerPinned))
@@ -504,8 +506,11 @@ watch(selectorOpen, (open) => {
   if (open) executions.refresh()
 })
 
+/** Loads the execution picked and opens its default view (see useExecutionLanding). */
 async function openExecution(execution: DrawerExecution) {
-  if (await executions.open(execution)) selectorOpen.value = false
+  if (!(await executions.open(execution))) return
+  selectorOpen.value = false
+  if (await openSelectedExecution()) closeOnNarrow()
 }
 
 function goToHistory() {

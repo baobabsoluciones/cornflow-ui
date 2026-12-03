@@ -138,14 +138,31 @@ export interface PremiumGlobalComponent {
 export type PremiumLocaleMessages = Record<string /* lang */, Record<string, unknown>>
 
 
+/**
+ * Core views with zones premium modules can fill. `execution-history` (the history of executions)
+ * has these zones, each rendered with the execution as the `execution` prop
+ * (`HistoryExecution`):
+ * - `row-tags`: after the tags of an execution in the list (inside the row's button: no
+ *   interactive content);
+ * - `detail-tags`: after the tags of the selected execution, in its detail;
+ * - `detail-actions`: the quick actions next to the name of the selected execution, before
+ *   "delete".
+ */
+export type PremiumView =
+  | 'section-view'
+  | 'execution-data-view'
+  | 'create-execution-review'
+  | 'execution-history'
+
 /** §3.6 Contribution to a named zone of a core view (declarative registration, not Vue slots). */
 export interface PremiumViewSlot {
-  view: 'section-view' | 'execution-data-view' | 'create-execution-review'
-  /** Zone declared by the core view (e.g. 'header-actions', 'tab-indicators', 'extra-sections'). */
+  view: PremiumView
+  /** Zone declared by the core view (e.g. 'row-tags', 'detail-actions'). */
   zone: string
   component: Component
   isVisible?: (ctx: ExtensionContext) => boolean
   order?: number
+  /** Props of the component, on top of the ones the zone passes (the zone's win). */
   props?: Record<string, unknown>
 }
 

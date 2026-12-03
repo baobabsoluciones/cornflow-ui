@@ -1,7 +1,7 @@
 /**
  * What the backend tells the interface about each DAG of the user (`GET /external/frontend-config/`,
- * see the README): the load filters the ETL of each DAG asks for, and the endpoints the executions
- * of each DAG are read from.
+ * see the README): the load filters the ETL of each DAG asks for, the endpoints the executions
+ * of each DAG are read from, and the blocks premium modules read.
  */
 import {
   getLoadFilterFields,
@@ -42,6 +42,11 @@ export interface FrontendConfig {
   etl?: Record<string, FrontendConfigEtl>
   /** By DAG name (the `schema`). */
   executions?: Record<string, FrontendConfigExecutions>
+  /**
+   * The blocks premium modules read, by DAG name too (see `frontendConfigBlockOfDag` in
+   * `utils/frontendConfigOperations.ts`).
+   */
+  [block: string]: Record<string, unknown> | undefined
 }
 
 /**

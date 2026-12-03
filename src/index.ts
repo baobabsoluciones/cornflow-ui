@@ -30,6 +30,7 @@ export type {
   PremiumGlobalComponentSlot,
   PremiumGlobalComponent,
   PremiumLocaleMessages,
+  PremiumView,
   PremiumViewSlot,
   TableEditStrategy,
   EtlBackendOperations,

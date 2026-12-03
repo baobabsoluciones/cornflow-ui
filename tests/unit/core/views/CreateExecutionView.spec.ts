@@ -4,7 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@cornflow-ui/core/plugins/locales/en'
 
-const { draft, route, router, guard, store, snackbar, navigation } = vi.hoisted(() => ({
+const { draft, route, router, guard, store, snackbar, landing } = vi.hoisted(() => ({
   draft: {} as Record<string, any>,
   route: { query: {} as Record<string, string> },
   router: { push: vi.fn() },
@@ -12,10 +12,9 @@ const { draft, route, router, guard, store, snackbar, navigation } = vi.hoisted(
   store: {
     selectedExecution: null as any,
     setSelectedExecution: vi.fn(),
-    getConfigurations: { resultsData: {} },
   },
   snackbar: vi.fn(),
-  navigation: { items: [] as any[] },
+  landing: { openSelectedExecution: vi.fn(async () => true) },
 }))
 
 vi.mock('@cornflow-ui/core/composables/create-execution/useExecutionDraft', () => ({
@@ -28,8 +27,9 @@ vi.mock('vue-router', () => ({
 }))
 vi.mock('@cornflow-ui/core/stores/general', () => ({ useGeneralStore: () => store }))
 vi.mock('@cornflow-ui/core/services/SnackbarService', () => ({ showSnackbar: snackbar }))
-vi.mock('@cornflow-ui/core/services/FrontendAutomationService', () => ({
-  getNavigationItemsFromConfig: () => navigation.items,
+// Which page the execution opens on is useExecutionLanding's (see its spec).
+vi.mock('@cornflow-ui/core/composables/navigation/useExecutionLanding', () => ({
+  useExecutionLanding: () => landing,
 }))
 
 import CreateExecutionView from '@cornflow-ui/core/views/CreateExecutionView.vue'
@@ -113,7 +113,6 @@ describe('CreateExecutionView', () => {
     resetDraft()
     route.query = {}
     store.selectedExecution = null
-    navigation.items = []
     guard.leave = null
   })
 
@@ -244,34 +243,17 @@ describe('CreateExecutionView', () => {
     })
 
     describe('after launching', () => {
-      test('"view result" selects the execution and opens the first results page', async () => {
-        navigation.items = [{ title: 'Summary' }, { title: 'Plan', to: '/results/plan' }]
+      test('"view result" selects the execution and opens its default view', async () => {
         resetDraft({ launch: { executionId: 'exec-9' } })
         const wrapper = await mountView()
 
         panel(wrapper).vm.$emit('view')
 
         expect(store.setSelectedExecution).toHaveBeenCalledWith('exec-9')
-        expect(router.push).toHaveBeenCalledWith('/results/plan')
-      })
-
-      test('a results group without its own page opens its first page', async () => {
-        navigation.items = [{ title: 'Results', subPages: [{ to: '/results/kpis' }] }]
-        resetDraft({ launch: { executionId: 'exec-9' } })
-        const wrapper = await mountView()
-
-        panel(wrapper).vm.$emit('view')
-
-        expect(router.push).toHaveBeenCalledWith('/results/kpis')
-      })
-
-      test('without results pages it opens the output data', async () => {
-        resetDraft({ launch: { executionId: 'exec-9' } })
-        const wrapper = await mountView()
-
-        panel(wrapper).vm.$emit('view')
-
-        expect(router.push).toHaveBeenCalledWith('/output-data')
+        expect(landing.openSelectedExecution).toHaveBeenCalledTimes(1)
+        expect(store.setSelectedExecution.mock.invocationCallOrder[0]).toBeLessThan(
+          landing.openSelectedExecution.mock.invocationCallOrder[0],
+        )
       })
 
       test('"view result" does nothing until there is an execution', async () => {
@@ -280,7 +262,7 @@ describe('CreateExecutionView', () => {
         panel(wrapper).vm.$emit('view')
 
         expect(store.setSelectedExecution).not.toHaveBeenCalled()
-        expect(router.push).not.toHaveBeenCalled()
+        expect(landing.openSelectedExecution).not.toHaveBeenCalled()
       })
 
       test('"history" opens the history', async () => {

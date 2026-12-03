@@ -66,7 +66,7 @@ import ExitCreateExecutionDialog from '@cornflow-ui/core/components/create-execu
 import LaunchPanel from '@cornflow-ui/core/components/create-execution/LaunchPanel.vue'
 import { useExecutionDraft } from '@cornflow-ui/core/composables/create-execution/useExecutionDraft'
 import type { ExecutionDraft } from '@cornflow-ui/core/composables/create-execution/executionDraftStore'
-import { getNavigationItemsFromConfig } from '@cornflow-ui/core/services/FrontendAutomationService'
+import { useExecutionLanding } from '@cornflow-ui/core/composables/navigation/useExecutionLanding'
 import { showSnackbar } from '@cornflow-ui/core/services/SnackbarService'
 import { useGeneralStore } from '@cornflow-ui/core/stores/general'
 
@@ -77,6 +77,7 @@ const store = useGeneralStore()
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
+const { openSelectedExecution } = useExecutionLanding()
 
 // ── Layout ───────────────────────────────────────────────────────────────────
 
@@ -156,16 +157,12 @@ async function discardDraft() {
 
 // ── After launching ──────────────────────────────────────────────────────────
 
+/** Selects the launched execution and opens its default view, as loading one does. */
 function viewResult() {
   const id = draft.launch.executionId
   if (!id) return
   store.setSelectedExecution(id)
-  const results = getNavigationItemsFromConfig(
-    store.getConfigurations?.resultsData ?? {},
-    '/results',
-  )
-  const first = results.find((item: any) => item.to) ?? results[0]?.subPages?.[0]
-  router.push(first?.to ?? '/output-data')
+  void openSelectedExecution()
 }
 
 function goToHistory() {
