@@ -1336,7 +1336,12 @@ async function applyGroupEdits(
         config,
       )
       if (!withTempIds) continue
-      const preparedData = await resolveDisplayValuesToFkIds(withTempIds, config, loadTableDataForGroup)
+      const preparedData = await resolveDisplayValuesToFkIds(
+        withTempIds,
+        config,
+        loadTableDataForGroup,
+        { changedFields: Object.keys(rowChanges) },
+      )
       delete preparedData.id
       await repository.putItem(rowId, preparedData)
     }
@@ -1497,7 +1502,11 @@ async function applyAllEdits(
   if (!config?.put_item || !changes || Object.keys(changes).length === 0) return
   const items = normalizeGetListResponseToRows(await repository.getList(), config)
   const CONCURRENT_PUTS = 10
-  const putTasks: Array<{ rowId: string; merged: Record<string, any> }> = []
+  const putTasks: Array<{
+    rowId: string
+    merged: Record<string, any>
+    changedFields: string[]
+  }> = []
   for (const [rowId, rowChanges] of Object.entries(changes)) {
     const withTempIds = buildPutPayloadWithTempIds(
       rowId,
@@ -1507,10 +1516,12 @@ async function applyAllEdits(
       config,
     )
     if (!withTempIds) continue
-    putTasks.push({ rowId, merged: withTempIds })
+    putTasks.push({ rowId, merged: withTempIds, changedFields: Object.keys(rowChanges) })
   }
   const resolvedPayloads = await Promise.all(
-    putTasks.map(({ merged }) => resolveDisplayValuesToFkIds(merged, config, loadTableDataForSave)),
+    putTasks.map(({ merged, changedFields }) =>
+      resolveDisplayValuesToFkIds(merged, config, loadTableDataForSave, { changedFields }),
+    ),
   )
   for (const p of resolvedPayloads) delete p.id
   for (let i = 0; i < putTasks.length; i += CONCURRENT_PUTS) {

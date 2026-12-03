@@ -1729,19 +1729,40 @@ async function resolveDependentFieldFkId(
   delete result[fieldKey]
 }
 
+export interface ResolveDisplayValuesOptions {
+  /**
+   * Fields the user changed in this row. When given, only the joined display
+   * fields in this set are resolved to FK ids; the other joined display fields
+   * are dropped from the payload and their FKs are sent as stored. Leave it
+   * out for new rows, where every joined display field is resolved.
+   */
+  changedFields?: Iterable<string>
+}
+
+/**
+ * Turns the joined display fields of a row (`isDependentField` + `joinFrom`)
+ * into the FK values the API expects, and drops the display fields from the
+ * payload.
+ */
 export async function resolveDisplayValuesToFkIds(
   payload: Record<string, any>,
   tableConfig: any,
   loadTableData: (tableName: string) => Promise<any[]>,
+  options: ResolveDisplayValuesOptions = {},
 ): Promise<Record<string, any>> {
   const properties = getListResponseRowProperties(tableConfig)?.properties
   if (!properties) return { ...payload }
 
   const result = { ...payload }
+  const changedFields = options.changedFields ? new Set(options.changedFields) : null
 
   for (const [fieldKey, prop] of Object.entries(properties)) {
     const p = prop
     if (!p?.joinFrom || !p?.isDependentField) continue
+    if (changedFields && !changedFields.has(fieldKey)) {
+      delete result[fieldKey]
+      continue
+    }
     await resolveDependentFieldFkId(result, fieldKey, p, properties, loadTableData)
   }
   return result
