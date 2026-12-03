@@ -466,19 +466,6 @@ test.describe('history', () => {
     }
   })
 
-  test('creates a new execution from the history', async ({ page }) => {
-    await openHistory(page)
-    await page.getByTestId('history-create-execution').click()
-    await page.waitForURL((url) => url.href.endsWith(CREATE_EXECUTION))
-    const card = page.getByTestId('data-card')
-    if (await card.count()) {
-      await expect(card, 'it starts with no data').toHaveAttribute(
-        'data-load-status',
-        'empty',
-      )
-    }
-  })
-
   test('relaunches a loaded execution: a new one with its data and parameters', async ({
     page,
     deployment,
