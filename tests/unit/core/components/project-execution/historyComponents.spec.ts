@@ -1,6 +1,7 @@
-import { describe, test, expect, vi, beforeEach } from 'vitest'
+import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
+import { defineComponent, h } from 'vue'
 
 const { store } = vi.hoisted(() => ({
   store: { appConfig: { parameters: {} as Record<string, any> } },
@@ -12,6 +13,8 @@ vi.mock('@cornflow-ui/core/stores/general', () => ({
 import ExecutionDetailHeader from '@cornflow-ui/core/components/project-execution/ExecutionDetailHeader.vue'
 import ExecutionListItem from '@cornflow-ui/core/components/project-execution/ExecutionListItem.vue'
 import ExecutionStateBadge from '@cornflow-ui/core/components/project-execution/ExecutionStateBadge.vue'
+import { registerPremiumModules } from '@cornflow-ui/core/plugins/extensions'
+import type { PremiumModule } from '@cornflow-ui/core/types/extension'
 
 const i18n = createI18n({
   legacy: false,
@@ -230,5 +233,77 @@ describe('ExecutionDetailHeader', () => {
         'back',
       ]),
     )
+  })
+})
+
+describe('premium zones of the history', () => {
+  /** A module tag that shows only for the execution `e1`, with the execution's name. */
+  const ModuleTag = defineComponent({
+    props: { execution: { type: Object, required: true }, tone: String },
+    setup: (props) => () =>
+      (props.execution as { id: string }).id === 'e1'
+        ? h(
+            'span',
+            { class: 'module-tag', 'data-tone': props.tone },
+            `Tag of ${(props.execution as { name: string }).name}`,
+          )
+        : null,
+  })
+  const ModuleAction = defineComponent({
+    props: { execution: { type: Object, required: true } },
+    setup: () => () => h('button', { class: 'module-action' }, 'Module action'),
+  })
+  const moduleWithZones: PremiumModule = {
+    id: 'zones',
+    viewSlots: [
+      { view: 'execution-history', zone: 'row-tags', component: ModuleTag, props: { tone: 'info' } },
+      { view: 'execution-history', zone: 'detail-tags', component: ModuleTag },
+      { view: 'execution-history', zone: 'detail-actions', component: ModuleAction },
+    ],
+  }
+
+  afterEach(() => registerPremiumModules([]))
+
+  test('a row shows the tags a module adds, with the execution', () => {
+    registerPremiumModules([moduleWithZones])
+    const wrapper = mount(ExecutionListItem, {
+      props: { execution: execution() },
+      global,
+    })
+    const tag = wrapper.find('.execution-row__line .module-tag')
+    expect(tag.text()).toBe('Tag of Plan week 43')
+    expect(tag.attributes('data-tone')).toBe('info')
+  })
+
+  test('the detail shows the tags and the actions a module adds', () => {
+    registerPremiumModules([moduleWithZones])
+    const wrapper = mount(ExecutionDetailHeader, {
+      props: { execution: execution() },
+      global,
+    })
+    expect(wrapper.find('.execution-detail-header__tags .module-tag').text()).toBe(
+      'Tag of Plan week 43',
+    )
+    expect(
+      wrapper.find('.execution-detail-header__title-row .module-action').exists(),
+    ).toBe(true)
+  })
+
+  test('without modules the detail has no tags line', () => {
+    const wrapper = mount(ExecutionDetailHeader, {
+      props: { execution: execution() },
+      global,
+    })
+    expect(wrapper.find('.execution-detail-header__tags').exists()).toBe(false)
+    expect(wrapper.find('.module-action').exists()).toBe(false)
+  })
+
+  test('a disabled module adds nothing', () => {
+    registerPremiumModules([{ ...moduleWithZones, isEnabled: () => false }])
+    const wrapper = mount(ExecutionListItem, {
+      props: { execution: execution() },
+      global,
+    })
+    expect(wrapper.find('.module-tag').exists()).toBe(false)
   })
 })
