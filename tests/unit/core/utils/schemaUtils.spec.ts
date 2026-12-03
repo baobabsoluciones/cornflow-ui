@@ -942,6 +942,42 @@ describe('resolveDisplayValuesToFkIds', () => {
     const out = await resolveDisplayValuesToFkIds({ factoria: '' }, tableConfig, loadTableData)
     expect(out.factoria_id).toBeNull()
   })
+  test('with changedFields, keeps the stored FK of an unchanged display field', async () => {
+    const out = await resolveDisplayValuesToFkIds(
+      { factoria_id: 42, factoria: 'Factoria Uno', plain: 'y' },
+      tableConfig,
+      loadTableData,
+      { changedFields: ['plain'] },
+    )
+    expect(out).toEqual({ factoria_id: 42, plain: 'y' })
+  })
+  test('with changedFields, keeps the stored FK when the display field is empty', async () => {
+    const out = await resolveDisplayValuesToFkIds(
+      { factoria_id: 42, factoria: null },
+      tableConfig,
+      loadTableData,
+      { changedFields: [] },
+    )
+    expect(out).toEqual({ factoria_id: 42 })
+  })
+  test('with changedFields, resolves a changed display field', async () => {
+    const out = await resolveDisplayValuesToFkIds(
+      { factoria_id: 42, factoria: 'Factoria Uno' },
+      tableConfig,
+      loadTableData,
+      { changedFields: ['factoria'] },
+    )
+    expect(out).toEqual({ factoria_id: 7 })
+  })
+  test('with changedFields, sends a changed FK as edited', async () => {
+    const out = await resolveDisplayValuesToFkIds(
+      { factoria_id: 9, factoria: 'Factoria Uno' },
+      tableConfig,
+      loadTableData,
+      { changedFields: ['factoria_id'] },
+    )
+    expect(out).toEqual({ factoria_id: 9 })
+  })
 })
 
 // ─── getExecutionConfigFromSchemaConfig ──────────────────────────────────────
