@@ -1097,6 +1097,49 @@ describe('SectionView', () => {
       expect(mockRepoInstance.createItem).toHaveBeenCalled()
     })
 
+    test('sends the stored FK of a joined column the user did not edit', async () => {
+      mockTableChangesState.modifiedTableKeys.value = ['table_1']
+      mockTableChangesState.getPendingDeletes.mockReturnValue([])
+      mockTableChangesState.getPendingCreates.mockReturnValue([])
+      mockTableChangesState.getChangesForTable.mockReturnValue({
+        '80': { minutes: { newValue: 15 } },
+      })
+      mockSectionConfig.currentConfiguration.value = {
+        table_1: {
+          title: 'T',
+          put_item: {},
+          get_list: {
+            response_schema: {
+              type: 'array',
+              items: {
+                properties: {
+                  origin_building_code: { columnsToJoin: ['origin_building'] },
+                  origin_building: { joinFrom: 'buildings.name', isDependentField: true },
+                  minutes: { type: 'integer' },
+                },
+              },
+            },
+          },
+        },
+      }
+      mockRepoInstance.getList = vi.fn(async () => [
+        { id: 80, origin_building_code: 19, origin_building: 'North', minutes: 10 },
+      ])
+      const vm = createWrapper().vm as any
+      for (const inst of mockTableDataInstances) {
+        inst.loadTableData = vi.fn(async () => [
+          { id: 4, building_code: 19, name: 'North' },
+          { id: 19, building_code: 7, name: 'South' },
+        ])
+      }
+      await vm.saveAllMasterTableChanges()
+      await flushPromises()
+      expect(mockRepoInstance.putItem).toHaveBeenCalledWith('80', {
+        origin_building_code: 19,
+        minutes: 15,
+      })
+    })
+
     test('skips keys without config', async () => {
       mockTableChangesState.modifiedTableKeys.value = ['ghost']
       mockSectionConfig.currentConfiguration.value = {
