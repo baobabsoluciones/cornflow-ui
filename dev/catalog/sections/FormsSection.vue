@@ -146,6 +146,17 @@
     </CatalogBlock>
 
     <CatalogBlock
+      name="CoreRadioGroup"
+      api="v-model · options ({ value, label, description, icon, disabled }) · label · disabled"
+      column
+    >
+      <span class="caption">Picked · {{ action }}</span>
+      <CoreRadioGroup v-model="action" label="What to do with the changes" :options="actions" />
+      <span class="caption">Disabled</span>
+      <CoreRadioGroup :model-value="action" :options="actions" disabled />
+    </CatalogBlock>
+
+    <CatalogBlock
       name="CoreMultiSelect"
       api="v-model (list) · options ({ value, label }) · placeholder · searchPlaceholder · noMatchesText · clearText · invalid · disabled"
     >
@@ -183,6 +194,7 @@ import { ref } from 'vue'
 import CoreButton from '@cornflow-ui/core/components/core/CoreButton.vue'
 import CoreCheckbox from '@cornflow-ui/core/components/core/CoreCheckbox.vue'
 import CoreMultiSelect from '@cornflow-ui/core/components/core/CoreMultiSelect.vue'
+import CoreRadioGroup from '@cornflow-ui/core/components/core/CoreRadioGroup.vue'
 import CoreSegmentedControl from '@cornflow-ui/core/components/core/CoreSegmentedControl.vue'
 import CoreSelect from '@cornflow-ui/core/components/core/CoreSelect.vue'
 import CoreSwitch from '@cornflow-ui/core/components/core/CoreSwitch.vue'
@@ -198,6 +210,13 @@ const views = [
   { value: 'summary', label: 'Summary' },
   { value: 'side', label: 'Side by side' },
   { value: 'changes', label: 'Changes', count: 6 },
+]
+const action = ref('recalculate')
+const actions = [
+  { value: 'save', label: 'Only save', description: 'The KPIs and checks no longer match the data' },
+  { value: 'recalculate', label: 'Recalculate the KPIs', description: 'Without solving the model' },
+  { value: 'run', label: 'Run the model again', description: 'Takes longer', icon: 'mdi-play' },
+  { value: 'other', label: 'Not available', disabled: true },
 ]
 const group = ref('input')
 const groups = [
