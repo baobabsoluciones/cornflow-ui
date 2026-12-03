@@ -1,6 +1,6 @@
 <!--
   ExecutionListItem: one execution in the history list. First line: state icon, name, its "current
-  plan" and "replanning" tags, description and time. Second line: solution state · user · solver ·
+  plan" and "replanning" tags and the ones premium modules add (`row-tags`), description and time. Second line: solution state · user · solver ·
   duration. Loading it and downloading its Excel are at hand on the row (on hover, or always with
   `actionsAlways`).
 -->
@@ -41,6 +41,11 @@
             icon="mdi-star"
             :label="$t('latestPlan.chip.current')"
             data-testid="history-row-current-plan"
+          />
+          <PremiumViewZone
+            view="execution-history"
+            zone="row-tags"
+            :props="{ execution }"
           />
           <span
             v-if="execution.description"
@@ -107,6 +112,7 @@ import { computed } from 'vue'
 import CoreBadge from '@cornflow-ui/core/components/core/CoreBadge.vue'
 import CoreButton from '@cornflow-ui/core/components/core/CoreButton.vue'
 import CoreIcon from '@cornflow-ui/core/components/core/CoreIcon.vue'
+import PremiumViewZone from '@cornflow-ui/core/components/PremiumViewZone.vue'
 import ExecutionStateBadge from '@cornflow-ui/core/components/project-execution/ExecutionStateBadge.vue'
 import {
   formatDuration,

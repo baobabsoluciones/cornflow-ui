@@ -1,6 +1,7 @@
 <!--
   ExecutionDetailHeader: the top of an execution's detail: the name with its quick actions (mark as
-  current plan, delete), its tags and description, the execution and solution states with their
+  current plan, the ones premium modules add in `detail-actions`, delete), its tags (with the ones
+  of `detail-tags`) and description, the execution and solution states with their
   explanation, the server's message when it failed, and the main actions (load, download Excel).
 -->
 <template>
@@ -28,6 +29,11 @@
         data-testid="history-detail-set-current"
         @click="emit('set-current-plan')"
       />
+      <PremiumViewZone
+        view="execution-history"
+        zone="detail-actions"
+        :props="{ execution }"
+      />
       <CoreButton
         variant="icon"
         size="small"
@@ -41,7 +47,7 @@
       />
     </div>
 
-    <div v-if="currentPlan || replanning" class="execution-detail-header__tags">
+    <div v-if="showTags" class="execution-detail-header__tags">
       <CoreBadge
         v-if="currentPlan"
         tone="warning"
@@ -56,6 +62,11 @@
         icon="mdi-calendar-sync"
         :label="$t('executionTable.replanning')"
         data-testid="history-detail-replanning"
+      />
+      <PremiumViewZone
+        view="execution-history"
+        zone="detail-tags"
+        :props="{ execution }"
       />
     </div>
 
@@ -125,6 +136,8 @@ import CoreBadge from '@cornflow-ui/core/components/core/CoreBadge.vue'
 import CoreButton from '@cornflow-ui/core/components/core/CoreButton.vue'
 import CoreIcon from '@cornflow-ui/core/components/core/CoreIcon.vue'
 import ExecutionStateBadge from '@cornflow-ui/core/components/project-execution/ExecutionStateBadge.vue'
+import PremiumViewZone from '@cornflow-ui/core/components/PremiumViewZone.vue'
+import { getPremiumViewSlots } from '@cornflow-ui/core/plugins/extensions'
 import type { HistoryExecution } from '@cornflow-ui/core/composables/project-execution/useExecutionDetails'
 import { FAILED_STATES } from '@cornflow-ui/core/utils/executionStates'
 
@@ -161,6 +174,17 @@ const emit = defineEmits<{
 }>()
 
 const replanning = computed(() => props.execution.config?.replanning === true)
+
+/**
+ * The tags line shows while it has a tag of the core or a module fills `detail-tags`; a module's
+ * tag that does not apply to the execution renders nothing, and the line hides when empty (CSS).
+ */
+const showTags = computed(
+  () =>
+    props.currentPlan ||
+    replanning.value ||
+    getPremiumViewSlots('execution-history', 'detail-tags').length > 0,
+)
 
 /** What the server said about a failed execution. */
 const errorMessage = computed(() =>
@@ -220,6 +244,10 @@ const errorMessage = computed(() =>
   display: flex;
   flex-wrap: wrap;
   gap: calc(var(--spacing) * 2);
+}
+
+.execution-detail-header__tags:empty {
+  display: none;
 }
 
 .execution-detail-header__description {
