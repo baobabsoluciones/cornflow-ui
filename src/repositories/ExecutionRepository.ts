@@ -515,22 +515,44 @@ export default class ExecutionRepository {
   }
 
   async uploadSolutionData(executionId: string, solutionData: any) {
+    return this.updateExecution(executionId, { data: solutionData })
+  }
+
+  /**
+   * Updates an execution (`PUT`, on the `put_detail` endpoint of the DAG): its solution (`data`)
+   * and, with `instance_id`, the instance it points at.
+   */
+  async updateExecution(
+    executionId: string,
+    changes: { data?: any; instance_id?: string },
+  ) {
     const endpoint = executionEndpoint('put_detail', executionId)
-    const response = await client.put(
-      endpoint.path,
-      { data: solutionData },
-      {},
-      endpoint.isExternal,
-    )
+    const response = await client.put(endpoint.path, changes, {}, endpoint.isExternal)
     if (response.status < 200 || response.status >= 300) {
       throw new Error(
-        getApiErrorMessageFromContent(
-          response.content,
-          'Error uploading solution data',
-        ),
+        getApiErrorMessageFromContent(response.content, 'Error updating the execution'),
       )
     }
     return response.content
+  }
+
+  /**
+   * Runs the model again on an execution, with its instance and `config`
+   * (`POST /execution/{id}/relaunch/`). `schema` is the DAG of the execution, which a deployment
+   * closed to the DAGs of each user asks for.
+   */
+  async relaunchExecution(executionId: string, config: any, schema: string): Promise<void> {
+    const response = await client.post(
+      `/execution/${executionId}/relaunch/`,
+      { config: config ?? {}, schema },
+      {},
+      false,
+    )
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(
+        getApiErrorMessageFromContent(response.content, 'Error relaunching the execution'),
+      )
+    }
   }
 
   async deleteExecution(id: string) {
