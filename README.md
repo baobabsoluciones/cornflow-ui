@@ -247,6 +247,8 @@ TODAY · 21 OCT  3                                              SOLUTION   ✓ O
   default view (see [Default view of an execution](#default-view-of-an-execution)).
 - **Narrow screens** (under 860px): the list takes the whole width, and selecting an execution
   replaces it with the detail and a "Back to the list".
+- **Premium modules** add their own tags and actions with `viewSlots` on the
+  `execution-history` view (see [Zones of the execution history](#zones-of-the-execution-history)).
 
 - **Search**: keeps the executions whose name or description contains the text.
 - **Table filters** (`executionFilters`, see below): one chip each, always there.
@@ -267,6 +269,32 @@ The chips are generic components (`components/core/filters/`: `FilterChip`, `Dat
 `components/project-execution/` (`ExecutionList`, `ExecutionListItem`, `ExecutionDetailHeader`,
 `ExecutionStateBadge`), and what they show of an execution comes from
 `composables/project-execution/useExecutionDetails.ts`.
+
+#### Zones of the execution history
+
+A premium module marks executions in the history, or adds an action to them, with `viewSlots` on
+the view `execution-history`. Each component of a zone gets the execution as its `execution` prop
+(`HistoryExecution`, see `useExecutionDetails.ts`) plus the slot's own `props`, and decides by
+itself whether it shows for that execution:
+
+| Zone             | Where                                                              |
+| ---------------- | ------------------------------------------------------------------ |
+| `row-tags`       | A row of the list, after its tags. Inside the row's button: tags only, nothing interactive |
+| `detail-tags`    | The detail, after the tags of the selected execution               |
+| `detail-actions` | The detail, the quick actions next to the name, before delete      |
+
+```ts
+const myModule: PremiumModule = {
+  id: 'my-module',
+  viewSlots: [
+    { view: 'execution-history', zone: 'row-tags', component: MyTag, props: { size: 'small' } },
+    { view: 'execution-history', zone: 'detail-actions', component: MyAction },
+  ],
+}
+```
+
+The zones are rendered by `components/PremiumViewZone.vue`, which any core view can use for zones
+of its own; `getPremiumViewSlots(view, zone)` (`plugins/extensions.ts`) lists what fills one.
 
 ### Execution history filters (optional)
 
@@ -446,6 +474,58 @@ Implementation: `utils/executionEndpoints.ts` (`resolveExecutionEndpoint`),
 declared with `schemas` only offers its rows on those DAGs). A DAG switch loads the options again:
 a filter keeps its value while the new DAG still offers it, and goes back to "All" otherwise. A DAG
 can declare its own filters, or none, in `schemaOverrides` (see [Several DAGs in one application](#several-dags-in-one-application)).
+
+### Blocks of premium modules in the frontend config
+
+`GET /external/frontend-config/` can also carry blocks that premium modules read, indexed by DAG
+name like `etl` and `executions`. Each block declares the operations the backend offers the
+user, with the conventions of frontend automation:
+
+```json
+{
+  "items": {
+    "dag_a": {
+      "exists": true,
+      "get_list": {
+        "url": "/external/items/history/",
+        "method": "GET",
+        "schema_arg": "schema",
+        "parameters": [
+          {
+            "name": "start_date", "type": "string", "format": "date", "is_filter": true,
+            "filter_info": { "filters_on": "start_date", "filter_type": "datetime_gte", "symmetric": "end_date" }
+          },
+          {
+            "name": "end_date", "type": "string", "format": "date", "is_filter": true,
+            "filter_info": { "filters_on": "end_date", "filter_type": "datetime_lte", "symmetric": "start_date" }
+          }
+        ],
+        "response_detail_fields": {
+          "type": "object",
+          "properties": {
+            "created": { "type": "string", "format": "date-time", "title": { "en": "Created", "es": "Creado" } }
+          }
+        }
+      },
+      "post_item": { "url": "/external/items/", "method": "POST" }
+    }
+  }
+}
+```
+
+| Attribute                | What it is                                                                       |
+| ------------------------ | -------------------------------------------------------------------------------- |
+| `url`, `method`          | The endpoint, under `/external` (with or without that prefix), and its method     |
+| `schema_arg`             | The query argument that carries the DAG; `null` or absent when none is sent       |
+| `parameters`             | Query parameters as in frontend automation (`is_filter`, `filter_info`)          |
+| `response_detail_fields` | JSON schema of the fields the answer adds, each with a `type`, an optional `format` and a `title` (text or by language) |
+
+An operation the user's role does not have is left out of the block or comes as `null`.
+`utils/frontendConfigOperations.ts` reads these conventions for the modules:
+`frontendConfigBlockOfDag` (the block of a DAG), `isFrontendConfigOperation`,
+`resolveFrontendConfigRequest` (the method, the path for the API client and the query, with the
+DAG in `schema_arg`), `detailFieldsOf` and `dateRangeFilterOf` (the `datetime_gte`/`datetime_lte`
+pair of a list). What each block means is up to the module that reads it.
 
 ### Create execution
 
