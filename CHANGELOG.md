@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.5.3] - 03-12-2026
+
+### Fixed
+- **"Save all" sends the stored FK of joined columns the user did not edit**  
+  - Every FK of an edited row was rebuilt from its joined display value, even when only another column changed. An FK that holds a business key instead of the referenced row's `id` went out with the `id`: the backend rejected the row, or saved it pointing to another reference
+  - Edited rows resolve only the joined display fields in their changes (`resolveDisplayValuesToFkIds` takes `changedFields`); the rest of the FKs go out as stored. New rows still resolve them all
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #306
+
 ## [3.5.2] - 16-10-2026
 
 ### Fixed
