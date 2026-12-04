@@ -105,18 +105,15 @@ When set to `false`, the feature is completely disabled:
 
 #### Foreign key handling
 
-When overwriting master tables, the system automatically handles foreign key relationships defined in the frontend-automation schema:
+Master tables read their foreign key relationships from the frontend-automation schema:
 
-- **`columns_to_join`**: Foreign key fields that reference other tables
-- **`join_from`**: Display fields that show human-readable values
+- **`columns_to_join`**: on a foreign key field, the display fields joined from the referenced table
+- **`join_from`**: on a display field, the `<table>.<column>` it shows
+- **`join_key`** (optional): on a foreign key field, the `<table>.<column>` of the referenced table the foreign key holds. Without it, the foreign key holds the referenced row's `id`
 
-The system:
+The table shows each display field from the referenced row whose `join_key` column (or `id`) equals the foreign key. When a row is created or a reference is changed (form, "Save all", Excel upload, overwriting a master table), the display value is looked up in the referenced table and the foreign key gets that row's `join_key` column (or `id`). Only the foreign key is sent to the backend, not the display fields. On an edited row, the foreign keys whose display fields the user did not change are sent as stored.
 
-1. Detects dependent fields (`isDependentField: true`) in the uploaded data
-2. Resolves display values to their corresponding foreign key IDs
-3. Sends only the foreign key IDs to the backend (not the display fields)
-
-Example schema with foreign keys:
+Example schema with a foreign key that holds the `id`:
 
 ```json
 {
@@ -137,6 +134,24 @@ When uploading data with `factoria_nombre = "Factory A"`, the system:
 2. Gets the corresponding `id`
 3. Sends `factoria_id = 123` to the backend
 4. Removes `factoria_nombre` from the payload
+
+Example schema with a foreign key that holds a business key of the referenced table:
+
+```json
+{
+  "origin_building_code": {
+    "type": "integer",
+    "columns_to_join": ["origin_building"],
+    "join_key": "buildings.building_code"
+  },
+  "origin_building": {
+    "type": "string",
+    "join_from": "buildings.name"
+  }
+}
+```
+
+Here `origin_building = "North"` sends the `building_code` of the "North" row, and a stored `origin_building_code = 19` shows the name of the building whose `building_code` is 19.
 
 #### Implementation details
 

@@ -484,7 +484,7 @@
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useTableChanges } from '@cornflow-ui/core/composables/useTableChanges'
-import { parseJoinFrom } from '@cornflow-ui/core/utils/schemaUtils'
+import { findJoinedRowByFkValue, parseJoinFrom } from '@cornflow-ui/core/utils/schemaUtils'
 import { resolveTitle } from '@cornflow-ui/core/utils/i18nUtils'
 import CoreConfirmDialog from '@cornflow-ui/core/components/core/table/CoreConfirmDialog.vue'
 import PendingChangeFieldInput from '@cornflow-ui/core/components/core/PendingChangeFieldInput.vue'
@@ -707,12 +707,7 @@ const getCreateFieldDisplayValue = (create: { data: Record<string, any> }, heade
   if (!joinInfo) return val
   const tableRows = props.tableData?.[joinInfo.table]
   if (!Array.isArray(tableRows)) return val
-  const fkField = (header as any).foreignKeyField
-  const refRow = tableRows.find(
-    (r: any) =>
-      String(r?.id) === String(fkId) ||
-      (fkField && String(r?.[fkField]) === String(fkId)),
-  )
+  const refRow = findJoinedRowByFkValue(tableRows, header, fkId)
   return refRow && joinInfo.field in refRow ? refRow[joinInfo.field] : val
 }
 

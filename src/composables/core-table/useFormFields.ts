@@ -17,7 +17,7 @@ import { ref, computed } from 'vue'
 import type { Ref, ComputedRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getFieldValidationRules } from '@cornflow-ui/core/utils/validationRules'
-import { parseJoinFrom } from '@cornflow-ui/core/utils/schemaUtils'
+import { getFkJoinKeyColumn, parseJoinFrom } from '@cornflow-ui/core/utils/schemaUtils'
 import { resolveTitleWithLocale } from '@cornflow-ui/core/utils/i18nUtils'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -51,6 +51,8 @@ export interface FieldConfig {
   isDependentField?: boolean
   isMainSelector?: boolean
   columnsToJoin?: string[]
+  /** On an FK: `"<table>.<column>"` of the referenced column it holds, when that is not `id`. */
+  joinKey?: string
   joinFrom?: string
   foreignKeyField?: string
   hidden?: boolean
@@ -420,9 +422,12 @@ export function useFormFields(props: UseFormFieldsProps) {
     const matchingItem = tableRows.find((item) => item[joinInfo.field] === newValue)
     if (!matchingItem) return formData
 
-    formData[foreignKeyField] = matchingItem[foreignKeyField] ?? matchingItem.id
-
     const foreignKeyFieldConfig = fields[foreignKeyField]
+    const joinKeyColumn = getFkJoinKeyColumn(foreignKeyFieldConfig)
+    formData[foreignKeyField] = joinKeyColumn
+      ? matchingItem[joinKeyColumn]
+      : (matchingItem[foreignKeyField] ?? matchingItem.id)
+
     if (foreignKeyFieldConfig?.columnsToJoin) {
       updateColumnsFromMatch(formData, fields, foreignKeyFieldConfig.columnsToJoin, matchingItem, changedFieldKey)
     }
@@ -437,7 +442,8 @@ export function useFormFields(props: UseFormFieldsProps) {
     changedField: any,
     tableRows: any[],
   ): Record<string, any> => {
-    const matchingItem = tableRows.find((item) => item.id === newValue)
+    const keyColumn = getFkJoinKeyColumn(changedField) ?? 'id'
+    const matchingItem = tableRows.find((item) => item[keyColumn] === newValue)
     if (matchingItem) {
       updateColumnsFromMatch(formData, fields, changedField.columnsToJoin, matchingItem)
     }

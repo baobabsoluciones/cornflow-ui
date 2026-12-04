@@ -78,6 +78,24 @@ describe('convertDefinitionToSchema', () => {
     expect(schema.properties.factoria.isDependentField).toBe(true)
     expect(schema.properties.factoria.foreignKeyField).toBe('factoria_id')
     expect(schema.properties.factoria.valueNone).toEqual({ title: { en: 'ALL' } })
+    expect(schema.properties.factoria_id.joinKey).toBeUndefined()
+    expect(schema.properties.factoria.foreignKeyJoinKey).toBeUndefined()
+  })
+
+  test('carries join_key to the FK and to its joined display fields', () => {
+    const schema = convertDefinitionToSchema({
+      properties: {
+        origin_code: {
+          type: 'integer',
+          columns_to_join: ['origin'],
+          join_key: 'buildings.building_code',
+        },
+        origin: { type: 'string', join_from: 'buildings.name' },
+      },
+    })
+    expect(schema.properties.origin_code.joinKey).toBe('buildings.building_code')
+    expect(schema.properties.origin.foreignKeyField).toBe('origin_code')
+    expect(schema.properties.origin.foreignKeyJoinKey).toBe('buildings.building_code')
   })
 })
 
