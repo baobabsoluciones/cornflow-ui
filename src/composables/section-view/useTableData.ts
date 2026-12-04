@@ -19,6 +19,7 @@ import {
 import { TableOperation } from '@cornflow-ui/core/types/table'
 import { useGeneralStore } from '@cornflow-ui/core/stores/general'
 import { useRecalculationController } from '@cornflow-ui/core/composables/section-view/useRecalculationController'
+import { useExecutionEditing } from '@cornflow-ui/core/composables/section-view/useExecutionEditing'
 import { useTableChanges } from '@cornflow-ui/core/composables/useTableChanges'
 import { isTempId } from '@cornflow-ui/core/utils/tableCreateDependencies'
 import type { Ref, ComputedRef } from 'vue'
@@ -234,13 +235,14 @@ export function useTableData(
   )
 
   /**
-   * When enableSolutionRecalculation is on, execution data tables become editable in Excel mode
-   * so changes are staged via useTableChanges. Validation groups and (in separate KPI mode) raw KPI
-   * tables are never editable — only instance/solution data tables.
+   * When the data of an execution can be edited (replanning on the DAG, or
+   * enableSolutionRecalculation; see useExecutionEditing), execution data tables become editable
+   * in Excel mode so changes are staged via useTableChanges. Validation groups and (in separate
+   * KPI mode) raw KPI tables are never editable — only instance/solution data tables.
    */
+  const { mode: executionEditingMode } = useExecutionEditing(recalculation)
   const isRecalculationEditMode = computed(() => {
-    const coreParams = getAppParameters()
-    if (coreParams?.enableSolutionRecalculation !== true) return false
+    if (executionEditingMode.value === null) return false
     if (!shouldUseExecutionData.value) return false
 
     if (isValidationLikeGroup(tableConfig.value?.group)) {

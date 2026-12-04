@@ -23,6 +23,19 @@ export interface SolutionRecalculationPayload {
 }
 
 /**
+ * The edits of a loaded execution, handed over on saving when its DAG uses replanning (the
+ * `replanning` block of the frontend config, see `utils/replanning.ts`).
+ */
+export interface ExecutionEditsPayload extends SolutionRecalculationPayload {
+  /** The execution the edits were made on. */
+  executionId: string
+  /** Its name (`executionName` is the one proposed for a new execution). */
+  sourceName: string
+  /** What changed, for the user: "3 changes in Lines, Demand". */
+  summary: string
+}
+
+/**
  * Recalculation controller: contributed by the premium module and consumed by the core (via
  * `useRecalculationController`, which falls back to an inert implementation if there is no module).
  */
@@ -36,4 +49,11 @@ export interface RecalculationController {
   runSolutionRecalculation: (payload: SolutionRecalculationPayload) => Promise<void>
   /** Builds the name (with timestamp) of the recalculation execution. */
   buildRecalculationExecutionName: (baseName: string | null | undefined) => string
+  /**
+   * Takes the edits of an execution whose DAG uses replanning: the module asks the user what to
+   * do with them and runs it. Resolves `true` once the user has decided and the flow has started
+   * (the edits can be dropped from the screen), `false` when the user cancels (they stay
+   * pending). Without it, the core does not offer replanning.
+   */
+  replanExecutionEdits?: (payload: ExecutionEditsPayload) => Promise<boolean>
 }

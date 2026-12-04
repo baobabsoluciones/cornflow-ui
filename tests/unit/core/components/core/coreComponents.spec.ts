@@ -14,6 +14,7 @@ import CoreMultiSelect, {
   pickedSummary,
 } from '@cornflow-ui/core/components/core/CoreMultiSelect.vue'
 import CoreProgressBar from '@cornflow-ui/core/components/core/CoreProgressBar.vue'
+import CoreRadioGroup from '@cornflow-ui/core/components/core/CoreRadioGroup.vue'
 import CoreSegmentedControl from '@cornflow-ui/core/components/core/CoreSegmentedControl.vue'
 import CoreSelect from '@cornflow-ui/core/components/core/CoreSelect.vue'
 import CoreSwitch from '@cornflow-ui/core/components/core/CoreSwitch.vue'
@@ -681,5 +682,42 @@ describe('CoreSegmentedControl', () => {
   test('takes the soft look of a group switch', () => {
     const wrapper = mount(CoreSegmentedControl, { props: { modelValue: 'summary', options, variant: 'soft' } })
     expect(wrapper.classes()).toContain('core-segmented--soft')
+  })
+})
+
+describe('CoreRadioGroup', () => {
+  const options = [
+    { value: 'none', label: 'Only save' },
+    { value: 'rerun', label: 'Run the model again', description: 'Takes longer', icon: 'mdi-play' },
+    { value: 'other', label: 'Not available', disabled: true },
+  ]
+
+  test('marks the picked option, explains each one and emits the one clicked', async () => {
+    const wrapper = mount(CoreRadioGroup, {
+      props: { modelValue: 'none', options, label: 'What to do' },
+    })
+    expect(wrapper.attributes('role')).toBe('radiogroup')
+    expect(wrapper.attributes('aria-label')).toBe('What to do')
+    const radios = wrapper.findAll('[role="radio"]')
+    expect(radios.map((r) => r.attributes('aria-checked'))).toEqual(['true', 'false', 'false'])
+    expect(radios[1].text()).toContain('Takes longer')
+    expect(radios[1].find('.mdi-play').exists()).toBe(true)
+    expect(radios[2].attributes('disabled')).toBeDefined()
+
+    await radios[1].trigger('click')
+    expect(wrapper.emitted('update:modelValue')).toEqual([['rerun']])
+  })
+
+  test('the arrows go through the options that can be picked', async () => {
+    const wrapper = mount(CoreRadioGroup, { props: { modelValue: 'rerun', options } })
+    await wrapper.trigger('keydown', { key: 'ArrowDown' })
+    expect(wrapper.emitted('update:modelValue')).toEqual([['none']])
+  })
+
+  test('a disabled group picks nothing', async () => {
+    const wrapper = mount(CoreRadioGroup, { props: { modelValue: 'none', options, disabled: true } })
+    await wrapper.findAll('[role="radio"]')[1].trigger('click')
+    await wrapper.trigger('keydown', { key: 'ArrowDown' })
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 })

@@ -525,7 +525,9 @@ An operation the user's role does not have is left out of the block or comes as 
 `frontendConfigBlockOfDag` (the block of a DAG), `isFrontendConfigOperation`,
 `resolveFrontendConfigRequest` (the method, the path for the API client and the query, with the
 DAG in `schema_arg`), `detailFieldsOf` and `dateRangeFilterOf` (the `datetime_gte`/`datetime_lte`
-pair of a list). What each block means is up to the module that reads it.
+pair of a list). What each block means is up to the module that reads it. The core itself reads
+the `replanning` block, which makes the data of an execution editable (see
+[Editing the data of an execution](#editing-the-data-of-an-execution)).
 
 ### Create execution
 
@@ -1130,7 +1132,8 @@ The results section appears only when an execution is loaded and displays soluti
 - **Data source**: Solution schema from the backend
 - **Features**:
   - Dynamic table generation from solution schema
-  - Read-only data display
+  - Read-only data display, unless the data of the execution can be edited (see
+    [Editing the data of an execution](#editing-the-data-of-an-execution))
   - Export capabilities for result analysis
 
 ### Table organization
@@ -1173,6 +1176,65 @@ The application includes an automatic dashboard system that intelligently genera
 - **Configuration**: Controlled via `enableAutoSolutionDashboard` and `tableDashboards` in `src/app/config.ts`
 
 For detailed documentation on automatic dashboards, including configuration options, widget types, and customization, see [Automatic Dashboards Documentation](docs/AUTO_DASHBOARDS_README.md).
+
+## Editing the data of an execution
+
+The input data and the results of a loaded execution can be edited as a spreadsheet (validation
+tables and, in `'separate'` KPI mode, the raw KPI tables excepted). The edits stay pending, shared
+between both sections, until the user reviews and saves them. What saving does depends on the DAG
+(`composables/section-view/useExecutionEditing.ts`):
+
+| The DAG has `replanning.exists: true` | `enableSolutionRecalculation` | Saving the edits |
+| --- | --- | --- |
+| Yes, and a premium module takes the edits | any | **Replanning**: the edits go to the module, which asks what to do with them |
+| No | `true` | **Recalculation**: `RelaunchDialog` asks for a name, and the module relaunches the edits as a new execution with its KPIs recalculated (`runSolutionRecalculation`) |
+| No | `false` | The tables of the execution are read-only |
+
+### The `replanning` block of the frontend config
+
+`GET /external/frontend-config/` can carry a `replanning` block, indexed by DAG like the others:
+
+```json
+{
+  "replanning": {
+    "planning_a": {
+      "exists": true,
+      "actions": ["none", "recalculate_kpis", "rerun"],
+      "default_action": "recalculate_kpis",
+      "solution_target": "instance",
+      "republish": true
+    }
+  }
+}
+```
+
+| Attribute | What it is |
+| --- | --- |
+| `exists` | Whether the DAG uses the flow. With `true`, the tables of a loaded execution are editable and saving hands the edits over |
+| `actions` | What the user's role may do with the edits: `none` (only save), `recalculate_kpis` (save and run the checks and KPIs, without solving), `rerun` (save and solve the model again). Unknown values are left out; without any action the flow is off for the user |
+| `default_action` | The action picked when the dialog opens. Outside `actions`, the first action |
+| `solution_target` | Where the edited solution goes when the model runs again: `solution` (default), or `instance`, as instance tables with the same names (the instance schema declares them) |
+| `republish` | Whether a published execution can be republished with the edits (`true`), or the edits always go to a new execution |
+
+`utils/replanning.ts` reads it: `replanningSettingsOf(frontendConfig, schema)` gives the actions,
+the default action, the solution target and `republish`, or `null` when the DAG does not use the
+flow.
+
+### Handing the edits over
+
+The core does not run the replanning: it applies the pending edits to a copy of the instance and
+the solution of the execution and calls `replanExecutionEdits` of the recalculation controller
+(`RecalculationController`, `types/recalculation.ts`) with an `ExecutionEditsPayload`: the
+execution (`executionId`, `sourceName`, `executionDescription`, `executionConfig`), the edited
+`instanceData` (with its `__metadata__`) and `solutionData`, a proposed `executionName`, the
+`summary` of what changed, and, with ETL metadata review, the data before the edits and the edited
+tables and parameters. The call resolves `true` once the user has decided (the edits leave the
+screen) and `false` when the user cancels (they stay pending). Without a module that provides
+`replanExecutionEdits`, the block changes nothing.
+
+`ExecutionRepository` has the calls a module needs for it besides creating executions:
+`updateExecution(id, { data, instance_id })` (`PUT` on the DAG's `put_detail`) and
+`relaunchExecution(id, config, schema)` (`POST /execution/{id}/relaunch/`).
 
 ## Several DAGs (optional)
 
@@ -1700,6 +1762,7 @@ take their look from the tokens, with the styles inside each component.
 | `CoreTextField`, `CoreSelect` | A text box (text, numbers, dates, times, passwords, several lines) and a dropdown, in three sizes |
 | `CoreCheckbox`, `CoreSwitch` | A checkbox (with an indeterminate state) and an on/off switch |
 | `CoreSegmentedControl` | Joined buttons where one is picked, to switch views or modes |
+| `CoreRadioGroup` | A list of options where one is picked, each with a line that explains it |
 | `CoreMultiSelect` | A dropdown to pick several options, with a search box when the list is long |
 | `CoreBadge` | A short status or tag, as a pill or a dot, in a tone |
 | `CoreAlert` | A message inside the page (error, warning, info, success) with an optional action |

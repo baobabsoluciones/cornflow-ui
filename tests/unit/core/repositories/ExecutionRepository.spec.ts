@@ -471,6 +471,50 @@ describe('ExecutionRepository', () => {
     })
   })
 
+  describe('updateExecution', () => {
+    test('points the execution at another instance and uploads its solution', async () => {
+      mockClient.put.mockResolvedValue({ status: 200, content: { id: 'e1' } })
+
+      await repository.updateExecution('e1', { instance_id: 'i2', data: { routes: [] } })
+
+      expect(mockClient.put).toHaveBeenCalledWith(
+        '/execution/e1/',
+        { instance_id: 'i2', data: { routes: [] } },
+        {},
+        false,
+      )
+    })
+
+    test("throws the backend's message when it rejects the update", async () => {
+      mockClient.put.mockResolvedValue({ status: 400, content: { error: 'Invalid data' } })
+
+      await expect(repository.updateExecution('e1', { data: {} })).rejects.toThrow('Invalid data')
+    })
+  })
+
+  describe('relaunchExecution', () => {
+    test('runs the model again with the config and the DAG of the execution', async () => {
+      mockClient.post.mockResolvedValue({ status: 201, content: { id: 'e1' } })
+
+      await repository.relaunchExecution('e1', { timeLimit: 60 }, 'planning_a')
+
+      expect(mockClient.post).toHaveBeenCalledWith(
+        '/execution/e1/relaunch/',
+        { config: { timeLimit: 60 }, schema: 'planning_a' },
+        {},
+        false,
+      )
+    })
+
+    test('throws when the backend rejects the relaunch', async () => {
+      mockClient.post.mockResolvedValue({ status: 400, content: { error: 'Not allowed' } })
+
+      await expect(repository.relaunchExecution('e1', {}, 'planning_a')).rejects.toThrow(
+        'Not allowed',
+      )
+    })
+  })
+
   describe('deleteExecution', () => {
     test('should delete execution successfully', async () => {
       const mockResponse = { status: 200 }

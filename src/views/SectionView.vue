@@ -404,7 +404,7 @@
     />
 
     <RelaunchDialog
-      v-if="isRecalculationSection"
+      v-if="isRecalculationSection && executionEditingMode === 'recalculation'"
       v-model:open="relaunchOpen"
       :name="relaunchName"
       :summary="relaunchSummary"
@@ -444,6 +444,8 @@ import DataTableTabs, {
 } from '@cornflow-ui/core/components/core/data-table/DataTableTabs.vue'
 import PendingChangesPanel from '@cornflow-ui/core/components/core/data-table/PendingChangesPanel.vue'
 import RelaunchDialog from '@cornflow-ui/core/components/core/data-table/RelaunchDialog.vue'
+import { useExecutionEditing } from '@cornflow-ui/core/composables/section-view/useExecutionEditing'
+import type { ExecutionEditsPayload } from '@cornflow-ui/core/types/recalculation'
 import SectionDataTable from '@cornflow-ui/core/components/section-view/SectionDataTable.vue'
 import ExecutionDataFilterStrip from '@cornflow-ui/core/components/section-view/ExecutionDataFilterStrip.vue'
 import {
@@ -587,9 +589,12 @@ async function pickDataFilterValue(value: string) {
   }
 }
 
-const isRecalculationEnabled = computed(
-  () => getAppParameters().enableSolutionRecalculation === true,
-)
+// Recalculation controller injected by the premium module; inert without one.
+const recalculation = useRecalculationController()
+// Whether the data of the execution can be edited, and what saving it does (replanning or
+// recalculation).
+const { mode: executionEditingMode } = useExecutionEditing(recalculation)
+const isRecalculationEnabled = computed(() => executionEditingMode.value !== null)
 
 // Read-only display: input-data and results show data as plain table unless recalculation is enabled
 const isReadOnlyDataSection = computed(() => {
@@ -653,7 +658,6 @@ const forceRetryOfferFromSaveAll = ref<{
 } | null>(null)
 const forceRetryLoadingFromSaveAll = ref(false)
 
-const recalculation = useRecalculationController()
 // The deployment's fileProcessors have to run before a file is uploaded, whatever the
 // endpoint: the master-data upload takes the same files the instance load does.
 const { preProcessFiles } = useFilePreProcessing()
@@ -772,90 +776,101 @@ const applyPendingChangesToData = (
   return updatedData
 }
 
+/**
+ * The pending changes applied to the data of the selected execution, ready to hand over (named
+ * `name`, or the proposed name). Null, with the reason in the review, when there is no execution
+ * or no data to apply them to.
+ */
+const collectExecutionEdits = (name?: string): ExecutionEditsPayload | null => {
+  const exec = generalStore.selectedExecution
+  if (!exec) {
+    recalculationValidationError.value = t('recalculation.solutionRecalc.noExecutionError')
+    return null
+  }
+
+  const instanceData = exec.experiment?.instance?.data ?? exec.instance?.data
+  const solutionData = exec.experiment?.solution?.data ?? exec.solution?.data
+
+  if (!instanceData || !solutionData) {
+    recalculationValidationError.value = t('recalculation.solutionRecalc.noDataError')
+    return null
+  }
+
+  const passEtlEditedMetadata =
+    getAppParameters().etl.enableEtlMetadataAndReview === true &&
+    Boolean(instanceData.__metadata__)
+
+  const instanceBeforeEdits = JSON.parse(JSON.stringify(instanceData))
+
+  const etlEditedInstanceTableDataKeys = passEtlEditedMetadata
+    ? Array.from(
+        new Set(
+          tableChanges.modifiedTableKeys.value
+            .map((mk) => resolveInstanceDataKeyForChangeKey(instanceData, mk))
+            .filter((k): k is string => k != null),
+        ),
+      )
+    : undefined
+  const etlEditedParametersFromDbKeys = passEtlEditedMetadata
+    ? collectEditedEtlParameterKeysFromPendingChanges(
+        instanceData,
+        instanceData.__metadata__?.parameters_from_db ?? [],
+        {
+          modifiedTableKeys: tableChanges.modifiedTableKeys.value,
+          getChangesForTable: tableChanges.getChangesForTable,
+        },
+      )
+    : undefined
+
+  const editedInstanceData = applyPendingChangesToData(instanceData)
+  const editedSolutionData = applyPendingChangesToData(solutionData)
+
+  // Preserve __metadata__ from original instance data
+  if (instanceData.__metadata__) {
+    editedInstanceData.__metadata__ = JSON.parse(JSON.stringify(instanceData.__metadata__))
+  }
+
+  return {
+    executionId: exec.executionId,
+    sourceName: exec.name || '',
+    summary: relaunchSummary.value,
+    instanceData: editedInstanceData,
+    solutionData: editedSolutionData,
+    executionName:
+      name?.trim() || recalculation.buildRecalculationExecutionName(exec.name || 'Recalculated'),
+    executionDescription: exec.description || '',
+    executionConfig: exec.config || {},
+    ...(passEtlEditedMetadata
+      ? {
+          etlInstanceDataBeforeEdits: instanceBeforeEdits,
+          etlEditedInstanceTableDataKeys,
+          etlEditedParametersFromDbKeys,
+        }
+      : {}),
+  }
+}
+
+/** The pending changes are handed over: they leave the screen and the review closes. */
+const dropHandedOverEdits = () => {
+  recalculationReviewOpen.value = false
+  tableChanges.clearAllChanges()
+  recalculationModalDataCache.value = {}
+}
+
 const handleSolutionRecalculation = async (name?: string) => {
   recalculationValidationError.value = null
   recalculationSaving.value = true
 
   try {
-    const exec = generalStore.selectedExecution
-    if (!exec) {
-      recalculationValidationError.value = t(
-        'recalculation.solutionRecalc.noExecutionError',
-      )
-      return
-    }
+    const edits = collectExecutionEdits(name)
+    if (!edits) return
+    const { executionId: _executionId, sourceName: _sourceName, summary: _summary, ...payload } =
+      edits
 
-    const instanceData =
-      exec.experiment?.instance?.data ?? exec.instance?.data
-    const solutionData =
-      exec.experiment?.solution?.data ?? exec.solution?.data
-
-    if (!instanceData || !solutionData) {
-      recalculationValidationError.value = t(
-        'recalculation.solutionRecalc.noDataError',
-      )
-      return
-    }
-
-    const passEtlEditedMetadata =
-      getAppParameters().enableSolutionRecalculation === true &&
-      getAppParameters().etl.enableEtlMetadataAndReview === true &&
-      Boolean(instanceData.__metadata__)
-
-    const instanceBeforeEdits = JSON.parse(JSON.stringify(instanceData))
-
-    const etlEditedInstanceTableDataKeys = passEtlEditedMetadata
-      ? Array.from(
-          new Set(
-            tableChanges.modifiedTableKeys.value
-              .map((mk) => resolveInstanceDataKeyForChangeKey(instanceData, mk))
-              .filter((k): k is string => k != null),
-          ),
-        )
-      : undefined
-    const etlEditedParametersFromDbKeys = passEtlEditedMetadata
-      ? collectEditedEtlParameterKeysFromPendingChanges(
-          instanceData,
-          instanceData.__metadata__?.parameters_from_db ?? [],
-          {
-            modifiedTableKeys: tableChanges.modifiedTableKeys.value,
-            getChangesForTable: tableChanges.getChangesForTable,
-          },
-        )
-      : undefined
-
-    const editedInstanceData = applyPendingChangesToData(instanceData)
-    const editedSolutionData = applyPendingChangesToData(solutionData)
-
-    // Preserve __metadata__ from original instance data
-    if (instanceData.__metadata__) {
-      editedInstanceData.__metadata__ = JSON.parse(
-        JSON.stringify(instanceData.__metadata__),
-      )
-    }
-
-    recalculationReviewOpen.value = false
-    tableChanges.clearAllChanges()
-    recalculationModalDataCache.value = {}
-
-    const executionName =
-      name?.trim() || recalculation.buildRecalculationExecutionName(exec.name || 'Recalculated')
+    dropHandedOverEdits()
     relaunchOpen.value = false
 
-    await recalculation.runSolutionRecalculation({
-      instanceData: editedInstanceData,
-      solutionData: editedSolutionData,
-      executionName,
-      executionDescription: exec.description || '',
-      executionConfig: exec.config || {},
-      ...(passEtlEditedMetadata
-        ? {
-            etlInstanceDataBeforeEdits: instanceBeforeEdits,
-            etlEditedInstanceTableDataKeys,
-            etlEditedParametersFromDbKeys,
-          }
-        : {}),
-    })
+    await recalculation.runSolutionRecalculation(payload)
   } catch (err: any) {
     recalculationValidationError.value =
       err?.message || t('recalculation.solutionRecalc.genericError')
@@ -1483,12 +1498,17 @@ const openReview = () => {
   reviewOpen.value = true
 }
 
+/** Relaunching the edits of an execution says so; saving master data or replanning just saves. */
+const relaunchesEdits = computed(
+  () => isRecalculationSection.value && executionEditingMode.value === 'recalculation',
+)
+
 const reviewButtonLabel = computed(() =>
-  isRecalculationSection.value ? t('dataTable.relaunch.review') : '',
+  relaunchesEdits.value ? t('dataTable.relaunch.review') : '',
 )
 
 const saveButtonLabel = computed(() =>
-  isRecalculationSection.value ? t('dataTable.relaunch.action') : t('dataTable.pending.save'),
+  relaunchesEdits.value ? t('dataTable.relaunch.action') : t('dataTable.pending.save'),
 )
 
 const pendingGroups = computed(() =>
@@ -1575,9 +1595,27 @@ const relaunchSummary = computed(() => {
   return t('dataTable.relaunch.changesIn', { count: pendingChangesCount.value, tables }, pendingChangesCount.value)
 })
 
+/**
+ * Replanning: the edits go to the premium module, which asks what to do with them. They leave the
+ * screen once the user has decided; cancelling keeps them pending.
+ */
+const handleReplanning = async () => {
+  recalculationValidationError.value = null
+  try {
+    const edits = collectExecutionEdits()
+    if (!edits || !recalculation.replanExecutionEdits) return
+    const started = await recalculation.replanExecutionEdits(edits)
+    if (started) dropHandedOverEdits()
+  } catch (err: any) {
+    recalculationValidationError.value =
+      err?.message || t('recalculation.solutionRecalc.genericError')
+  }
+}
+
 const saveReview = () => {
-  if (isRecalculationSection.value) relaunchOpen.value = true
-  else handleMasterTableSaveAll()
+  if (!isRecalculationSection.value) handleMasterTableSaveAll()
+  else if (executionEditingMode.value === 'replanning') handleReplanning()
+  else relaunchOpen.value = true
 }
 
 // Auto dashboard widgets logic
