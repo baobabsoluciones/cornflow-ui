@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [4.3.0] - 04-12-2026
 
 ### Added
 - **Loading an execution opens its default view**  
@@ -11,12 +11,32 @@
   - `useExecutionLanding` (`composables/navigation`) holds the rules; README "Default view of an execution"
   *Contributors:* [@david-hidalgo-baobab](#)  
   *Commit ID:* #307
+- **Frontend config blocks of premium modules**  
+  - `GET /external/frontend-config/` may carry, per DAG, blocks of operations (`get_item`, `post_item`, `get_list`…) next to `etl` and `executions`, each with its `url`, `method`, `schema_arg`, `parameters` and `response_detail_fields`. `FrontendConfig` accepts them
+  - `utils/frontendConfigOperations`: `frontendConfigBlockOfDag` gives the block of one DAG; `isFrontendConfigOperation` counts a missing or `null` operation as not allowed for the user's role; `resolveFrontendConfigRequest` gives the method, the path (without `/external`, which the API client adds), the DAG in `schema_arg` and the query, as GET params or in the path for other methods (e.g. `?force=true`); `detailFieldsOf` gives the fields of `response_detail_fields` with their translated titles, and `dateRangeFilterOf` the `datetime_gte` / `datetime_lte` pair of filters
+  - No module logic lives in core; README "Frontend config blocks of premium modules"
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #309
+- **Zones of the execution history for premium modules**  
+  - The `viewSlots` of a `PremiumModule` are rendered: `getPremiumViewSlots(view, zone)` and `PremiumViewZone`. The `execution-history` view has three zones, each component getting the execution as a prop: `row-tags` (a row of the list), `detail-tags` (the tags of the selected execution) and `detail-actions` (the quick actions next to its name)
+  - Without modules nothing renders and the history looks the same; README "Zones of the execution history"
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #309
+- **Editing the data of an execution and handing it over to replanning**  
+  - A `replanning` block per DAG in the frontend config (`exists`, `actions` among `none`, `recalculate_kpis` and `rerun`, `default_action`, `solution_target` `solution` or `instance`, and `republish`), read by `replanningSettingsOf` (`utils/replanning`). Unknown actions are dropped, a `default_action` outside `actions` falls back to the first one, and a block without `exists: true` or without a valid action leaves the flow off
+  - `useExecutionEditing` (`composables/section-view`) decides what saving the edits of an execution does: replanning when the DAG has the block and a module provides `replanExecutionEdits`; otherwise the recalculation, with `enableSolutionRecalculation`; otherwise the execution's tables are read-only
+  - The recalculation controller contract takes an optional `replanExecutionEdits(payload)` with the `ExecutionEditsPayload` type: on save, the edited instance and solution are handed over, and the pending edits are cleared when it returns `true` and kept when it returns `false`
+  - `ExecutionRepository.updateExecution(id, { data, instance_id })` and `relaunchExecution(id, config, schema)` (`POST /execution/{id}/relaunch/`)
+  - `CoreRadioGroup`: radio options with a line that explains each one, in the catalog (Forms)
+  - An app whose DAGs have no `replanning` block works as in 4.2.2; README "Editing the data of an execution"
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #310
 
 ### Removed
 - **The "Create new execution" button of the history**  
   - The title of the execution history no longer has the button: a new execution starts from "New execution" in the side menu, always at hand. Unlike the menu's, the button showed to roles that cannot create executions and led them to "Access denied"; they now see no way to create one. The history tour drops its last step, which pointed at it, and the `versionHistory.createNewExecution` text goes from the four languages
   *Contributors:* [@david-hidalgo-baobab](#)  
-  *Commit ID:* #
+  *Commit ID:* #311
 
 ## [4.2.2] - 01-12-2026
 
