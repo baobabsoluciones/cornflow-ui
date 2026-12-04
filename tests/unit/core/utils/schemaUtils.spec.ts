@@ -12,6 +12,9 @@ import {
   formatTitle,
   resolveDefaultGroupName,
   parseJoinFrom,
+  getFkJoinKeyColumn,
+  getDependentFieldJoinKeyColumn,
+  findJoinedRowByFkValue,
   resolveTableConfigTitles,
   getAvailableLocales,
   isParameterTableSchema,
@@ -85,6 +88,40 @@ describe('parseJoinFrom', () => {
     expect(parseJoinFrom('a.b.c')).toBeNull()
     // @ts-expect-error testing non-string
     expect(parseJoinFrom(null)).toBeNull()
+  })
+})
+
+describe('FK join key', () => {
+  test('getFkJoinKeyColumn reads joinKey or join_key', () => {
+    expect(getFkJoinKeyColumn({ joinKey: 'buildings.building_code' })).toBe('building_code')
+    expect(getFkJoinKeyColumn({ join_key: 'buildings.building_code' })).toBe('building_code')
+  })
+  test('getFkJoinKeyColumn is null without a valid join key', () => {
+    expect(getFkJoinKeyColumn({ columnsToJoin: ['building'] })).toBeNull()
+    expect(getFkJoinKeyColumn({ joinKey: 'building_code' })).toBeNull()
+    expect(getFkJoinKeyColumn(undefined)).toBeNull()
+  })
+  test('getDependentFieldJoinKeyColumn reads foreignKeyJoinKey', () => {
+    expect(
+      getDependentFieldJoinKeyColumn({ foreignKeyJoinKey: 'buildings.building_code' }),
+    ).toBe('building_code')
+    expect(getDependentFieldJoinKeyColumn({ joinFrom: 'buildings.name' })).toBeNull()
+  })
+
+  const rows = [
+    { id: 5, building_code: 2, origin_code: 8, name: 'Id 5' },
+    { id: 9, building_code: 5, name: 'Code 5' },
+    { id: 1, origin_code: 6, name: 'Named like the FK' },
+  ]
+  test('findJoinedRowByFkValue with a join key matches that column only', () => {
+    const dep = { foreignKeyField: 'origin_code', foreignKeyJoinKey: 'buildings.building_code' }
+    expect(findJoinedRowByFkValue(rows, dep, 5)?.name).toBe('Code 5')
+    expect(findJoinedRowByFkValue(rows, dep, 6)).toBeUndefined()
+  })
+  test('findJoinedRowByFkValue without a join key matches id or a column named like the FK', () => {
+    const dep = { foreignKeyField: 'origin_code' }
+    expect(findJoinedRowByFkValue(rows, dep, 5)?.name).toBe('Id 5')
+    expect(findJoinedRowByFkValue(rows, dep, '6')?.name).toBe('Named like the FK')
   })
 })
 
@@ -1092,6 +1129,27 @@ describe('resolveDisplayValuesToFkIds', () => {
       { changedFields: ['factoria'] },
     )
     expect(out).toEqual({ factoria_id: 7 })
+  })
+  test('with a join key on the FK, sends that column of the matching row', async () => {
+    const config = {
+      get_list: {
+        response_schema: {
+          type: 'array',
+          items: {
+            properties: {
+              origin_code: { columnsToJoin: ['origin'], joinKey: 'buildings.building_code' },
+              origin: { joinFrom: 'buildings.name', isDependentField: true },
+            },
+          },
+        },
+      },
+    }
+    const load = async () => [
+      { id: 19, building_code: 7, name: 'South' },
+      { id: 4, building_code: 19, name: 'North' },
+    ]
+    const out = await resolveDisplayValuesToFkIds({ origin: 'North' }, config, load)
+    expect(out).toEqual({ origin_code: 19 })
   })
   test('with changedFields, sends a changed FK as edited', async () => {
     const out = await resolveDisplayValuesToFkIds(
