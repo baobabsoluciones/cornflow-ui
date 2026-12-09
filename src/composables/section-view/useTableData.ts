@@ -7,12 +7,11 @@ import {
   getSectionType,
   getDateRangeFilterConfigs,
   getDefaultListQueryParams,
-  getGetListQueryParameters,
   getDefaultListLimit,
   getListDeclaresLimitParam,
   getListDeclaresOffsetParam,
   getGlobalSearchQueryParameterName,
-  filterTypeMatchesUiOperator,
+  buildServerFilterQuery,
   isOperationSupported,
   isValidationLikeGroup,
 } from '@cornflow-ui/core/services/FrontendAutomationService'
@@ -408,22 +407,6 @@ export function useTableData(
     }),
   })
 
-  /** Set of column names that are filtered by the API (get_list.parameters with is_filter + filters_on). */
-  const serverFilteredFields = computed(() => {
-    const getList = tableConfig.value?.get_list
-    if (!getList) return new Set<string>()
-    const params = getGetListQueryParameters(getList)
-    return new Set(
-      params
-        .filter(
-          (p) =>
-            p.is_filter &&
-            (p.filter_info as { filters_on?: string } | undefined)?.filters_on,
-        )
-        .map((p) => (p.filter_info as { filters_on: string }).filters_on),
-    )
-  })
-
   /** A list filter with a single value is sent as "is" that value. */
   const asServerFilter = (filter: DataFilter): DataFilter =>
     filter.operator === 'is_any_of' && (filter.values ?? []).length === 1
@@ -431,24 +414,18 @@ export function useTableData(
       : filter
 
   /**
-   * Whether the API filters this condition: a get_list param filters its column and takes its
-   * operator. The rest are applied to the loaded rows.
+   * The filters as get_list query params, and the filters they carry. The API filters those;
+   * the rest are applied to the loaded rows.
    */
-  const isFilterSentToServer = (filter: DataFilter): boolean => {
-    if (!serverFilteredFields.value.has(filter.field)) return false
+  const serverFiltersOf = (filters: DataFilter[]) => {
     const getList = tableConfig.value?.get_list
-    if (!getList) return false
-    const condition = asServerFilter(filter)
-    return getGetListQueryParameters(getList).some((p) => {
-      const info = p.filter_info as { filters_on?: string; filter_type?: string } | undefined
-      if (!p.is_filter || info?.filters_on !== filter.field) return false
-      const ft = (info.filter_type ?? '').toLowerCase()
-      let role: 'single' | 'range_gte' | 'range_lte' = 'single'
-      if (ft.endsWith('_gte')) role = 'range_gte'
-      else if (ft.endsWith('_lte')) role = 'range_lte'
-      return filterTypeMatchesUiOperator(ft, condition.operator, role)
-    })
+    if (!getList) return { query: {}, sent: [] as DataFilter[] }
+    const conditions = filters.map(asServerFilter)
+    const { query, sentFilters } = buildServerFilterQuery(getList, conditions)
+    return { query, sent: filters.filter((_, i) => sentFilters.has(conditions[i])) }
   }
+
+  const serverFilters = computed(() => serverFiltersOf(activeFilters.value as DataFilter[]))
 
   /** The columns of the table, for sorting by type. */
   const sortColumn = computed(() => {
@@ -472,10 +449,11 @@ export function useTableData(
     return getGlobalSearchQueryParameterName(getList)
   })
 
-  // Filtered items: apply only client-side search and filters for fields not sent to the API
+  // Filtered items: apply only client-side search and the filters not sent to the API
   const filteredItems = computed(() => {
+    const { sent } = serverFilters.value
     const clientFilters = (activeFilters.value as FilterCondition[]).filter(
-      (f) => !isFilterSentToServer(f),
+      (f) => !sent.includes(f as DataFilter),
     )
     // Read the debounced search value so each keystroke doesn't re-filter
     // the whole `items` array (O(n*m) over filters per keystroke).
@@ -1068,61 +1046,6 @@ export function useTableData(
    * When offsetOverride is provided, use it as the offset param (for load-more).
    * - forExcelExport: omit limit/offset so the backend returns the full filtered set.
    */
-  /** Apply a single get_list filter param to the query object, if it matches an active filter. */
-  const applyFilterParamToQuery = (
-    query: Record<string, PlainCellValue>,
-    p: any,
-  ): void => {
-    const filterInfo = p.filter_info as
-      | { filters_on?: string; filter_type?: string; symmetric?: string | null }
-      | undefined
-    const filtersOn = filterInfo?.filters_on
-    if (!p.is_filter || filtersOn == null) return
-
-    const active = activeFilters.value.find(
-      (f: FilterCondition) => f.field === filtersOn && isFilterSentToServer(f),
-    )
-    if (!active) return
-    const filter = asServerFilter(active)
-
-    const filterType = filterInfo?.filter_type ?? ''
-    const ft = filterType.toLowerCase()
-
-    // Determine the role of this param: range_gte, range_lte, or single
-    let paramRole: 'single' | 'range_gte' | 'range_lte' = 'single'
-    if (ft.endsWith('_gte')) paramRole = 'range_gte'
-    else if (ft.endsWith('_lte')) paramRole = 'range_lte'
-
-    // Only apply this param if the filter type matches the active operator
-    if (!filterTypeMatchesUiOperator(filterType, filter.operator, paramRole))
-      return
-
-    // Boolean null-check params (value_is_not_none) always send true
-    if (ft === 'value_is_not_none') {
-      query[p.name] = true
-      return
-    }
-
-    // For range pairs, use value (gte) or value2 (lte)
-    const rawValue =
-      paramRole === 'range_lte' ? (filter.value2 ?? filter.value) : filter.value
-
-    if (rawValue !== undefined && String(rawValue).trim() !== '') {
-      query[p.name] = String(rawValue).trim()
-    }
-  }
-
-  /** Apply active column filters to a query object via get_list.parameters (filters_on). */
-  const applyActiveFiltersToQuery = (
-    query: Record<string, PlainCellValue>,
-    getList: any,
-  ): void => {
-    const queryParams = getGetListQueryParameters(getList)
-    for (const p of queryParams) {
-      applyFilterParamToQuery(query, p)
-    }
-  }
-
   const buildGetListQueryParams = (
     offsetOverride?: number,
     options?: { forExcelExport?: boolean },
@@ -1160,8 +1083,11 @@ export function useTableData(
       if (range?.to) query[config.paramLte] = range.to
     }
 
-    // Column filters: map activeFilters (field) to param name via get_list.parameters (filters_on)
-    applyActiveFiltersToQuery(query, getList)
+    const searchParam = globalSearchParamName.value
+    const search = searchValue.value.trim()
+    if (searchParam && search) query[searchParam] = search
+
+    Object.assign(query, serverFilters.value.query)
 
     return query
   }
@@ -2663,8 +2589,7 @@ export function useTableData(
       tableChanges.revertChange(normalizeTableKeyForStorage(tableKey.value), rowId, fieldKey),
     /** The filters of the table; reloads when the ones the API applies change. */
     setFilters: (next: DataFilter[]) => {
-      const sent = (filters: DataFilter[]) =>
-        JSON.stringify(filters.filter(isFilterSentToServer).map(asServerFilter))
+      const sent = (filters: DataFilter[]) => JSON.stringify(serverFiltersOf(filters).query)
       const reload = sent(activeFilters.value) !== sent(next)
       activeFilters.value = next
       if (reload) loadData()

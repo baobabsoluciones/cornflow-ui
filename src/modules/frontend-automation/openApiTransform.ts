@@ -52,7 +52,7 @@ function normalizePathKey(url: string): string {
 
 /**
  * Get GET method parameters from paths for a given URL (e.g. get_list, or Excel download).
- * Paths keys may be "/e-planificaciones-atenea/"; url may be "/e-planificaciones-atenea/".
+ * Paths keys and urls are compared with a trailing slash ("/orders" matches "/orders/").
  */
 function getGetParametersFromPath(
   paths: Record<string, any>,

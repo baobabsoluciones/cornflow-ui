@@ -54,7 +54,7 @@ export interface QueryParameterFilterInfo {
   filters_on?: string | null
   /** Filter type; backend may also send "string" as shorthand for string_eq. */
   filter_type: string
-  /** Name of the symmetric parameter for range pairs (e.g. fecha_lte ↔ fecha_gte). */
+  /** Name of the symmetric parameter for range pairs (e.g. date_lte ↔ date_gte). */
   symmetric?: string | null
 }
 

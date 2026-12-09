@@ -62,7 +62,7 @@ withDefaults(
     dateFrom: string
     dateTo: string
     loading?: boolean
-    /** i18n key prefix for labels: from, to, apply, reset (e.g. 'trendsDashboard.filters' or 'ateneaDashboard.filters') */
+    /** i18n key prefix for labels: from, to, apply, reset (e.g. 'trendsDashboard.filters') */
     i18nKeyPrefix?: string
   }>(),
   { i18nKeyPrefix: 'trendsDashboard.filters' }

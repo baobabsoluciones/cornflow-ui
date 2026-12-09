@@ -74,7 +74,7 @@ describe('DateRangeFilterCard', () => {
   })
 
   test('accepts custom i18nKeyPrefix', () => {
-    wrapper = createWrapper({ i18nKeyPrefix: 'ateneaDashboard.filters' })
-    expect(wrapper.props('i18nKeyPrefix')).toBe('ateneaDashboard.filters')
+    wrapper = createWrapper({ i18nKeyPrefix: 'ordersDashboard.filters' })
+    expect(wrapper.props('i18nKeyPrefix')).toBe('ordersDashboard.filters')
   })
 })

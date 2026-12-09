@@ -43,7 +43,7 @@ export interface TableConfig {
   download_excel_table?: OperationConfig
   /**
    * When set, instance–master table matching uses this name instead of the config key
-   * (e.g. Django model `ePlanificacionesAtenea` vs key `gme_e_planificaciones_atenea`).
+   * (e.g. Django model `OrderLines` vs key `order_lines`).
    */
   model_table_name?: string | null
 }
