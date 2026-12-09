@@ -43,6 +43,24 @@ export interface ApiKeyResult {
   message?: string
 }
 
+/** What the server knows of the personal API key, never the key itself. */
+export interface ApiKeyStatus {
+  /** There is a key and it has not expired. */
+  active: boolean
+  scope?: 'full' | 'read'
+  issuedAt?: string
+  expiresAt?: string
+  daysLeft?: number
+  /** Until when the key the current one replaced is still accepted. */
+  graceUntil?: string
+}
+
+export interface ApiKeyStatusResult {
+  status?: ApiKeyStatus
+  /** The deployment has personal tokens turned off. */
+  disabled?: boolean
+}
+
 export interface AuthProvider {
   login(username?: string, password?: string, totpCode?: string): Promise<boolean | LoginResult>;
   /** Single sign-on with the identity provider the user picked (external auth only). */
@@ -66,6 +84,10 @@ export interface AuthProvider {
   ): Promise<{ success: boolean; message?: string; linkInvalid?: boolean }>;
   /** A personal API key; `scope: 'read'` asks for a read-only one. */
   createApiKey?(totpCode?: string, scope?: 'read'): Promise<ApiKeyResult>;
+  /** Whether the user has a personal API key, its scope and its dates. */
+  getApiKeyStatus?(): Promise<ApiKeyStatusResult>;
+  /** Revokes the personal API key, and the one it replaced if still in its grace. */
+  revokeApiKey?(): Promise<boolean>;
   getUsername?(): string | null;
   getName?(): string | null;
   getEmail?(): string | null;

@@ -303,8 +303,54 @@
           data-testid="settings-api-key-disabled"
         />
 
+        <div
+          v-if="!apiKeyDisabled && apiKeyStatus"
+          class="user-settings__key-status"
+          data-testid="settings-api-key-status"
+        >
+          <div class="user-settings__key-status-text">
+            <div class="user-settings__key-status-line">
+              <CoreBadge
+                :label="$t(apiKeyStatus.active ? 'settings.apiKeyActive' : apiKeyStatus.expiresAt ? 'settings.apiKeyExpired' : 'settings.apiKeyNone')"
+                :tone="apiKeyStatus.active ? 'success' : apiKeyStatus.expiresAt ? 'warning' : 'neutral'"
+                size="small"
+                data-testid="settings-api-key-state"
+              />
+              <CoreBadge
+                v-if="apiKeyStatus.expiresAt"
+                :label="$t(apiKeyStatus.scope === 'read' ? 'settings.apiKeyScopeRead' : 'settings.apiKeyScopeFull')"
+                tone="neutral"
+                size="small"
+                data-testid="settings-api-key-scope"
+              />
+            </div>
+            <p v-if="apiKeyStatus.expiresAt" class="user-settings__hint" data-testid="settings-api-key-dates">
+              {{
+                apiKeyStatus.active
+                  ? $t('settings.apiKeyDates', {
+                      issued: formatKeyDate(apiKeyStatus.issuedAt),
+                      expires: formatKeyDate(apiKeyStatus.expiresAt),
+                      days: apiKeyStatus.daysLeft ?? 0,
+                    })
+                  : $t('settings.apiKeyExpiredOn', { expires: formatKeyDate(apiKeyStatus.expiresAt) })
+              }}
+            </p>
+            <p v-if="apiKeyStatus.graceUntil" class="user-settings__hint" data-testid="settings-api-key-grace">
+              {{ $t('settings.apiKeyGrace', { until: formatKeyDateTime(apiKeyStatus.graceUntil) }) }}
+            </p>
+          </div>
+          <CoreButton
+            v-if="apiKeyStatus.active || apiKeyStatus.graceUntil"
+            variant="outlined"
+            icon="mdi-key-remove"
+            :text="$t('settings.apiKeyRevokeButton')"
+            data-testid="settings-api-key-revoke"
+            @click="apiKeyRevokeOpen = true"
+          />
+        </div>
+
         <form
-          v-else
+          v-if="!apiKeyDisabled"
           class="user-settings__password"
           novalidate
           data-testid="settings-api-key-form"
@@ -331,7 +377,7 @@
           <CoreButton
             type="submit"
             icon="mdi-key-plus"
-            :text="$t('settings.apiKeyGenerateButton')"
+            :text="$t(apiKeyStatus?.active ? 'settings.apiKeyReplaceButton' : 'settings.apiKeyGenerateButton')"
             :disabled="mfaEnabled && !apiKeyCode"
             :loading="generatingApiKey"
             data-testid="settings-api-key-generate"
@@ -349,6 +395,20 @@
             @click="copyText(apiKey, 'settings.apiKeyCopied')"
           />
         </div>
+
+        <CoreConfirmDialog
+          v-model="apiKeyRevokeOpen"
+          :title="$t('settings.apiKeyRevokeButton')"
+          :message="$t('settings.apiKeyRevokeConfirm')"
+          :confirm-text="$t('settings.apiKeyRevokeButton')"
+          :cancel-text="$t('settings.cancel')"
+          tone="danger"
+          icon="mdi-key-remove"
+          :loading="revokingApiKey"
+          data-testid="settings-api-key-revoke-dialog"
+          @confirm="revokeApiKey"
+          @cancel="apiKeyRevokeOpen = false"
+        />
       </section>
     </div>
   </div>
@@ -381,6 +441,7 @@ import { usePasswordPolicy } from '@cornflow-ui/core/composables/usePasswordPoli
 import { useMfaEnrollment } from '@cornflow-ui/core/composables/useMfaEnrollment'
 import { getAppParameters } from '@cornflow-ui/core/utils/appParameters'
 import { getSpecificAuthService } from '@cornflow-ui/core/services/AuthServiceFactory'
+import type { ApiKeyStatus } from '@cornflow-ui/core/interfaces/AuthProvider'
 import appConfig from '@/app/config'
 
 defineOptions({ name: 'UserSettingsView' })
@@ -575,6 +636,53 @@ const apiKey = ref('')
 /** The server answered that personal tokens are off on this deployment. */
 const apiKeyDisabled = ref(false)
 const generatingApiKey = ref(false)
+/** What the server knows of the key: null until loaded, or when it could not be read. */
+const apiKeyStatus = ref<ApiKeyStatus | null>(null)
+const apiKeyRevokeOpen = ref(false)
+const revokingApiKey = ref(false)
+
+const formatKeyDate = (iso?: string) =>
+  iso ? new Date(iso).toLocaleDateString(locale.value, { dateStyle: 'medium' } as Intl.DateTimeFormatOptions) : ''
+const formatKeyDateTime = (iso?: string) =>
+  iso
+    ? new Date(iso).toLocaleString(locale.value, { dateStyle: 'medium', timeStyle: 'short' } as Intl.DateTimeFormatOptions)
+    : ''
+
+async function loadApiKeyStatus() {
+  try {
+    const auth = await getSpecificAuthService('cornflow')
+    const result = await auth?.getApiKeyStatus?.()
+    if (result?.disabled) apiKeyDisabled.value = true
+    apiKeyStatus.value = result?.status ?? null
+  } catch (error) {
+    // Without the status the card still generates tokens, as before.
+    console.error('Failed to read the API key status:', error)
+    apiKeyStatus.value = null
+  }
+}
+
+watch(personalTokensEnabled, (enabled) => enabled && loadApiKeyStatus(), { immediate: true })
+
+async function revokeApiKey() {
+  if (revokingApiKey.value) return
+  revokingApiKey.value = true
+  try {
+    const auth = await getSpecificAuthService('cornflow')
+    if (await auth?.revokeApiKey?.()) {
+      apiKey.value = ''
+      apiKeyRevokeOpen.value = false
+      showSnackbar(t('settings.apiKeyRevokeSuccess'), 'success')
+      await loadApiKeyStatus()
+    } else {
+      showSnackbar(t('settings.apiKeyRevokeError'), 'error')
+    }
+  } catch (error) {
+    console.error('Failed to revoke the API key:', error)
+    showSnackbar(t('settings.apiKeyRevokeError'), 'error')
+  } finally {
+    revokingApiKey.value = false
+  }
+}
 
 async function generateApiKey() {
   if (generatingApiKey.value) return
@@ -589,6 +697,7 @@ async function generateApiKey() {
     if (result?.success) {
       apiKey.value = result.apiKey ?? ''
       showSnackbar(t('settings.apiKeySuccess'), 'success')
+      await loadApiKeyStatus()
     } else if (result?.disabled) {
       apiKeyDisabled.value = true
     } else {
@@ -776,6 +885,30 @@ defineExpose({ languages })
   font-size: var(--text-md);
   word-break: break-all;
   color: var(--color-text);
+}
+
+.user-settings__key-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--spacing) * 3);
+  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.user-settings__key-status-text {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 1);
+  min-width: 0;
+}
+
+.user-settings__key-status-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--spacing) * 1.5);
 }
 
 .user-settings__key {
