@@ -30,6 +30,7 @@ import {
   buildLowercasedKeyMap,
   resolveComparableLowercasedKeys,
   getMasterJoinedDisplayColumns,
+  getFkJoinKeyColumn,
 } from '@cornflow-ui/core/utils/schemaUtils'
 
 export interface TableMatch {
@@ -1138,8 +1139,9 @@ export function useMasterTableMatch() {
       const matchingItem = relatedRows.find((item) =>
         valuesMatch(item[joinInfo.field], processedRow[fieldKey]),
       )
+      const keyColumn = getFkJoinKeyColumn(properties[foreignKeyField]) ?? 'id'
 
-      if (matchingItem?.id === undefined) {
+      if (matchingItem?.[keyColumn] === undefined) {
         console.warn(
           t('masterTableMatch.messages.noMatchingItemFound', {
             fieldKey,
@@ -1148,7 +1150,7 @@ export function useMasterTableMatch() {
           }),
         )
       } else {
-        processedRow[foreignKeyField] = matchingItem.id
+        processedRow[foreignKeyField] = matchingItem[keyColumn]
       }
     } catch (error) {
       console.error(
