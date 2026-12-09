@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.5.5] - 09-12-2026
+
+### Fixed
+- **Table search and column filters on tables whose `get_list` declares filter parameters**  
+  - The search text is sent in the `get_list` search param (`filters_on: null`, e.g. `any_column_contains`) for the list, loading more rows and the Excel download
+  - "Is not" on a `boolean` param is sent with the opposite value
+  - A filter that no param of its column expresses is applied to the loaded rows instead of being dropped, and two filters on the same column are both applied
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #316
+
 ## [3.5.4] - 09-12-2026
 
 ### Added
