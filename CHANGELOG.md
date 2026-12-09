@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.5.4] - 09-12-2026
+
+### Added
+- **`join_key` on foreign keys that hold a column of the referenced table other than its `id`**  
+  - `join_key: "<table>.<column>"` on an FK of the frontend-automation schema states which column of the referenced table the FK holds. Without it, the FK holds the referenced row's `id`
+  - The table, its cells and the pending changes review show the joined display fields of the referenced row with that column; the form, "Save all", the Excel upload and overwriting a master table from an execution set the FK to that column of the matching row
+  - FKs that point to a table with a multi-column key keep using `id`
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #313
+
 ## [3.5.3] - 03-12-2026
 
 ### Fixed
