@@ -3,7 +3,10 @@
  * data is injected so this can be unit-tested without the component's props.
  */
 
-import { parseJoinFrom } from '@cornflow-ui/core/utils/schemaUtils'
+import {
+  findJoinedRowByFkValue,
+  parseJoinFrom,
+} from '@cornflow-ui/core/utils/schemaUtils'
 import { resolveTitle } from '@cornflow-ui/core/utils/i18nUtils'
 
 /**
@@ -26,12 +29,7 @@ export function resolveJoinFromValue(
     if (joinInfo) {
       const tableRows = tableData[joinInfo.table]
       if (Array.isArray(tableRows)) {
-        const fkField = header.foreignKeyField
-        const row = tableRows.find(
-          (r: any) =>
-            String(r?.id) === String(fkId) ||
-            (fkField && String(r?.[fkField]) === String(fkId)),
-        )
+        const row = findJoinedRowByFkValue(tableRows, header, fkId)
         if (row && joinInfo.field in row) {
           return row[joinInfo.field]
         }

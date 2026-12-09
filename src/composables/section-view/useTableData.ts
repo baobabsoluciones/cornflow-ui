@@ -35,6 +35,7 @@ import { exportTableToExcel } from '@cornflow-ui/core/utils/data_io'
 import * as ExcelJS from 'exceljs'
 import {
   parseJoinFrom,
+  getFkJoinKeyColumn,
   displayValueMatchesValueNone,
   getListResponseRowProperties,
   normalizeGetListResponseToRows,
@@ -95,7 +96,9 @@ function buildFieldDescriptorFromProperty(
     isMainSelector: prop.isMainSelector || false,
     joinFrom: prop.joinFrom || undefined,
     columnsToJoin: prop.columnsToJoin || undefined,
+    joinKey: prop.joinKey || undefined,
     foreignKeyField: prop.foreignKeyField || undefined,
+    foreignKeyJoinKey: prop.foreignKeyJoinKey || undefined,
     hidden: prop.hidden || false,
     frontendReadOnly: prop.frontendReadOnly || false,
     choices: prop.choices || undefined,
@@ -596,6 +599,8 @@ export function useTableData(
   interface FkConfig {
     fkField: string
     columnsToJoin: string[]
+    /** Column of the referenced row the FK takes its value from. */
+    refKeyColumn: string
     refTable: string
     refField: string
     refTableData: any[]
@@ -633,6 +638,7 @@ export function useTableData(
       fkConfigs.push({
         fkField,
         columnsToJoin,
+        refKeyColumn: getFkJoinKeyColumn(prop) ?? 'id',
         refTable: joinInfo.table,
         refField: joinInfo.field,
         refTableData,
@@ -764,7 +770,7 @@ export function useTableData(
     properties: Record<string, any>,
     excelRowNumber: number,
   ): void => {
-    const { fkField, columnsToJoin } = config
+    const { fkField, columnsToJoin, refKeyColumn } = config
 
     const isValueNone = rowMatchesValueNone(mappedRow, columnsToJoin, properties)
 
@@ -778,7 +784,7 @@ export function useTableData(
 
     if (isValueNone) {
       mappedRow[fkField] = null
-    } else if (match?.id === undefined) {
+    } else if (match?.[refKeyColumn] === undefined) {
       const hadAnyJoinInput = columnsToJoin.some(
         (depKey) => getJoinCellValue(mappedRow, depKey, properties) !== undefined,
       )
@@ -793,7 +799,7 @@ export function useTableData(
         )
       }
     } else {
-      mappedRow[fkField] = match.id
+      mappedRow[fkField] = match[refKeyColumn]
     }
 
     for (const depKey of columnsToJoin) {
@@ -1153,18 +1159,18 @@ export function useTableData(
     }
   }
 
-  /** Enrich all result items for a single FK field using the prebuilt ref-by-id map. */
+  /** Enrich all result items for a single FK field using the prebuilt map of referenced rows by FK value. */
   const enrichItemsForFkField = (
     result: Record<string, any>[],
     fkKey: string,
     columnsToJoin: string[],
     properties: Record<string, any>,
-    refById: Map<string, any>,
+    refByFkValue: Map<string, any>,
   ): void => {
     for (const item of result) {
-      const fkId = item[fkKey]
-      if (fkId === undefined || fkId === null) continue
-      const refRow = refById.get(String(fkId))
+      const fkValue = item[fkKey]
+      if (fkValue === undefined || fkValue === null) continue
+      const refRow = refByFkValue.get(String(fkValue))
       if (!refRow) continue
       applyJoinedFieldsToItem(item, columnsToJoin, properties, refRow)
     }
@@ -1214,8 +1220,9 @@ export function useTableData(
         continue
       }
 
-      const refById = new Map(refRows.map((r) => [String(r?.id ?? ''), r]))
-      enrichItemsForFkField(result, fkKey, columnsToJoin, properties, refById)
+      const keyColumn = getFkJoinKeyColumn(fkProp) ?? 'id'
+      const refByFkValue = new Map(refRows.map((r) => [String(r?.[keyColumn] ?? ''), r]))
+      enrichItemsForFkField(result, fkKey, columnsToJoin, properties, refByFkValue)
     }
 
     return result

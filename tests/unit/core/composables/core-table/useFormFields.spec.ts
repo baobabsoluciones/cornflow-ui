@@ -14,7 +14,8 @@ vi.mock('@cornflow-ui/core/utils/validationRules', () => ({
 }))
 
 // parseJoinFrom: "table.field" -> { table, field }; "" or bad -> null
-vi.mock('@cornflow-ui/core/utils/schemaUtils', () => ({
+vi.mock('@cornflow-ui/core/utils/schemaUtils', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@cornflow-ui/core/utils/schemaUtils')>()),
   parseJoinFrom: (s: string) => {
     if (!s || !s.includes('.')) return null
     const [table, field] = s.split('.')
@@ -289,6 +290,32 @@ describe('useFormFields - dependent field updates', () => {
     const f = useFormFields({ fields, tableData: ref({ things: [{ id: 3, label: 'hello' }] }) })
     const out = f.updateDependentFields('fk', 3, {})
     expect(out.label).toBe('hello')
+  })
+})
+
+describe('useFormFields - FK with a join key', () => {
+  const fields = [
+    { key: 'cityName', type: 'selector', isDependentField: true, isMainSelector: true, joinFrom: 'cities.name', foreignKeyField: 'cityCode' },
+    { key: 'cityCode', type: 'integer', isForeignKey: true, columnsToJoin: ['cityName', 'zip'], joinFrom: 'cities.code', joinKey: 'cities.code' },
+    { key: 'zip', type: 'string', isDependentField: true, joinFrom: 'cities.zip' },
+  ] as any
+  const cities = [
+    { id: 19, code: 4, name: 'Madrid', zip: '28001' },
+    { id: 4, code: 19, name: 'Bilbao', zip: '48001' },
+  ]
+
+  test('picking a name sets the FK to the join key column of that row', () => {
+    const f = useFormFields({ fields, tableData: ref({ cities }) })
+    const out = f.updateDependentFields('cityName', 'Bilbao', {})
+    expect(out.cityCode).toBe(19)
+    expect(out.zip).toBe('48001')
+  })
+
+  test('setting the FK fills the joined columns from the row with that join key', () => {
+    const f = useFormFields({ fields, tableData: ref({ cities }) })
+    const out = f.updateDependentFields('cityCode', 19, {})
+    expect(out.cityName).toBe('Bilbao')
+    expect(out.zip).toBe('48001')
   })
 })
 

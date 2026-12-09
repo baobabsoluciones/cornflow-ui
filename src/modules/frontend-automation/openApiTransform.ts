@@ -469,6 +469,12 @@ export function convertDefinitionToSchema(
     const hasJoinFrom = prop.join_from && typeof prop.join_from === 'string'
     const isMainSelector =
       hasJoinFrom && isMainSelectorField(key, prop, rawProperties)
+    const foreignKeyField = hasJoinFrom
+      ? findForeignKeyFieldForDependent(key, rawProperties)
+      : undefined
+    const foreignKeyJoinKey = foreignKeyField
+      ? rawProperties[foreignKeyField]?.join_key
+      : undefined
 
     const { type, format } = resolveFieldType(prop)
 
@@ -483,12 +489,14 @@ export function convertDefinitionToSchema(
         columnsToJoin: prop.columns_to_join,
         isForeignKey: true,
         hidden: true,
+        ...(typeof prop.join_key === 'string' && { joinKey: prop.join_key }),
       }),
       ...(hasJoinFrom && {
         joinFrom: prop.join_from,
         isDependentField: true,
         isMainSelector,
-        foreignKeyField: findForeignKeyFieldForDependent(key, rawProperties),
+        foreignKeyField,
+        ...(typeof foreignKeyJoinKey === 'string' && { foreignKeyJoinKey }),
         ...(prop.value_none &&
           typeof prop.value_none === 'object' &&
           prop.value_none.title != null && {
