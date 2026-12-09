@@ -86,16 +86,26 @@ vi.mock('@cornflow-ui/core/repositories/TableRepository', () => {
 })
 
 // ── schemaUtils: light implementations preserving the real diff semantics ──
-vi.mock('@cornflow-ui/core/utils/schemaUtils', () => ({
-  parseJoinFrom: () => null,
-  getForeignKeyFieldName: () => undefined,
+vi.mock('@cornflow-ui/core/utils/schemaUtils', () => {
+  const parseJoinFrom = (jf: any) => {
+    const parts = typeof jf === 'string' ? jf.split('.') : []
+    return parts.length === 2 ? { table: parts[0], field: parts[1] } : null
+  }
+  return {
+  parseJoinFrom,
+  getForeignKeyFieldName: (depKey: string, schema: any) =>
+    Object.keys(schema?.properties ?? {}).find((k) =>
+      schema.properties[k]?.columnsToJoin?.includes(depKey),
+    ) ?? null,
+  getFkJoinKeyColumn: (fkProp: any) => parseJoinFrom(fkProp?.joinKey)?.field ?? null,
   getExcludedKeysForMasterTableCompare: () => new Set(['id', '_id']),
   resolveMatchKeyFields: (inst: any[], master: any[], matchFields?: string[]) =>
     matchFields ?? ['id'],
   buildRowMatchKey: (row: any, keyFields: string[]) =>
     keyFields.map((f) => String(row?.[f])).join('|'),
   applyMasterTableDisplayNormalization: (rows: any[]) => rows,
-  getListResponseRowProperties: () => undefined,
+  getListResponseRowProperties: (tableCfg: any) =>
+    tableCfg?.__rowProperties ? { properties: tableCfg.__rowProperties } : undefined,
   normalizeGetListResponseToRows: (data: any) => (Array.isArray(data) ? data : []),
   isParameterTableAutomationConfig: (cfg: any) => !!cfg?.isParameterObject,
   isParameterTableSchema: () => false,
@@ -130,7 +140,8 @@ vi.mock('@cornflow-ui/core/utils/schemaUtils', () => ({
     return Array.from(keys)
   },
   getMasterJoinedDisplayColumns: () => [],
-}))
+  }
+})
 
 // ── store ──
 const store = vi.hoisted(() => ({
@@ -465,6 +476,34 @@ describe('useMasterTableMatch.applyChoices', () => {
 
     expect(overwriteAllSpy).toHaveBeenCalledTimes(1)
     expect(masterTablesUpdated).toContain('table_a')
+  })
+
+  test('replace_master sends the join key column of the referenced row as the FK', async () => {
+    store.rawConfigurations = {
+      masterData: {
+        trips: masterCfg({
+          __rowProperties: {
+            origin_code: { columnsToJoin: ['origin'], joinKey: 'buildings.building_code' },
+            origin: { isDependentField: true, joinFrom: 'buildings.name' },
+            minutes: { type: 'integer' },
+          },
+        }),
+        buildings: masterCfg(),
+      },
+    }
+    // Every getList returns these rows: the master list of trips and the buildings.
+    repoCtrl.getListResult = [
+      { id: 19, building_code: 7, name: 'South' },
+      { id: 4, building_code: 19, name: 'North' },
+    ]
+    const m = useMasterTableMatch()
+    const trips = [{ id: 1, origin: 'North', minutes: 5 }]
+    await m.detectMatches({ trips })
+    m.setUserChoice('trips', 'replace_master')
+
+    await m.applyChoices({ trips })
+
+    expect(overwriteAllSpy).toHaveBeenCalledWith([{ origin_code: 19, minutes: 5 }], undefined)
   })
 
   test('onlyTableKey processes a single match', async () => {
