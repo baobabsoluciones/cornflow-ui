@@ -11,6 +11,7 @@ import {
   getGetListQueryParameters,
   getGlobalSearchQueryParameterName,
   filterTypeMatchesUiOperator,
+  buildServerFilterQuery,
   getDateRangeFilterConfigs,
   getDefaultListQueryParams,
   getDefaultListLimit,
@@ -490,6 +491,10 @@ describe('filterTypeMatchesUiOperator', () => {
     expect(filterTypeMatchesUiOperator('string_not_eq', 'is_not', 'range_gte')).toBe(false)
   })
 
+  it('is_not matches a boolean param', () => {
+    expect(filterTypeMatchesUiOperator('boolean', 'is_not', 'single')).toBe(true)
+  })
+
   it('is_between maps gte/lte roles', () => {
     expect(filterTypeMatchesUiOperator('numeric_gte', 'is_between', 'range_gte')).toBe(true)
     expect(filterTypeMatchesUiOperator('datetime_lte', 'is_between', 'range_lte')).toBe(true)
@@ -502,9 +507,112 @@ describe('filterTypeMatchesUiOperator', () => {
     expect(filterTypeMatchesUiOperator('string', 'has_any_value', 'single')).toBe(false)
   })
 
-  it('default branch returns true only for single role', () => {
-    expect(filterTypeMatchesUiOperator('string', 'unknown_op', 'single')).toBe(true)
-    expect(filterTypeMatchesUiOperator('string', 'unknown_op', 'range_gte')).toBe(false)
+  it('an operator it does not know matches no param', () => {
+    expect(filterTypeMatchesUiOperator('string', 'unknown_op', 'single')).toBe(false)
+    expect(filterTypeMatchesUiOperator('numeric_eq', 'unknown_op', 'single')).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// buildServerFilterQuery
+// ---------------------------------------------------------------------------
+describe('buildServerFilterQuery', () => {
+  const param = (name: string, filtersOn: string | null, filterType: string) => ({
+    in: 'query',
+    name,
+    is_filter: true,
+    filter_info: { filters_on: filtersOn, filter_type: filterType },
+  })
+  const getList = {
+    parameters: [
+      param('any_column_contains', null, 'any_column_contains'),
+      param('seats_gte', 'seats', 'numeric_gte'),
+      param('seats_lte', 'seats', 'numeric_lte'),
+      param('seats_eq', 'seats', 'numeric_eq'),
+      param('seats_not_eq', 'seats', 'numeric_not_eq'),
+      param('seats_value_is_none', 'seats', 'value_is_none'),
+      param('seats_value_is_not_none', 'seats', 'value_is_not_none'),
+      param('course_string_contains', 'course', 'string_contains'),
+      param('course_string_eq', 'course', 'string_eq'),
+      param('course_string_not_eq', 'course', 'string_not_eq'),
+      param('start_time_time_eq', 'start_time', 'time_eq'),
+      param('pinned', 'pinned', 'boolean'),
+      param('limit', null, 'limit'),
+    ],
+  }
+
+  it('maps each operator to the param of its column that expresses it', () => {
+    const filters = [
+      { field: 'course', operator: 'contains', value: ' math ' },
+      { field: 'seats', operator: 'is_not', value: 30 },
+      { field: 'start_time', operator: 'is', value: '09:00' },
+    ]
+    const { query, sentFilters } = buildServerFilterQuery(getList, filters)
+    expect(query).toEqual({
+      course_string_contains: 'math',
+      seats_not_eq: '30',
+      start_time_time_eq: '09:00',
+    })
+    expect([...sentFilters]).toEqual(filters)
+  })
+
+  it('sends both ends of a range', () => {
+    const filter = { field: 'seats', operator: 'is_between', value: 10, value2: 40 }
+    const { query, sentFilters } = buildServerFilterQuery(getList, [filter])
+    expect(query).toEqual({ seats_gte: '10', seats_lte: '40' })
+    expect(sentFilters.has(filter)).toBe(true)
+  })
+
+  it('sends has_any_value as value_is_not_none=true', () => {
+    const { query } = buildServerFilterQuery(getList, [
+      { field: 'seats', operator: 'has_any_value', value: '' },
+    ])
+    expect(query).toEqual({ seats_value_is_not_none: true })
+  })
+
+  it('sends a boolean filter as the value to match, negated for is_not', () => {
+    expect(
+      buildServerFilterQuery(getList, [{ field: 'pinned', operator: 'is', value: true }]).query,
+    ).toEqual({ pinned: true })
+    expect(
+      buildServerFilterQuery(getList, [{ field: 'pinned', operator: 'is_not', value: true }])
+        .query,
+    ).toEqual({ pinned: false })
+  })
+
+  it('leaves out of sentFilters a filter no param of its column expresses', () => {
+    const unmatched = { field: 'start_time', operator: 'contains', value: '09' }
+    const noParams = { field: 'room', operator: 'is', value: 'A1' }
+    const { query, sentFilters } = buildServerFilterQuery(getList, [unmatched, noParams])
+    expect(query).toEqual({})
+    expect(sentFilters.size).toBe(0)
+  })
+
+  it('leaves out a range whose upper end has no param', () => {
+    const onlyGte = {
+      parameters: [param('seats_gte', 'seats', 'numeric_gte')],
+    }
+    const filter = { field: 'seats', operator: 'is_between', value: 10, value2: 40 }
+    const { query, sentFilters } = buildServerFilterQuery(onlyGte, [filter])
+    expect(query).toEqual({ seats_gte: '10' })
+    expect(sentFilters.has(filter)).toBe(false)
+  })
+
+  it('leaves out a second filter that needs a param another filter already uses', () => {
+    const first = { field: 'course', operator: 'is', value: 'math' }
+    const second = { field: 'course', operator: 'is', value: 'art' }
+    const { query, sentFilters } = buildServerFilterQuery(getList, [first, second])
+    expect(query).toEqual({ course_string_eq: 'math' })
+    expect(sentFilters.has(first)).toBe(true)
+    expect(sentFilters.has(second)).toBe(false)
+  })
+
+  it('skips filters with an empty value', () => {
+    const { query, sentFilters } = buildServerFilterQuery(getList, [
+      { field: 'course', operator: 'is', value: '  ' },
+    ])
+    expect(query).toEqual({})
+    expect(sentFilters.size).toBe(0)
   })
 })
 

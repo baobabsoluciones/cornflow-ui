@@ -12,7 +12,8 @@ import {
   getListDeclaresLimitParam,
   getListDeclaresOffsetParam,
   getGlobalSearchQueryParameterName,
-  filterTypeMatchesUiOperator,
+  buildServerFilterQuery,
+  type ServerFilterQuery,
   isOperationSupported,
   isValidationLikeGroup,
 } from '@cornflow-ui/core/services/FrontendAutomationService'
@@ -419,10 +420,20 @@ export function useTableData(
     return getGlobalSearchQueryParameterName(getList)
   })
 
-  // Filtered items: apply only client-side search and filters for fields not sent to the API
+  /** Active filters translated into get_list params; the ones left out are applied client-side. */
+  const serverFilterQuery = computed(() => {
+    const getList = tableConfig.value?.get_list
+    if (!getList) {
+      return { query: {}, sentFilters: new Set() } as ServerFilterQuery
+    }
+    return buildServerFilterQuery(getList, activeFilters.value)
+  })
+
+  // Filtered items: apply only client-side search and the filters not sent to the API
   const filteredItems = computed(() => {
+    const { sentFilters } = serverFilterQuery.value
     const clientFilters = (activeFilters.value as FilterCondition[]).filter(
-      (f) => !serverFilteredFields.value.has(f.field),
+      (f) => !sentFilters.has(f),
     )
     // Read the debounced search value so each keystroke doesn't re-filter
     // the whole `items` array (O(n*m) over filters per keystroke).
@@ -1021,60 +1032,6 @@ export function useTableData(
    * When offsetOverride is provided, use it as the offset param (for load-more).
    * - forExcelExport: omit limit/offset so the backend returns the full filtered set.
    */
-  /** Apply a single get_list filter param to the query object, if it matches an active filter. */
-  const applyFilterParamToQuery = (
-    query: Record<string, PlainCellValue>,
-    p: any,
-  ): void => {
-    const filterInfo = p.filter_info as
-      | { filters_on?: string; filter_type?: string; symmetric?: string | null }
-      | undefined
-    const filtersOn = filterInfo?.filters_on
-    if (!p.is_filter || filtersOn == null) return
-
-    const filter = activeFilters.value.find(
-      (f: FilterCondition) => f.field === filtersOn,
-    )
-    if (!filter) return
-
-    const filterType = filterInfo?.filter_type ?? ''
-    const ft = filterType.toLowerCase()
-
-    // Determine the role of this param: range_gte, range_lte, or single
-    let paramRole: 'single' | 'range_gte' | 'range_lte' = 'single'
-    if (ft.endsWith('_gte')) paramRole = 'range_gte'
-    else if (ft.endsWith('_lte')) paramRole = 'range_lte'
-
-    // Only apply this param if the filter type matches the active operator
-    if (!filterTypeMatchesUiOperator(filterType, filter.operator, paramRole))
-      return
-
-    // Boolean null-check params (value_is_not_none) always send true
-    if (ft === 'value_is_not_none') {
-      query[p.name] = true
-      return
-    }
-
-    // For range pairs, use value (gte) or value2 (lte)
-    const rawValue =
-      paramRole === 'range_lte' ? (filter.value2 ?? filter.value) : filter.value
-
-    if (rawValue !== undefined && String(rawValue).trim() !== '') {
-      query[p.name] = String(rawValue).trim()
-    }
-  }
-
-  /** Apply active column filters to a query object via get_list.parameters (filters_on). */
-  const applyActiveFiltersToQuery = (
-    query: Record<string, PlainCellValue>,
-    getList: any,
-  ): void => {
-    const queryParams = getGetListQueryParameters(getList)
-    for (const p of queryParams) {
-      applyFilterParamToQuery(query, p)
-    }
-  }
-
   const buildGetListQueryParams = (
     offsetOverride?: number,
     options?: { forExcelExport?: boolean },
@@ -1112,8 +1069,11 @@ export function useTableData(
       if (range?.to) query[config.paramLte] = range.to
     }
 
-    // Column filters: map activeFilters (field) to param name via get_list.parameters (filters_on)
-    applyActiveFiltersToQuery(query, getList)
+    const searchParam = globalSearchParamName.value
+    const search = searchValue.value.trim()
+    if (searchParam && search) query[searchParam] = search
+
+    Object.assign(query, serverFilterQuery.value.query)
 
     return query
   }

@@ -300,6 +300,21 @@ For **GET list** (e.g. `paths["/my-entities/"].get.parameters`), query parameter
 
 If a table’s `get_list` in `available_automations.tables` does **not** include a `parameters` array, the frontend **merges** the GET method’s `parameters` from the matching path (by URL) into that table’s `get_list`. So you can define parameters only in `paths` and the UI will still use them.
 
+###### Search and column filters
+
+- **Search**: a filter parameter with `filters_on: null` and `filter_type` `any_column_contains` (or `string_contains`, `string_eq`, `string`, `search`) receives the text typed in the table search. The list reloads with it, and the Excel download sends it too.
+- **Column filters**: each filter from the filters panel is sent in the parameter of its column (`filters_on`) whose `filter_type` expresses its operator:
+
+  | Operator | `filter_type` |
+  | --- | --- |
+  | is | `string_eq`, `numeric_eq`, `datetime_eq`, `time_eq`, `boolean` |
+  | is not | `string_not_eq`, `numeric_not_eq`, `*_not_eq`, `boolean` (sent with the opposite value) |
+  | contains | `string_contains` |
+  | is between | `numeric_gte` / `numeric_lte`, `datetime_gte` / `datetime_lte`, `time_gte` / `time_lte` |
+  | has any value | `value_is_not_none` (sent as `true`) |
+
+  A filter that no parameter of its column expresses is applied to the rows already loaded, so it is never dropped. With server pagination that only covers the loaded page, so declare the parameter in the backend for every operator the column needs.
+
 ###### Date range filters (Desde / Hasta)
 
 When the GET list has two query parameters with:

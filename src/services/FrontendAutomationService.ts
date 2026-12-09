@@ -485,6 +485,7 @@ export function filterTypeMatchesUiOperator(
     case 'is_not':
       if (paramRole !== 'single') return false
       return (
+        ft === 'boolean' ||
         ft === 'string_not_eq' ||
         ft === 'numeric_not_eq' ||
         ft === 'string_ne' ||
@@ -508,8 +509,104 @@ export function filterTypeMatchesUiOperator(
     case 'has_any_value':
       return ft === 'value_is_not_none'
     default:
-      return paramRole === 'single'
+      return false
   }
+}
+
+/** Column filter as the filters panel builds it. */
+export interface ServerFilterCondition {
+  field: string
+  operator: string
+  value?: unknown
+  value2?: unknown
+}
+
+export interface ServerFilterQuery {
+  /** get_list query params that carry the filters. */
+  query: Record<string, string | boolean>
+  /** Filters fully expressed in `query`; the rest are applied to the loaded rows. */
+  sentFilters: Set<ServerFilterCondition>
+}
+
+const isBlankFilterValue = (value: unknown): boolean =>
+  value === undefined || value === null || String(value).trim() === ''
+
+/**
+ * Value of one get_list filter param for a column filter, or undefined when the param
+ * does not express the filter's operator.
+ */
+function serverFilterParamValue(
+  filterType: string,
+  filter: ServerFilterCondition,
+): string | boolean | undefined {
+  const ft = filterType.toLowerCase()
+  let paramRole: 'single' | 'range_gte' | 'range_lte' = 'single'
+  if (ft.endsWith('_gte')) paramRole = 'range_gte'
+  else if (ft.endsWith('_lte')) paramRole = 'range_lte'
+
+  if (!filterTypeMatchesUiOperator(ft, filter.operator, paramRole)) {
+    return undefined
+  }
+
+  if (ft === 'value_is_not_none') return true
+
+  if (ft === 'boolean') {
+    if (isBlankFilterValue(filter.value)) return undefined
+    const checked =
+      filter.value === true || String(filter.value).toLowerCase() === 'true'
+    return filter.operator === 'is_not' ? !checked : checked
+  }
+
+  const raw =
+    paramRole === 'range_lte' ? (filter.value2 ?? filter.value) : filter.value
+  if (isBlankFilterValue(raw)) return undefined
+  return String(raw).trim()
+}
+
+/**
+ * Translates column filters into get_list query params (params with `filters_on`).
+ * A filter counts as sent when the params of its column cover every value it holds
+ * (both ends of a range); filters that are not sent come back out of `sentFilters` so
+ * the caller applies them to the loaded rows instead of dropping them.
+ */
+export function buildServerFilterQuery(
+  getListConfig: Parameters<typeof getGetListQueryParameters>[0],
+  filters: ServerFilterCondition[],
+): ServerFilterQuery {
+  const query: Record<string, string | boolean> = {}
+  const sentFilters = new Set<ServerFilterCondition>()
+  const params = getGetListQueryParameters(getListConfig)
+
+  for (const filter of filters) {
+    const partsNeeded =
+      filter.operator === 'is_between'
+        ? Math.max(
+            1,
+            [filter.value, filter.value2].filter((v) => !isBlankFilterValue(v))
+              .length,
+          )
+        : 1
+    let partsSent = 0
+
+    for (const p of params) {
+      const info = p.filter_info as
+        | { filters_on?: string | null; filter_type?: string }
+        | undefined
+      if (!p.is_filter || !info?.filters_on || info.filters_on !== filter.field) {
+        continue
+      }
+      const value = serverFilterParamValue(info.filter_type ?? '', filter)
+      if (value === undefined) continue
+      // Another filter on the same column already uses this param.
+      if (p.name in query && query[p.name] !== value) continue
+      query[p.name] = value
+      partsSent += 1
+    }
+
+    if (partsSent >= partsNeeded) sentFilters.add(filter)
+  }
+
+  return { query, sentFilters }
 }
 
 /**

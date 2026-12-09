@@ -32,7 +32,7 @@ function record(method: string, url: string, data: any) {
 
 vi.mock('@cornflow-ui/core/api/Api', () => ({
   default: {
-    get: (url: string) => record('get', url, null),
+    get: (url: string, params?: any) => record('get', url, params ?? null),
     post: (url: string, data: any) => record('post', url, data),
     put: (url: string, data: any) => record('put', url, data),
     remove: (url: string, _h: any, _a: any, data: any) =>
@@ -84,7 +84,7 @@ vi.mock('@cornflow-ui/core/services/FrontendAutomationService', () => ({
   getListDeclaresLimitParam: vi.fn(() => false),
   getListDeclaresOffsetParam: vi.fn(() => false),
   getGlobalSearchQueryParameterName: vi.fn(() => null),
-  filterTypeMatchesUiOperator: vi.fn(() => true),
+  buildServerFilterQuery: vi.fn(() => ({ query: {}, sentFilters: new Set() })),
   isOperationSupported: vi.fn((config: any, op: string) => !!config?.[op]),
   isValidationLikeGroup: vi.fn(
     (g: any) => typeof g === 'string' && g.toLowerCase().includes('valid'),
@@ -652,6 +652,67 @@ describe('useTableData — force retry', () => {
     const { api } = mountTableData(masterConfig)
     await api.acceptForceRetry()
     expect(repoCtrl.calls.delete).toBeUndefined()
+  })
+})
+
+describe('useTableData — server-side search and filters', () => {
+  const serverFilteredConfig = {
+    ...masterConfig,
+    get_list: {
+      url: '/list',
+      http_method: 'get',
+      parameters: [
+        {
+          in: 'query',
+          name: 'name_string_eq',
+          is_filter: true,
+          filter_info: { filters_on: 'name', filter_type: 'string_eq' },
+        },
+      ],
+    },
+  }
+
+  afterEach(async () => {
+    const fas = await import('@cornflow-ui/core/services/FrontendAutomationService')
+    vi.mocked(fas.getGlobalSearchQueryParameterName).mockReturnValue(null)
+    vi.mocked(fas.buildServerFilterQuery).mockImplementation(() => ({
+      query: {},
+      sentFilters: new Set(),
+    }))
+  })
+
+  test('sends the search text in the get_list search param', async () => {
+    const fas = await import('@cornflow-ui/core/services/FrontendAutomationService')
+    vi.mocked(fas.getGlobalSearchQueryParameterName).mockReturnValue('search_text')
+    const { api } = mountTableData(masterConfig)
+
+    api.handleSearch('  north  ')
+    await api.loadData()
+
+    expect(repoCtrl.calls.get.at(-1).data).toMatchObject({ search_text: 'north' })
+  })
+
+  test('sends the filters the server can express and filters the loaded rows by the rest', async () => {
+    const filterUtils = await import('@cornflow-ui/core/utils/tableFilterUtils')
+    const fas = await import('@cornflow-ui/core/services/FrontendAutomationService')
+    const actual = await vi.importActual<typeof fas>(
+      '@cornflow-ui/core/services/FrontendAutomationService',
+    )
+    vi.mocked(fas.buildServerFilterQuery).mockImplementation(actual.buildServerFilterQuery)
+    repoCtrl.getListResult = [{ id: 1, name: 'north' }]
+    const { api } = mountTableData(serverFilteredConfig)
+
+    api.handleAddFilter({ field: 'name', operator: 'is', value: 'north' })
+    api.handleAddFilter({ field: 'name', operator: 'contains', value: 'east' })
+    await api.loadData()
+    await nextTick()
+
+    expect(repoCtrl.calls.get.at(-1).data).toMatchObject({ name_string_eq: 'north' })
+    void api.items.value
+    const clientFilters = vi.mocked(filterUtils.applyFiltersAndSearch).mock.calls.at(-1)?.[2]
+    expect(clientFilters).toEqual([
+      expect.objectContaining({ field: 'name', operator: 'contains', value: 'east' }),
+    ])
   })
 })
 
