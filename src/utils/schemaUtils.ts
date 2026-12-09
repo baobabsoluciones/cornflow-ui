@@ -407,6 +407,46 @@ export function parseJoinFrom(
   return { table: parts[0], field: parts[1] }
 }
 
+/**
+ * Column of the referenced table an FK holds, read from its `joinKey`
+ * (`join_key: "<table>.<column>"` in the schema). `null` when the FK does not
+ * declare one: the FK then holds the referenced row's `id`.
+ */
+export function getFkJoinKeyColumn(fkProp: any): string | null {
+  const joinKey = fkProp?.joinKey ?? fkProp?.join_key
+  return parseJoinFrom(joinKey)?.field ?? null
+}
+
+/**
+ * Same as `getFkJoinKeyColumn`, read from a joined display field: the `joinKey`
+ * of its FK, which the schema transform copies as `foreignKeyJoinKey`.
+ */
+export function getDependentFieldJoinKeyColumn(dependentProp: any): string | null {
+  return parseJoinFrom(dependentProp?.foreignKeyJoinKey)?.field ?? null
+}
+
+/**
+ * Finds the referenced row a joined display field shows, given the value of its
+ * FK. With a `foreignKeyJoinKey` it matches on that column only; without one it
+ * matches the row's `id`, or a column named like the FK.
+ */
+export function findJoinedRowByFkValue(
+  rows: any[],
+  dependentProp: any,
+  fkValue: unknown,
+): any {
+  const key = String(fkValue)
+  const joinKeyColumn = getDependentFieldJoinKeyColumn(dependentProp)
+  if (joinKeyColumn) {
+    return rows.find((r: any) => String(r?.[joinKeyColumn]) === key)
+  }
+  const fkField = dependentProp?.foreignKeyField
+  return rows.find(
+    (r: any) =>
+      String(r?.id) === key || (fkField && String(r?.[fkField]) === key),
+  )
+}
+
 // ─── Locale resolution for table config ──────────────────────────────────────
 
 export function resolveTableConfigTitles(
@@ -1369,13 +1409,15 @@ function fkRefValueMatchesDisplay(refVal: unknown, displayValue: unknown): boole
 }
 
 /**
- * Loads the joined table and writes the resolved FK id into `result` when a
- * matching row is found. Errors are logged and swallowed (FK left untouched).
+ * Loads the joined table and writes the resolved FK value into `result` when a
+ * matching row is found: the FK's `joinKey` column of that row, or its `id`.
+ * Errors are logged and swallowed (FK left untouched).
  */
 async function resolveFkIdForDependentField(
   result: Record<string, any>,
   fieldKey: string,
   foreignKeyField: string,
+  joinKeyColumn: string | null,
   joinInfo: { table: string; field: string },
   displayValue: unknown,
   loadTableData: (tableName: string) => Promise<any[]>,
@@ -1386,7 +1428,9 @@ async function resolveFkIdForDependentField(
       fkRefValueMatchesDisplay(item[joinInfo.field], displayValue),
     )
     if (matchingItem != null) {
-      result[foreignKeyField] = matchingItem[foreignKeyField] ?? matchingItem.id
+      result[foreignKeyField] = joinKeyColumn
+        ? matchingItem[joinKeyColumn]
+        : (matchingItem[foreignKeyField] ?? matchingItem.id)
     }
   } catch (e) {
     console.error(`Resolve display value for ${fieldKey}:`, e)
@@ -1425,6 +1469,7 @@ async function resolveDependentFieldFkId(
       result,
       fieldKey,
       foreignKeyField,
+      getFkJoinKeyColumn(properties[foreignKeyField]),
       joinInfo,
       displayValue,
       loadTableData,
@@ -1433,19 +1478,40 @@ async function resolveDependentFieldFkId(
   delete result[fieldKey]
 }
 
+export interface ResolveDisplayValuesOptions {
+  /**
+   * Fields the user changed in this row. When given, only the joined display
+   * fields in this set are resolved to FK ids; the other joined display fields
+   * are dropped from the payload and their FKs are sent as stored. Leave it
+   * out for new rows, where every joined display field is resolved.
+   */
+  changedFields?: Iterable<string>
+}
+
+/**
+ * Turns the joined display fields of a row (`isDependentField` + `joinFrom`)
+ * into the FK values the API expects, and drops the display fields from the
+ * payload.
+ */
 export async function resolveDisplayValuesToFkIds(
   payload: Record<string, any>,
   tableConfig: any,
   loadTableData: (tableName: string) => Promise<any[]>,
+  options: ResolveDisplayValuesOptions = {},
 ): Promise<Record<string, any>> {
   const properties = getListResponseRowProperties(tableConfig)?.properties
   if (!properties) return { ...payload }
 
   const result = { ...payload }
+  const changedFields = options.changedFields ? new Set(options.changedFields) : null
 
   for (const [fieldKey, prop] of Object.entries(properties)) {
     const p = prop
     if (!p?.joinFrom || !p?.isDependentField) continue
+    if (changedFields && !changedFields.has(fieldKey)) {
+      delete result[fieldKey]
+      continue
+    }
     await resolveDependentFieldFkId(result, fieldKey, p, properties, loadTableData)
   }
   return result

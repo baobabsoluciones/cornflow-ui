@@ -201,7 +201,8 @@ const schemaCtrl = vi.hoisted(() => ({
   valueNoneImpl: (_v: any, _prop: any) => false,
 }))
 ;(globalThis as any).__schemaCtrlMore = schemaCtrl
-vi.mock('@cornflow-ui/core/utils/schemaUtils', () => ({
+vi.mock('@cornflow-ui/core/utils/schemaUtils', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@cornflow-ui/core/utils/schemaUtils')>()),
   parseJoinFrom: vi.fn((jf: any) =>
     (globalThis as any).__schemaCtrlMore.parseJoinFromImpl(jf),
   ),
@@ -436,6 +437,21 @@ const fkTableConfig = {
   __rowSchema: fkRowSchema,
 }
 
+// Same table, with an FK that holds the factory's `code` instead of its `id`.
+const fkJoinKeyTableConfig = {
+  ...fkTableConfig,
+  __rowSchema: {
+    ...fkRowSchema,
+    properties: {
+      ...fkRowSchema.properties,
+      factory_id: {
+        ...fkRowSchema.properties.factory_id,
+        joinKey: 'factories.code',
+      },
+    },
+  },
+}
+
 // ─── enrichItemsWithJoinedColumns (via loadData) ─────────────────────────────
 
 describe('useTableData — FK/join enrichment on list load', () => {
@@ -462,6 +478,20 @@ describe('useTableData — FK/join enrichment on list load', () => {
     expect(rows[0].factoria).toBe('Alpha')
     expect(rows[1].factoria).toBe('Beta')
     // Unmatched FK id leaves the row without an injected join value.
+    expect(rows[2].factoria).toBeUndefined()
+  })
+
+  test('with a join key, enriches each item from the row with that key', async () => {
+    repoCtrl.getByUrl['/factories'] = [
+      { id: 10, code: 20, nombre: 'Alpha' },
+      { id: 20, code: 10, nombre: 'Beta' },
+    ]
+    const { api } = mountTableData(fkJoinKeyTableConfig)
+    await api.loadData()
+    await nextTick()
+    const rows = api.items.value
+    expect(rows[0].factoria).toBe('Beta')
+    expect(rows[1].factoria).toBe('Alpha')
     expect(rows[2].factoria).toBeUndefined()
   })
 
@@ -518,6 +548,19 @@ describe('useTableData — FK mapping on bulk upload (mapDependentFieldsToIds)',
     // Dependent display column removed before sending.
     expect('factoria' in body[0]).toBe(false)
     expect(api.uploadPhase.value).toBe('done')
+  })
+
+  test('with a join key, sends that column of the matching row', async () => {
+    repoCtrl.getByUrl['/factories'] = [
+      { id: 10, code: 7, nombre: 'Alpha' },
+      { id: 20, code: 3, nombre: 'Beta' },
+    ]
+    const { api } = mountTableData(fkJoinKeyTableConfig)
+    const file = makeFile('data.json', JSON.stringify([{ factoria: 'Beta' }]))
+    await api.handleBulkUpload({ files: [file], operation: 'post_bulk' })
+    await nextTick()
+    const posted = repoCtrl.calls.post?.find((c) => c.url === '/ports/bulk')
+    expect(posted!.data[0].factory_id).toBe(3)
   })
 
   test('throws bulkUploadReferenceNotFound when display value has no match', async () => {
