@@ -83,7 +83,7 @@ vi.mock('@cornflow-ui/core/composables/section-view/useExecutionTableData', () =
 const listParams = vi.hoisted(() => ({ value: [] as any[] }))
 ;(globalThis as any).__listParams = listParams
 
-vi.mock('@cornflow-ui/core/services/FrontendAutomationService', () => ({
+vi.mock('@cornflow-ui/core/services/FrontendAutomationService', async (importOriginal) => ({
   getSectionType: (p: string) => {
     if (p.includes('input-data')) return 'input-data'
     if (p.includes('results')) return 'results'
@@ -96,9 +96,15 @@ vi.mock('@cornflow-ui/core/services/FrontendAutomationService', () => ({
   getListDeclaresLimitParam: vi.fn(() => false),
   getListDeclaresOffsetParam: vi.fn(() => false),
   getGlobalSearchQueryParameterName: vi.fn(() => null),
-  // An equality param filters with "is"; the rest accept any operator.
-  filterTypeMatchesUiOperator: vi.fn((ft: string, op: string) =>
-    ft === 'value_is_equal' ? op === 'is' : true,
+  // The real translation, over the params the test declares in listParams.
+  buildServerFilterQuery: await importOriginal<
+    typeof import('@cornflow-ui/core/services/FrontendAutomationService')
+  >().then(
+    (actual) => (_getList: unknown, filters: any[]) =>
+      actual.buildServerFilterQuery(
+        { parameters: (globalThis as any).__listParams.value },
+        filters,
+      ),
   ),
   isOperationSupported: vi.fn((config: any, op: string) => !!config?.[op]),
   isValidationLikeGroup: vi.fn(
@@ -470,6 +476,42 @@ describe('useTableData — search, filters and sort', () => {
     api.handleResetDateRange('') // no-op
   })
 
+  test('the search text goes to the API in its get_list param', async () => {
+    const fas = await import('@cornflow-ui/core/services/FrontendAutomationService')
+    vi.mocked(fas.getGlobalSearchQueryParameterName).mockReturnValue('any_column_contains')
+    try {
+      const { api } = await mountLoaded(masterConfig, [{ id: 1, name: 'x' }])
+
+      api.handleSearch('  north  ')
+      await api.loadData()
+
+      expect(repoCtrl.calls.get.at(-1)?.data).toMatchObject({ any_column_contains: 'north' })
+    } finally {
+      vi.mocked(fas.getGlobalSearchQueryParameterName).mockReturnValue(null)
+    }
+  })
+
+  test('a filter no param of its column expresses stays on the loaded rows', async () => {
+    listParams.value = [
+      {
+        name: 'name_eq',
+        is_filter: true,
+        filter_info: { filters_on: 'name', filter_type: 'string_eq' },
+      },
+    ]
+    const { api } = await mountLoaded(masterConfig, [
+      { id: 1, name: 'north' },
+      { id: 2, name: 'south' },
+    ])
+    const before = getCount()
+
+    api.setFilters([{ id: 'f1', field: 'name', operator: 'starts_with', value: 'no' }])
+    await flushPromises()
+
+    expect(getCount()).toBe(before)
+    expect(api.items.value.map((r: any) => r.id)).toEqual([1])
+  })
+
   test('handleSearch sets searchValue (client-side path)', () => {
     vi.useFakeTimers()
     const { api } = mountTableData(masterConfig)
@@ -483,7 +525,7 @@ describe('useTableData — search, filters and sort', () => {
       {
         name: 'name_eq',
         is_filter: true,
-        filter_info: { filters_on: 'name', filter_type: 'value_is_equal' },
+        filter_info: { filters_on: 'name', filter_type: 'string_eq' },
       },
     ]
     const { api } = await mountLoaded(masterConfig, [{ id: 1, name: 'x' }])
@@ -515,7 +557,7 @@ describe('useTableData — search, filters and sort', () => {
       {
         name: 'name_eq',
         is_filter: true,
-        filter_info: { filters_on: 'name', filter_type: 'value_is_equal' },
+        filter_info: { filters_on: 'name', filter_type: 'string_eq' },
       },
     ]
     const { api } = await mountLoaded(masterConfig, [{ id: 1, name: 'x' }])
@@ -535,7 +577,7 @@ describe('useTableData — search, filters and sort', () => {
       {
         name: 'name_eq',
         is_filter: true,
-        filter_info: { filters_on: 'name', filter_type: 'value_is_equal' },
+        filter_info: { filters_on: 'name', filter_type: 'string_eq' },
       },
     ]
     const { api } = await mountLoaded(masterConfig, [

@@ -110,7 +110,7 @@ vi.mock('@cornflow-ui/core/services/FrontendAutomationService', () => ({
   getListDeclaresLimitParam: vi.fn(() => false),
   getListDeclaresOffsetParam: vi.fn(() => false),
   getGlobalSearchQueryParameterName: vi.fn(() => null),
-  filterTypeMatchesUiOperator: vi.fn(() => true),
+  buildServerFilterQuery: vi.fn(() => ({ query: {}, sentFilters: new Set() })),
   isOperationSupported: vi.fn((config: any, op: string) => !!config?.[op]),
   isValidationLikeGroup: vi.fn(
     (g: any) => typeof g === 'string' && g.toLowerCase().includes('valid'),

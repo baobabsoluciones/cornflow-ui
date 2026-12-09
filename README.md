@@ -822,46 +822,63 @@ For **GET list** (e.g. `paths["/my-entities/"].get.parameters`), query parameter
 
 If a table’s `get_list` in `available_automations.tables` does **not** include a `parameters` array, the frontend **merges** the GET method’s `parameters` from the matching path (by URL) into that table’s `get_list`. So you can define parameters only in `paths` and the UI will still use them.
 
-###### Date range filters (Desde / Hasta)
+###### Search and column filters
 
-When the GET list has two query parameters with:
+- **Search**: a filter parameter with `filters_on: null` and `filter_type` `any_column_contains` (or `string_contains`, `string_eq`, `string`, `search`) receives the text typed in the table search. The list reloads with it, and the Excel download sends it too.
+- **Column filters**: each filter is sent in the parameter of its column (`filters_on`) whose `filter_type` expresses its operator:
+
+  | Operator | `filter_type` |
+  | --- | --- |
+  | is | `string_eq`, `numeric_eq`, `datetime_eq`, `time_eq`, `boolean` |
+  | is not | `string_not_eq`, `numeric_not_eq`, `*_not_eq`, `boolean` (sent with the opposite value) |
+  | contains | `string_contains` |
+  | is empty | `value_is_none` (sent as `true`) |
+  | has any value | `value_is_not_none` (sent as `true`) |
+  | is between | `numeric_gte` / `numeric_lte`, `datetime_gte` / `datetime_lte`, `time_gte` / `time_lte` |
+  | is any of | with one value, as "is"; with several, on the loaded rows |
+
+  A filter that no parameter of its column expresses ("starts with", for instance) is applied to the rows already loaded, so it is never dropped. With server pagination that only covers the loaded page, so declare the parameter in the backend for every operator the column needs.
+
+###### Date range filters (from / to)
+
+When the GET list has two date query parameters (`format: "date"`) with:
 
 - `is_filter: true`
 - `filter_info.filter_type`: **`datetime_gte`** and **`datetime_lte`**
-- `filter_info.symmetric`: each parameter’s name pointing to the other (e.g. `fecha_gte` ↔ `fecha_lte`)
+- `filter_info.symmetric`: each parameter’s name pointing to the other (e.g. `delivery_date_gte` ↔ `delivery_date_lte`)
 
-the frontend shows a **date range** filter to the **left of the Search** bar: two date inputs (“Desde” / “Hasta”) and an optional clear button. This block is only rendered when the table has such parameters. The list request is sent **when both dates are set** (with a short debounce); clearing either date resets the filter and reloads without those query params.
+the frontend shows a **date range** filter to the **left of the Search** bar: two date inputs (from / to) and an optional clear button. This block is only rendered when the table has such parameters. The list request is sent **when both dates are set** (with a short debounce); clearing either date resets the filter and reloads without those query params. Ranges over date-times (`format: "date-time"`) are filtered from the filters panel like the other columns.
 
 Example in `paths`:
 
 ```json
-"/e-planificaciones-atenea/": {
+"/orders/": {
   "get": {
     "parameters": [
       {
-        "name": "fecha_gte",
+        "name": "delivery_date_gte",
         "in": "query",
         "required": false,
         "type": "string",
         "format": "date",
         "is_filter": true,
         "filter_info": {
-          "filters_on": "fecha",
+          "filters_on": "delivery_date",
           "filter_type": "datetime_gte",
-          "symmetric": "fecha_lte"
+          "symmetric": "delivery_date_lte"
         }
       },
       {
-        "name": "fecha_lte",
+        "name": "delivery_date_lte",
         "in": "query",
         "required": false,
         "type": "string",
         "format": "date",
         "is_filter": true,
         "filter_info": {
-          "filters_on": "fecha",
+          "filters_on": "delivery_date",
           "filter_type": "datetime_lte",
-          "symmetric": "fecha_gte"
+          "symmetric": "delivery_date_gte"
         }
       }
     ],
@@ -880,7 +897,7 @@ Example in `paths`:
 - **Multi-language support**: Titles and descriptions support multiple languages
 - **Foreign key relationships**: Automatic handling of foreign key dependencies
 - **Bulk operations**: Support for bulk upload, update, and delete operations
-- **Filters**: a filter per column, edited by its type (text, number range, dates, list of values, yes/no); list query parameters (section 3.1) take the filters they can apply, and date range filters (“Desde” / “Hasta”) when the path defines `datetime_gte` / `datetime_lte` with `symmetric`. The rest apply to the loaded rows
+- **Filters**: a filter per column, edited by its type (text, number range, dates, list of values, yes/no); list query parameters (section 3.1) take the filters they can apply, and date range filters (from / to) when the path defines date `datetime_gte` / `datetime_lte` params with `symmetric`. The rest apply to the loaded rows
 - **Editing**: cell by cell, like a spreadsheet; the changes stay pending until they are reviewed and saved (see [Data tables](#data-tables))
 - **Export functionality**: Excel export for all table data
 
@@ -898,29 +915,29 @@ So you can have: (a) only groups and tables (one "Master data" block), or (b) se
 
 You can add **custom sub-sections** (e.g. dashboards or custom views) inside any section that comes from the schema (`available_automations.sections`). Those sub-sections are configured in `src/app/config.ts` and appear in the drawer under that section, alongside the section’s tables.
 
-- **Configuration**: In `createAppConfig()`, set `frontendAutomationSectionSubsections`: a map from **section id** (same as in the schema, e.g. `planificaciones-atenea`) to an array of sub-section definitions.
+- **Configuration**: In `createAppConfig()`, set `frontendAutomationSectionSubsections`: a map from **section id** (same as in the schema, e.g. `operations`) to an array of sub-section definitions.
 - **Each sub-section** has: `path` (URL segment, e.g. `dashboard`), `name`, `titleKey` (i18n), `icon`, and `component` (lazy-loaded Vue component), and optionally `roles` and `schemas` to show it only to some roles or on some DAGs.
-- **Route**: Sub-sections are served under `/configuration/section/{sectionId}/{path}` (e.g. `/configuration/section/planificaciones-atenea/dashboard`).
+- **Route**: Sub-sections are served under `/configuration/section/{sectionId}/{path}` (e.g. `/configuration/section/operations/dashboard`).
 - **Drawer**: The app merges these entries into the master data navigation: for each schema section, the drawer shows the section’s tables plus the configured sub-sections. All configuration for this feature lives under `src/app/` (config, views, locales).
 
-Example: add a dashboard view inside the "Planificaciones Atenea" section:
+Example: add a dashboard view inside the "Operations" section:
 
 ```typescript
 // src/app/config.ts
 frontendAutomationSectionSubsections: {
-  'planificaciones-atenea': [
+  operations: [
     {
       path: 'dashboard',
-      name: 'Atenea Planning Dashboard',
-      titleKey: 'ateneaPlanning.dashboardTitle',
+      name: 'Operations Dashboard',
+      titleKey: 'operations.dashboardTitle',
       icon: 'mdi-view-dashboard',
-      component: () => import('@/app/views/AteneaPlanningDashboardView.vue'),
+      component: () => import('@/app/views/OperationsDashboardView.vue'),
     },
   ],
 },
 ```
 
-Add the corresponding keys (e.g. `ateneaPlanning.dashboardTitle`) in `src/app/plugins/locales/` (en, es, fr) and create the view component in `src/app/views/`.
+Add the corresponding keys (e.g. `operations.dashboardTitle`) in `src/app/plugins/locales/` (en, es, fr) and create the view component in `src/app/views/`.
 
 #### Multi-schema access control
 
