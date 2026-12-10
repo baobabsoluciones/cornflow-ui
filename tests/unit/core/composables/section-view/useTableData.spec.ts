@@ -1,6 +1,6 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ref, computed, defineComponent, h, nextTick } from 'vue'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 
 // ─── Hoisted controllable fixtures ──────────────────────────────────────────
 
@@ -632,6 +632,91 @@ describe('useTableData — API save / delete flows', () => {
   })
 })
 
+describe('useTableData — reset (restore base data)', () => {
+  const resetConfig = {
+    ...masterConfig, // has put_item -> Excel mode, so changes can be staged
+    reset: { url: '/reset/', http_method: 'POST' },
+  }
+
+  test('canReset only when the table declares reset', () => {
+    expect(mountTableData(masterConfig).api.canReset.value).toBe(false)
+    expect(mountTableData(resetConfig).api.canReset.value).toBe(true)
+  })
+
+  test('handleConfirmReset POSTs reset, drops what was staged and reloads the table', async () => {
+    const { api } = mountTableData(resetConfig)
+    api.handleCellChange('table_a', 1, 'name', 'old', 'new')
+    api.selectedItems.value = [{ id: 1 }]
+    api.startInlineEdit({ id: 2, name: 'n' })
+    api.tableData.value.table_a = [{ id: 9 }]
+    api.showResetDialog.value = true
+    repoCtrl.getListResult = [{ id: 1, name: 'base' }]
+
+    await api.handleConfirmReset()
+    await nextTick()
+
+    expect(repoCtrl.calls.post).toEqual([{ url: '/reset/', data: {} }])
+    expect(api.items.value).toHaveLength(1)
+    expect(api.hasPendingChanges.value).toBe(false)
+    expect(api.selectedItems.value).toEqual([])
+    expect(api.editingRowId.value).toBeNull()
+    // Other tables read this one from the cache: it must be fetched again.
+    expect(api.tableData.value.table_a).toBeUndefined()
+    expect(api.showResetDialog.value).toBe(false)
+    expect(api.resetting.value).toBe(false)
+    expect(showSnackbar).toHaveBeenCalledWith(
+      'table.messages.resetTableSuccess',
+      'success',
+    )
+  })
+
+  test('on error shows our own message with the backend detail and keeps everything', async () => {
+    repoCtrl.rejectStatus = 400
+    repoCtrl.forceRetryContent = {
+      message: 'Cannot reset TTiempos: the admin has no changes',
+    }
+    const { api } = mountTableData(resetConfig)
+    api.handleCellChange('table_a', 1, 'name', 'old', 'new')
+    api.showResetDialog.value = true
+    // Ignore the GET of the initial load: only what the reset does counts.
+    await flushPromises()
+    repoCtrl.calls = {}
+
+    await api.handleConfirmReset()
+
+    expect(showSnackbar).toHaveBeenCalledWith(
+      'table.messages.errorResetTable (Cannot reset TTiempos: the admin has no changes)',
+      'error',
+    )
+    expect(api.hasPendingChanges.value).toBe(true)
+    expect(api.showResetDialog.value).toBe(true)
+    expect(api.resetting.value).toBe(false)
+    expect(repoCtrl.calls.get).toBeUndefined()
+  })
+
+  test('permission errors carry their text in `error`', async () => {
+    repoCtrl.rejectStatus = 403
+    repoCtrl.forceRetryContent = {
+      error: 'You do not have permission to access this endpoint',
+    }
+    const { api } = mountTableData(resetConfig)
+
+    await api.handleConfirmReset()
+
+    expect(showSnackbar).toHaveBeenCalledWith(
+      'table.messages.errorResetTable (You do not have permission to access this endpoint)',
+      'error',
+    )
+  })
+
+  test('handleConfirmReset is a no-op when the table does not declare reset', async () => {
+    const { api } = mountTableData(masterConfig)
+    await api.handleConfirmReset()
+    expect(repoCtrl.calls.post).toBeUndefined()
+    expect(showSnackbar).not.toHaveBeenCalled()
+  })
+})
+
 describe('useTableData — force retry', () => {
   test('acceptForceRetry for delete_item calls deleteItem with force', async () => {
     const { api } = mountTableData(masterConfig)
@@ -772,6 +857,14 @@ describe('useTableData — execution data mode', () => {
     expect(api.enableActions.value).toBe(false)
     expect(api.canAdd.value).toBe(false)
     expect(api.canDelete.value).toBe(false)
+  })
+
+  test('reset is not offered on execution data', () => {
+    const { api } = mountTableData(
+      { ...masterConfig, reset: { url: '/reset/', http_method: 'POST' } },
+      { executionType: 'instance' },
+    )
+    expect(api.canReset.value).toBe(false)
   })
 
   test('saveAllChanges is a no-op in execution mode', async () => {

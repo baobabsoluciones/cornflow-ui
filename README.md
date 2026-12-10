@@ -376,6 +376,7 @@ Example in `paths`:
 - **Advanced filtering**: Dynamic filter generation based on field types; list query parameters (section 3.1) support date range filters (“Desde” / “Hasta”) when the path defines `datetime_gte` / `datetime_lte` with `symmetric`
 - **Inline editing**: Direct table cell editing capabilities
 - **Export functionality**: Excel export for all table data
+- **Restore base data**: When a table declares `reset` (`{ "url": "...", "http_method": "POST" }`, no body), its action menu offers "Restore base data". After a confirmation, the backend discards the user's own changes on that table, the changes staged in the table and not saved yet are dropped too, and the table reloads with the current search and filters. The schema is built for each user, so the backend declares `reset` only to those who may call it.
 
 #### Navigation hierarchy (sections and groups)
 

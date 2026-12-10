@@ -45,6 +45,8 @@
     :can-bulk-edit="tableData.canEdit.value"
     :bulk-upload-operations="tableData.bulkUploadAvailableOperations.value"
     :can-download-excel="tableData.canDownloadExcel.value"
+    :can-reset="tableData.canReset.value"
+    :has-pending-changes="tableData.hasPendingChanges.value"
     :search-value="tableData.searchValue.value"
     :active-filters="tableData.activeFilters.value"
     :selected-items="tableData.selectedItems.value"
@@ -53,6 +55,7 @@
     :show-delete-dialog="tableData.showDeleteDialog.value"
     :show-bulk-delete-dialog="tableData.showBulkDeleteDialog.value"
     :show-bulk-upload-modal="tableData.showBulkUploadModal.value"
+    :show-reset-dialog="tableData.showResetDialog.value"
     :form-fields="tableData.formFields.value"
     :form-data="tableData.formData.value"
     :is-editing="tableData.isEditing.value"
@@ -62,6 +65,7 @@
     :uploading="tableData.uploading.value"
     :upload-progress-message="tableData.uploadProgressMessage.value"
     :downloading="tableData.downloading.value"
+    :resetting="tableData.resetting.value"
     :editing-row-id="tableData.editingRowId.value"
     :editing-data="tableData.editingData.value"
     :original-data="tableData.originalData.value"
@@ -94,6 +98,7 @@
     @bulk-upload="tableData.handleBulkUpload"
     @bulk-edit="() => emit('bulk-edit')"
     @download-excel="tableData.handleDownloadExcel"
+    @confirm-reset="tableData.handleConfirmReset"
     @confirm-delete="tableData.handleConfirmDelete"
     @confirm-bulk-delete="tableData.handleConfirmBulkDelete"
     @cancel-delete="() => (tableData.showDeleteDialog.value = false)"
@@ -123,6 +128,7 @@
     @update:showBulkUploadModal="
       (show) => (tableData.showBulkUploadModal.value = show)
     "
+    @update:showResetDialog="(show) => (tableData.showResetDialog.value = show)"
     @update:formData="(data) => (tableData.formData.value = data)"
   />
 </template>

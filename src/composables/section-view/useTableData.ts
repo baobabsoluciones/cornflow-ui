@@ -291,6 +291,7 @@ export function useTableData(
   const showDeleteDialog = ref(false)
   const showBulkDeleteDialog = ref(false)
   const showBulkUploadModal = ref(false)
+  const showResetDialog = ref(false)
   /** When overwrite_all or delete returns offer_force_retry, show this message and offer Accept/Reject. */
   const forceRetryOffer = ref<{
     message: string
@@ -308,6 +309,7 @@ export function useTableData(
   const bulkDeleting = ref(false)
   const uploading = ref(false)
   const downloading = ref(false)
+  const resetting = ref(false)
   // Progress text shown in the bulk upload modal during an async upload (status + rows loaded).
   const uploadProgressMessage = ref('')
   const editingRowId = ref<string | number | null>(null)
@@ -2292,6 +2294,15 @@ export function useTableData(
       return ops
     }),
     canDownloadExcel: computed(() => true),
+    /**
+     * The table declares `reset` (discard the user's own changes). The automation schema is
+     * built for each user, so the backend only declares it to whoever may call it.
+     */
+    canReset: computed(
+      () =>
+        !shouldUseExecutionData.value &&
+        isOperationSupported(tableConfig.value, TableOperation.RESET),
+    ),
     // Excel-like mode for master tables (accumulate changes, save all via TableRepository)
     enableExcelMode,
     isCellModified: (rowId: string | number, fieldKey: string) =>
@@ -2388,6 +2399,7 @@ export function useTableData(
     showDeleteDialog,
     showBulkDeleteDialog,
     showBulkUploadModal,
+    showResetDialog,
     forceRetryOffer,
     forceRetryLoading,
     formFields: computed(() => {
@@ -2412,6 +2424,7 @@ export function useTableData(
     uploading,
     uploadProgressMessage,
     downloading,
+    resetting,
     editingRowId,
     editingData,
     originalData,
@@ -2877,6 +2890,52 @@ export function useTableData(
         )
       } finally {
         bulkDeleting.value = false
+      }
+    },
+    /**
+     * Discard the user's own changes on the table (`reset`), then reload it with the current
+     * search and filters. Changes staged in the UI and not saved yet are dropped as well:
+     * they point at rows the reset may have removed.
+     */
+    handleConfirmReset: async () => {
+      if (shouldUseExecutionData.value) return
+      if (!isOperationSupported(tableConfig.value, TableOperation.RESET)) return
+
+      resetting.value = true
+      try {
+        const { default: TableRepository } = await import(
+          '@cornflow-ui/core/repositories/TableRepository'
+        )
+        const repository = new TableRepository(tableConfig.value, t)
+        await repository.resetTable()
+
+        const storageKey = normalizeTableKeyForStorage(tableKey.value)
+        tableChanges.revertTableChanges(storageKey)
+        tableChanges.clearCreatesForTable(storageKey)
+        tableChanges.clearDeletesForTable(storageKey)
+        selectedItems.value = []
+        editingRowId.value = null
+        editingData.value = {}
+        originalData.value = {}
+        // Selectors and joined columns of other tables read this table from the cache.
+        invalidateTableDataCache(storageKey)
+        showResetDialog.value = false
+
+        await loadData()
+        showSnackbar(t('table.messages.resetTableSuccess'), 'success')
+        await maybeRequestMasterRecalculationPending()
+      } catch (err) {
+        console.error('Error resetting table:', err)
+        // The backend text is English and names model classes: show our own message and
+        // keep it only as the detail.
+        const message = t('table.messages.errorResetTable')
+        const detail = err instanceof Error ? err.message : ''
+        showSnackbar(
+          detail && detail !== message ? `${message} (${detail})` : message,
+          'error',
+        )
+      } finally {
+        resetting.value = false
       }
     },
     handleCancelDelete: () => {

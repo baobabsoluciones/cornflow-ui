@@ -1232,6 +1232,41 @@ describe('CoreTable', () => {
       expect(wrapper.emitted('update:showBulkUploadModal')?.[0]).toEqual([true])
     })
 
+    test('tableActionItems offers reset last; its action opens the reset dialog', () => {
+      const wrapper = createWrapper({
+        canDownloadExcel: true,
+        canReset: true,
+        resetting: true,
+      })
+      const items = vmOf(wrapper).tableActionItems
+      expect(items.map((i: any) => i.id)).toEqual(['download-excel', 'reset'])
+      const reset = items.find((i: any) => i.id === 'reset')
+      expect(reset.disabled).toBe(true)
+      reset.action()
+      expect(wrapper.emitted('update:showResetDialog')?.[0]).toEqual([true])
+    })
+
+    test('reset dialog warns about unsaved changes, confirms and closes', async () => {
+      const wrapper = createWrapper({ canReset: true, showResetDialog: true })
+      const dialog = () => wrapper.find('.core-confirm-dialog-stub')
+      expect(dialog().attributes('message')).toBe('table.resetTableMessage')
+
+      await wrapper.setProps({ hasPendingChanges: true })
+      expect(dialog().attributes('message')).toBe(
+        'table.resetTableMessageWithPendingChanges',
+      )
+
+      await dialog().trigger('confirm')
+      expect(wrapper.emitted('confirm-reset')).toBeTruthy()
+      await dialog().trigger('cancel')
+      expect(wrapper.emitted('update:showResetDialog')?.[0]).toEqual([false])
+    })
+
+    test('reset dialog is not rendered when the table cannot reset', () => {
+      const wrapper = createWrapper({ showResetDialog: true })
+      expect(wrapper.find('.core-confirm-dialog-stub').exists()).toBe(false)
+    })
+
     test('tableActionItems add + download actions emit', () => {
       const wrapper = createWrapper({ canAdd: true, canDownloadExcel: true })
       const items = vmOf(wrapper).tableActionItems

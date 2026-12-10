@@ -676,10 +676,19 @@ export default {
       asyncUploadCompleted: 'Done — {count} rows imported',
       asyncUploadFailed: 'The upload could not be processed',
       asyncUploadNotFound: 'Upload not found',
+      resetTableSuccess: 'The base data of the table has been restored',
+      errorResetTable: 'The base data of the table could not be restored',
     },
     downloadExcelTable: 'Download Excel',
     downloadExcelSuccess: 'Excel file downloaded successfully',
     errorDownloadExcelTable: 'Error downloading Excel file',
+    // Reset: discard the user's own changes on the table
+    resetTable: 'Restore base data',
+    resetTableMessage:
+      'All your changes to this table (edits, additions and deletions) will be discarded and you will see only the base data again. This action cannot be undone.',
+    resetTableMessageWithPendingChanges:
+      'All your changes to this table (edits, additions and deletions), including the ones you have not saved yet, will be discarded and you will see only the base data again. This action cannot be undone.',
+    resetTableConfirm: 'Discard changes',
     // Selection and bulk operations
     selectedItems: '{count} selected',
     clearSelection: 'Clear selection',
