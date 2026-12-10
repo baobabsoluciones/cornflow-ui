@@ -183,7 +183,8 @@ export function getMessageFromResponseContent(
  */
 /**
  * Builds a user-facing message from API error bodies that use `error`, `message`,
- * and/or `jsonschema_errors` (common for validation failures).
+ * and/or `jsonschema_errors` (common for validation failures). `error` and `message` may be a
+ * plain string or a `{ en, es, fr... }` object, resolved to the current locale.
  */
 export function getApiErrorMessageFromContent(
   content: unknown,
@@ -193,20 +194,24 @@ export function getApiErrorMessageFromContent(
   if (typeof content === 'string') return content
   if (typeof content !== 'object') return fallback
   const c = content as Record<string, unknown>
+  const error = resolveErrorText(c.error)
 
   if (Array.isArray(c.jsonschema_errors) && c.jsonschema_errors.length > 0) {
     const joined = c.jsonschema_errors.map(String).join('\n')
-    const err = typeof c.error === 'string' ? c.error : ''
-    const msg = typeof c.message === 'string' ? c.message : ''
-    const head = err || msg
+    const head = error || resolveErrorText(c.message)
     return head ? `${head}\n${joined}` : joined
   }
 
-  if (typeof c.error === 'string' && c.error.trim()) {
-    return c.error
-  }
+  if (error) return error
 
   return getMessageFromResponseContent(content, fallback)
+}
+
+/** A string, or a `{ en, es, fr... }` object in the current locale; empty for anything else. */
+function resolveErrorText(value: unknown): string {
+  if (typeof value === 'string') return value.trim() ? value : ''
+  if (isTranslationObject(value)) return getLocalizedMessage(value, '')
+  return ''
 }
 
 export function getMessageFromResponseContentOrNull(
