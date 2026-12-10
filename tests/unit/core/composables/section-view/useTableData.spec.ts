@@ -709,6 +709,26 @@ describe('useTableData — reset (restore base data)', () => {
     )
   })
 
+  test('a 5xx shows only our own message: its text may be a raw database error', async () => {
+    repoCtrl.rejectStatus = 500
+    repoCtrl.forceRetryContent = {
+      message:
+        'Failed to reset TTiempos: (psycopg2.errors.UniqueViolation) duplicate key',
+    }
+    const { api } = mountTableData(resetConfig)
+
+    await api.handleConfirmReset()
+
+    expect(showSnackbar).toHaveBeenCalledWith(
+      'table.messages.errorResetTable',
+      'error',
+    )
+    expect(showSnackbar).not.toHaveBeenCalledWith(
+      expect.stringContaining('psycopg2'),
+      expect.anything(),
+    )
+  })
+
   test('handleConfirmReset is a no-op when the table does not declare reset', async () => {
     const { api } = mountTableData(masterConfig)
     await api.handleConfirmReset()

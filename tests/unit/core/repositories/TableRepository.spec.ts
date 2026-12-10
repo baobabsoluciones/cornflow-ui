@@ -3,6 +3,7 @@ import TableRepository, {
   ForceRetryOfferError,
   isForceRetryOfferError,
   responseBodyOffersForceRetry,
+  TableRequestError,
 } from '@cornflow-ui/core/repositories/TableRepository'
 import { TableOperation } from '@cornflow-ui/core/types/table'
 
@@ -336,6 +337,11 @@ describe('TableRepository - resetTable', () => {
     await expect(repo.resetTable()).rejects.toThrow(
       'Cannot reset TTiempos: the admin has no changes',
     )
+    // The status travels with the error: the UI shows the text only for a 4xx.
+    mockClient.post.mockResolvedValueOnce(ok({ message: 'Bad' }, 400))
+    const err = await repo.resetTable().catch((e) => e)
+    expect(err).toBeInstanceOf(TableRequestError)
+    expect(err.status).toBe(400)
 
     mockClient.post.mockResolvedValueOnce(
       ok({ error: 'You do not have permission to access this endpoint' }, 403),

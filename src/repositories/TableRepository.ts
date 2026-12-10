@@ -38,6 +38,22 @@ export class ForceRetryOfferError extends Error {
   }
 }
 
+/**
+ * A table request the backend answered with an HTTP error. `status` lets the UI decide
+ * whether the backend text is fit to show (4xx) or only for the console (5xx: it may hold
+ * the raw text of a database error).
+ */
+export class TableRequestError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+  ) {
+    super(message)
+    this.name = 'TableRequestError'
+    Object.setPrototypeOf(this, TableRequestError.prototype)
+  }
+}
+
 /** True when API body asks the client to offer force retry (not only strict JSON boolean). */
 function flagMeansOfferRetry(value: unknown): boolean {
   if (value === true || value === 1) return true
@@ -414,12 +430,13 @@ export default class TableRepository {
     const response = await client.post(url, {}, {}, true)
     if (response.status >= 200 && response.status < 300) return
 
-    throw new Error(
+    throw new TableRequestError(
       getMessageFromResponseContentOrNull(response.content) ??
         getApiErrorMessageFromContent(
           response.content,
           'An error occurred while processing your request',
         ),
+      response.status,
     )
   }
 

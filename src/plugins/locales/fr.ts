@@ -566,7 +566,7 @@ export default {
       'Toutes vos modifications de ce tableau (modifications, ajouts et suppressions) seront annulées et vous ne verrez plus que les données de base. Cette action est irréversible.',
     resetTableMessageWithPendingChanges:
       "Toutes vos modifications de ce tableau (modifications, ajouts et suppressions), y compris celles que vous n'avez pas encore enregistrées, seront annulées et vous ne verrez plus que les données de base. Cette action est irréversible.",
-    resetTableConfirm: 'Annuler les modifications',
+    resetTableConfirm: 'Abandonner les modifications',
     bulkEdit: 'Édition en masse',
     bulkEditDescription: 'Modifier {count} éléments sélectionnés. Laissez un champ vide pour conserver les valeurs existantes.',
     bulkEditNoChange: 'Sans changement',

@@ -44,7 +44,10 @@ import {
   isParameterPropertySchemaVisible,
   normalizeJsonSchemaPropertyTypeForUi,
 } from '@cornflow-ui/core/utils/schemaUtils'
-import { isForceRetryOfferError } from '@cornflow-ui/core/repositories/TableRepository'
+import {
+  isForceRetryOfferError,
+  TableRequestError,
+} from '@cornflow-ui/core/repositories/TableRepository'
 import type { AsyncUploadStatusResponse } from '@cornflow-ui/core/types/frontendAutomation'
 import {
   detectDelimiter,
@@ -2927,13 +2930,16 @@ export function useTableData(
       } catch (err) {
         console.error('Error resetting table:', err)
         // The backend text is English and names model classes: show our own message and
-        // keep it only as the detail.
+        // keep that text only as the detail, and only for a 4xx. A 5xx may carry the raw
+        // text of a database error: that one stays in the console.
         const message = t('table.messages.errorResetTable')
-        const detail = err instanceof Error ? err.message : ''
-        showSnackbar(
-          detail && detail !== message ? `${message} (${detail})` : message,
-          'error',
-        )
+        const detail =
+          err instanceof TableRequestError &&
+          err.status >= 400 &&
+          err.status < 500
+            ? err.message
+            : ''
+        showSnackbar(detail ? `${message} (${detail})` : message, 'error')
       } finally {
         resetting.value = false
       }
