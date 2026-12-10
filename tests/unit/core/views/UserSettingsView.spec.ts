@@ -19,6 +19,8 @@ const cornflowAuth = vi.hoisted(() => ({
   mfaSetup: vi.fn(),
   mfaVerify: vi.fn(),
   createApiKey: vi.fn(),
+  getApiKeyStatus: vi.fn(),
+  revokeApiKey: vi.fn(),
 }))
 vi.mock('qrcode', () => ({ toDataURL: vi.fn(async () => 'data:image/png;base64,QR') }))
 
@@ -90,6 +92,21 @@ const messages = {
     apiKeySuccess: 'Personal access token generated',
     apiKeyError: 'The personal access token could not be generated',
     apiKeyDisabled: 'Personal access tokens are turned off on this deployment.',
+    apiKeyGenerateButton: 'Generate token',
+    apiKeyActive: 'Active',
+    apiKeyExpired: 'Expired',
+    apiKeyNone: 'No active token',
+    apiKeyScopeFull: 'Full access',
+    apiKeyScopeRead: 'Read-only',
+    apiKeyDates: 'Created {issued} · expires {expires} ({days} days left)',
+    apiKeyExpiredOn: 'Expired on {expires}.',
+    apiKeyGrace: 'The token it replaced keeps working until {until}.',
+    apiKeyReplaceButton: 'Replace token',
+    apiKeyRevokeButton: 'Revoke token',
+    apiKeyRevokeConfirm: 'Scripts that use this token stop working at once.',
+    apiKeyRevokeSuccess: 'Personal access token revoked',
+    apiKeyRevokeError: 'The personal access token could not be revoked',
+    cancel: 'Cancel',
   },
 }
 
@@ -140,6 +157,7 @@ describe('UserSettingsView', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    cornflowAuth.getApiKeyStatus.mockResolvedValue({ status: { active: false } })
     getLanguages = vi.spyOn(appConfig, 'getLanguages').mockReturnValue([])
     theme.enabled = false
     theme.preference.value = 'light'
@@ -521,6 +539,150 @@ describe('UserSettingsView', () => {
 
       expect(snackbar).toHaveBeenCalledWith('Invalid code', 'error')
       expect(field(wrapper, 'settings-api-key-result').exists()).toBe(false)
+    })
+
+    describe('the token on record', () => {
+      const ACTIVE = {
+        active: true,
+        scope: 'read',
+        issuedAt: '2026-12-03T10:00:00+00:00',
+        expiresAt: '2027-12-03T10:00:00+00:00',
+        daysLeft: 358,
+      }
+      const dialogButton = (text: string) =>
+        [...document.body.querySelectorAll('button')].find(
+          (b) => b.textContent?.trim() === text && !b.closest('[data-testid="settings-api-key"]'),
+        )
+
+      test('without a token it says so and offers no revoke', async () => {
+        ;({ wrapper } = await mountView())
+        await flushPromises()
+
+        expect(field(wrapper, 'settings-api-key-state').text()).toBe('No active token')
+        expect(field(wrapper, 'settings-api-key-dates').exists()).toBe(false)
+        expect(field(wrapper, 'settings-api-key-revoke').exists()).toBe(false)
+        expect(field(wrapper, 'settings-api-key-generate').text()).toBe('Generate token')
+      })
+
+      test('an active token shows its scope, dates and days left', async () => {
+        cornflowAuth.getApiKeyStatus.mockResolvedValue({ status: ACTIVE })
+        ;({ wrapper } = await mountView())
+        await flushPromises()
+
+        expect(field(wrapper, 'settings-api-key-state').text()).toBe('Active')
+        expect(field(wrapper, 'settings-api-key-scope').text()).toBe('Read-only')
+        const dates = field(wrapper, 'settings-api-key-dates').text()
+        expect(dates).toContain('2026')
+        expect(dates).toContain('2027')
+        expect(dates).toContain('358 days left')
+        expect(field(wrapper, 'settings-api-key-generate').text()).toBe('Replace token')
+      })
+
+      test('an expired token says when it expired', async () => {
+        cornflowAuth.getApiKeyStatus.mockResolvedValue({
+          status: { ...ACTIVE, active: false, scope: 'full', daysLeft: -2 },
+        })
+        ;({ wrapper } = await mountView())
+        await flushPromises()
+
+        expect(field(wrapper, 'settings-api-key-state').text()).toBe('Expired')
+        expect(field(wrapper, 'settings-api-key-scope').text()).toBe('Full access')
+        expect(field(wrapper, 'settings-api-key-dates').text()).toContain('Expired on')
+        expect(field(wrapper, 'settings-api-key-revoke').exists()).toBe(false)
+        expect(field(wrapper, 'settings-api-key-generate').text()).toBe('Generate token')
+      })
+
+      test('a replaced token still in its grace is mentioned', async () => {
+        cornflowAuth.getApiKeyStatus.mockResolvedValue({
+          status: { ...ACTIVE, graceUntil: '2026-12-09T11:00:00+00:00' },
+        })
+        ;({ wrapper } = await mountView())
+        await flushPromises()
+
+        expect(field(wrapper, 'settings-api-key-grace').text()).toContain('keeps working until')
+      })
+
+      test('revoking asks first, then the card shows no token', async () => {
+        cornflowAuth.getApiKeyStatus.mockResolvedValueOnce({ status: ACTIVE })
+        cornflowAuth.revokeApiKey.mockResolvedValue(true)
+        ;({ wrapper } = await mountView())
+        await flushPromises()
+
+        await field(wrapper, 'settings-api-key-revoke').trigger('click')
+        await flushPromises()
+        expect(cornflowAuth.revokeApiKey).not.toHaveBeenCalled()
+        expect(document.body.textContent).toContain('Scripts that use this token stop working at once.')
+
+        dialogButton('Revoke token')!.click()
+        await flushPromises()
+
+        expect(cornflowAuth.revokeApiKey).toHaveBeenCalledTimes(1)
+        expect(snackbar).toHaveBeenCalledWith('Personal access token revoked', 'success')
+        expect(field(wrapper, 'settings-api-key-state').text()).toBe('No active token')
+        expect(field(wrapper, 'settings-api-key-revoke').exists()).toBe(false)
+      })
+
+      test('cancelling the confirmation revokes nothing', async () => {
+        cornflowAuth.getApiKeyStatus.mockResolvedValue({ status: ACTIVE })
+        ;({ wrapper } = await mountView())
+        await flushPromises()
+
+        await field(wrapper, 'settings-api-key-revoke').trigger('click')
+        await flushPromises()
+        dialogButton('Cancel')!.click()
+        await flushPromises()
+
+        expect(cornflowAuth.revokeApiKey).not.toHaveBeenCalled()
+        expect(field(wrapper, 'settings-api-key-state').text()).toBe('Active')
+      })
+
+      test('a failed revoke says so and keeps the token shown', async () => {
+        cornflowAuth.getApiKeyStatus.mockResolvedValue({ status: ACTIVE })
+        cornflowAuth.revokeApiKey.mockResolvedValue(false)
+        ;({ wrapper } = await mountView())
+        await flushPromises()
+
+        await field(wrapper, 'settings-api-key-revoke').trigger('click')
+        await flushPromises()
+        dialogButton('Revoke token')!.click()
+        await flushPromises()
+
+        expect(snackbar).toHaveBeenCalledWith('The personal access token could not be revoked', 'error')
+        expect(field(wrapper, 'settings-api-key-state').text()).toBe('Active')
+      })
+
+      test('a new token shows up in the status at once', async () => {
+        cornflowAuth.createApiKey.mockResolvedValue({ success: true, apiKey: 'key-123' })
+        ;({ wrapper } = await mountView())
+        await flushPromises()
+        cornflowAuth.getApiKeyStatus.mockResolvedValue({ status: ACTIVE })
+
+        await field(wrapper, 'settings-api-key-form').trigger('submit')
+        await flushPromises()
+
+        expect(field(wrapper, 'settings-api-key-state').text()).toBe('Active')
+        expect(field(wrapper, 'settings-api-key-value').text()).toBe('key-123')
+      })
+
+      test('a deployment with tokens off says so before anything is clicked', async () => {
+        cornflowAuth.getApiKeyStatus.mockResolvedValue({ disabled: true })
+        ;({ wrapper } = await mountView())
+        await flushPromises()
+
+        expect(field(wrapper, 'settings-api-key-disabled').exists()).toBe(true)
+        expect(field(wrapper, 'settings-api-key-form').exists()).toBe(false)
+        expect(field(wrapper, 'settings-api-key-status').exists()).toBe(false)
+      })
+
+      test('when the status can not be read the card still generates tokens', async () => {
+        cornflowAuth.getApiKeyStatus.mockRejectedValue(new Error('500'))
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        ;({ wrapper } = await mountView())
+        await flushPromises()
+
+        expect(field(wrapper, 'settings-api-key-status').exists()).toBe(false)
+        expect(field(wrapper, 'settings-api-key-form').exists()).toBe(true)
+      })
     })
   })
 })

@@ -1,6 +1,7 @@
 import client, { isEndedSession } from '../api/Api'
 import type {
   ApiKeyResult,
+  ApiKeyStatusResult,
   LoginResult,
   MfaSetupResult,
   MfaVerifyData,
@@ -162,6 +163,28 @@ class AuthService {
     const content = (response.content ?? {}) as Content
     if (response.status === 201) return { success: true, apiKey: content.api_key }
     return { success: false, disabled: response.status === 501, message: content.error }
+  }
+
+  async getApiKeyStatus(): Promise<ApiKeyStatusResult> {
+    const response = await client.get('/user/api-key/')
+    if (response.status === 501) return { disabled: true }
+    if (response.status !== 200) throw new Error(`API key status: ${response.status}`)
+    const content = (response.content ?? {}) as Content
+    return {
+      status: {
+        active: Boolean(content.active),
+        scope: content.scope ?? undefined,
+        issuedAt: content.issued_at ?? undefined,
+        expiresAt: content.expires_at ?? undefined,
+        daysLeft: content.days_left ?? undefined,
+        graceUntil: content.grace_until ?? undefined,
+      },
+    }
+  }
+
+  async revokeApiKey(): Promise<boolean> {
+    const response = await client.remove('/user/api-key/')
+    return response.status === 200
   }
 
   logout(): void {

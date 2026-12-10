@@ -2,6 +2,8 @@ import { describe, test, expect, vi, beforeEach } from 'vitest'
 import AuthService from '@cornflow-ui/core/services/AuthService'
 
 const client = vi.hoisted(() => ({
+  get: vi.fn(),
+  remove: vi.fn(),
   post: vi.fn(),
   put: vi.fn(),
   initializeToken: vi.fn(),
@@ -326,6 +328,61 @@ describe('AuthService', () => {
         disabled: true,
         message: 'Disabled',
       })
+    })
+  })
+
+  describe('the API key status', () => {
+    test('an active key, with its dates', async () => {
+      client.get.mockResolvedValue({
+        status: 200,
+        content: {
+          active: true,
+          scope: 'read',
+          issued_at: '2026-12-03T10:00:00+00:00',
+          expires_at: '2027-12-03T10:00:00+00:00',
+          days_left: 358,
+          grace_until: null,
+        },
+      })
+
+      expect(await AuthService.getApiKeyStatus()).toEqual({
+        status: {
+          active: true,
+          scope: 'read',
+          issuedAt: '2026-12-03T10:00:00+00:00',
+          expiresAt: '2027-12-03T10:00:00+00:00',
+          daysLeft: 358,
+          graceUntil: undefined,
+        },
+      })
+      expect(client.get).toHaveBeenCalledWith('/user/api-key/')
+    })
+
+    test('a deployment with personal tokens off', async () => {
+      client.get.mockResolvedValue({ status: 501, content: { error: 'Disabled' } })
+
+      expect(await AuthService.getApiKeyStatus()).toEqual({ disabled: true })
+    })
+
+    test('any other failure is an error', async () => {
+      client.get.mockResolvedValue({ status: 500, content: {} })
+
+      await expect(AuthService.getApiKeyStatus()).rejects.toThrow()
+    })
+  })
+
+  describe('revokeApiKey', () => {
+    test('revokes on the server', async () => {
+      client.remove.mockResolvedValue({ status: 200, content: {} })
+
+      expect(await AuthService.revokeApiKey()).toBe(true)
+      expect(client.remove).toHaveBeenCalledWith('/user/api-key/')
+    })
+
+    test('a refusal is reported', async () => {
+      client.remove.mockResolvedValue({ status: 403, content: {} })
+
+      expect(await AuthService.revokeApiKey()).toBe(false)
     })
   })
 
