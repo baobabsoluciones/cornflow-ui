@@ -1,5 +1,42 @@
 # Changelog
 
+## [4.4.0] - 10-12-2026
+
+### Added
+- **The soft segmented control slides its pill**  
+  - In the `soft` variant of `CoreSegmentedControl`, one pill under the buttons slides to the option picked, and is placed again when the value, the options, the size or the room of the control change. It shows in place the first time and does not slide with `prefers-reduced-motion: reduce`. `solid` does not change
+  - Until the picked button can be measured, the picked button paints its own pill, as before
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #305
+- **The personal token card shows the active token and can revoke it**  
+  - The card in the user settings shows whether the token is active, expired or missing, its scope, its creation and expiry dates, and until when the token it replaced keeps working. **Revoke** asks for confirmation and calls `DELETE /user/api-key/`; the generate button reads **Replace token** while a token is active. With the feature off on the server (501), the card says so on load
+  - `AuthService.getApiKeyStatus()` (`GET /user/api-key/`) and `revokeApiKey()`, optional on `AuthProvider`. Against a server without the status endpoint, the card works as in 4.3.0
+  *Contributors:* [@antoniogonzalezsuarez](#)  
+  *Commit ID:* #320
+- **Thin, rounded scrollbars**  
+  - Every scrollbar of an app on the core is 8px wide, rounded, without arrow buttons, with a transparent track and a grey thumb that darkens under the pointer, from the colour tokens (it follows dark mode). `src/assets/styles/scrollbars.css`, loaded by `main.css`; the width is `--scrollbar-size` on `:root`
+  - `CoreTabs` and `DataTableTabs` keep their scrollbar hidden; README "Design tokens"
+  *Contributors:* [@antoniogonzalezsuarez](#)  
+  *Commit ID:* #321
+
+### Fixed
+- **Foreign keys that hold a business key of the referenced table**  
+  - `join_key: "<table>.<column>"` on a foreign key of the frontend-automation schema names the column of the referenced table the key holds; without it, `id`. Tables, list enrichment, "Save all", the Excel upload and overwriting a master table look the referenced row up by that column and send it
+  - "Save all" sends the stored foreign key of the joined columns the user did not edit, instead of resolving every one again from its display value. New rows still resolve all of them
+  - Foreign keys to a table with a multi-column key keep using `id`; README, foreign key section
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #315
+- **Table search and column filters on `get_list`**  
+  - The search text goes in the search parameter `get_list` declares (`filters_on: null`), for the list, "load more" and the Excel download
+  - `buildServerFilterQuery` turns the filters into `get_list` parameters and tells which ones it carried; the rest are applied to the loaded rows. `is_empty` sends `value_is_none`, `has_any_value` sends `value_is_not_none`, "is not" on a boolean parameter is sent with the opposite value, and an operator with no parameter of its own no longer sends every parameter of the column
+  - The date range next to the search is offered for each symmetric `datetime_gte` / `datetime_lte` pair of date parameters; README "Search and column filters"
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #318
+- **Translated errors of the backend**  
+  - `getApiErrorMessageFromContent` resolves `error` and `message` to the current language when they come as `{ en, es, fr… }`, alone or at the head of `jsonschema_errors`, so the backend's reason shows instead of the generic message
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #322
+
 ## [4.3.0] - 04-12-2026
 
 ### Added
