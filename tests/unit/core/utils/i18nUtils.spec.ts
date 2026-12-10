@@ -89,6 +89,22 @@ describe('i18nUtils - getApiErrorMessageFromContent', () => {
     expect(getApiErrorMessageFromContent({ error: 'oops' })).toBe('oops')
     expect(getApiErrorMessageFromContent({ message: 'delegated' })).toBe('delegated')
   })
+  test('resolves a translated error to the current locale', () => {
+    localeState.value = 'es'
+    expect(
+      getApiErrorMessageFromContent({ error: { en: 'Missing tables', es: 'Faltan tablas' } }),
+    ).toBe('Faltan tablas')
+    expect(
+      getApiErrorMessageFromContent({
+        jsonschema_errors: ['e1'],
+        error: { en: 'Invalid', es: 'No válido' },
+      }),
+    ).toBe('No válido\ne1')
+    localeState.value = 'en'
+    expect(
+      getApiErrorMessageFromContent({ jsonschema_errors: ['e1'], message: { en: 'Msg' } }),
+    ).toBe('Msg\ne1')
+  })
 })
 
 describe('i18nUtils - getMessageFromResponseContentOrNull', () => {
