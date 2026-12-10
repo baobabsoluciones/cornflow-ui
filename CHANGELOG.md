@@ -1,5 +1,28 @@
 # Changelog
 
+## [4.3.1] - 09-12-2026
+
+### Added
+- **`join_key` on foreign keys that hold a column of the referenced table other than its `id`**  
+  - `join_key: "<table>.<column>"` on an FK of the frontend-automation schema states which column of the referenced table the FK holds. Without it, the FK holds the referenced row's `id`
+  - The table and its cells show the joined display fields of the referenced row with that column; "Save all", the Excel upload and overwriting a master table from an execution set the FK to that column of the matching row
+  - FKs that point to a table with a multi-column key keep using `id`
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #315
+
+### Fixed
+- **"Save all" sends the stored FK of joined columns the user did not edit**  
+  - Every FK of an edited row was rebuilt from its joined display value, even when only another column changed. An FK that holds a business key instead of the referenced row's `id` went out with the `id`: the backend rejected the row, or saved it pointing to another reference
+  - Edited rows resolve only the joined display fields in their changes (`resolveDisplayValuesToFkIds` takes `changedFields`); the rest of the FKs go out as stored. New rows still resolve them all
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #315
+- **Table search and column filters on tables whose `get_list` declares filter parameters**  
+  - The search text is sent in the `get_list` search param (`filters_on: null`, e.g. `any_column_contains`) for the list, loading more rows and the Excel download
+  - Each filter is translated by `buildServerFilterQuery`: "is empty" goes as `value_is_none`, "has any value" as `value_is_not_none`, and "is not" on a `boolean` param with the opposite value. An operator that no param of its column expresses ("starts with", "is any of" with several values) is applied to the loaded rows instead of sending every param of the column or being dropped
+  - The from / to date strip next to the search is offered for each symmetric `datetime_gte` / `datetime_lte` pair whose params have `format: "date"`, whatever the column is called
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #318
+
 ## [4.3.0] - 04-12-2026
 
 ### Added
