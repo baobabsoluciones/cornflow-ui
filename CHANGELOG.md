@@ -1,6 +1,6 @@
 # Changelog
 
-## [4.4.0] - 10-12-2026
+## [4.3.1] - 10-12-2026
 
 ### Added
 - **The soft segmented control slides its pill**  
