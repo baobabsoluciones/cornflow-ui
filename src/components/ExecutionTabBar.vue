@@ -131,7 +131,6 @@ function onKey(event: KeyboardEvent) {
   display: flex;
   min-width: 0;
   overflow-x: auto;
-  scrollbar-width: thin;
 }
 
 .execution-tab-bar__tab {

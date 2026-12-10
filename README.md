@@ -1761,6 +1761,13 @@ so Vuetify components with `color="primary"` paint with the same colour as the c
 components. A token written otherwise than in hex (a `color-mix`) is read as the colour the browser
 computes; a token that is not a colour leaves the theme's default, with a console warning.
 
+**Scrollbars.** `main.css` also imports `scrollbars.css`: every scrollbar of the app is thin and
+rounded, with no arrow buttons and a transparent track, drawn with `--color-border-strong`
+(`--color-text-subtle` under the pointer), so it follows dark mode. Its width is
+`--scrollbar-size` (8px), declared on `:root` because the page's own scrollbar belongs to `html`;
+an app changes it there. A component must not set `scrollbar-width` or `scrollbar-color` itself:
+Chrome then ignores these rules on that element and draws the platform's scrollbar.
+
 ### Dark mode
 
 With `enableDarkMode` in the app's parameters, each user picks light, dark or the system's in their
