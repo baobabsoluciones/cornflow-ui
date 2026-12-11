@@ -1538,6 +1538,36 @@ describe('General Store', () => {
       expect(execRepo.loadExecution).not.toHaveBeenCalled()
     })
 
+    test('shows a queued execution as running once it starts, without reading its data again', async () => {
+      const store = useGeneralStore()
+      const queued = new LoadedExecution({
+        experiment: {} as any,
+        executionId: 'r1',
+        name: 'Queued',
+        description: '',
+        createdAt: '2023-01-01T00:00:00Z',
+        state: -7,
+        message: '',
+        config: {},
+      })
+      const execRepo = {
+        getExecutionState: vi.fn().mockResolvedValue({ state: 0 }),
+        loadExecution: vi.fn(),
+      }
+      store.executionRepository = execRepo as any
+      store.loadedExecutions = [queued]
+      store.selectedExecution = queued
+
+      const keepPolling = await store.refreshRunningExecution(queued)
+
+      expect(keepPolling).toBe(true)
+      expect(execRepo.loadExecution).not.toHaveBeenCalled()
+      expect(store.loadedExecutions[0]).not.toBe(queued)
+      expect(store.loadedExecutions[0].state).toBe(0)
+      expect(store.selectedExecution?.state).toBe(0)
+      expect(store.selectedExecution).toBe(store.loadedExecutions[0])
+    })
+
     test('refreshes and updates selected when transitioned', async () => {
       const store = useGeneralStore()
       const updated = { executionId: 'r1', state: 1 }

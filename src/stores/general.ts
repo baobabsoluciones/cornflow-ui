@@ -1164,8 +1164,13 @@ export const useGeneralStore = defineStore('general', {
           execution.executionId,
         )
         if (!meta) return true
-        // Still running → keep polling, nothing to update yet.
-        if (isExecutionActive(meta.state)) return true
+        // Still queued or running → keep polling; from queued to running only the state changes.
+        if (isExecutionActive(meta.state)) {
+          if (meta.state !== execution.state) {
+            this.setLoadedExecutionState(execution.executionId, meta.state)
+          }
+          return true
+        }
 
         // State transitioned: now (and only now) fetch the full payload, for the
         // value picked when the backend gives it in parts.
@@ -1200,6 +1205,22 @@ export const useGeneralStore = defineStore('general', {
           )
         }
         return false
+      }
+    },
+
+    /**
+     * Puts a loaded execution in `state` without reading its data again. The execution is
+     * replaced, not changed in place: the store keeps executions raw, so only a new object is seen.
+     */
+    setLoadedExecutionState(executionId: string, state: number) {
+      const index = this.loadedExecutions.findIndex(
+        (execution) => execution.executionId === executionId,
+      )
+      if (index === -1) return
+      const updated = markRaw(this.loadedExecutions[index].withState(state))
+      this.loadedExecutions.splice(index, 1, updated)
+      if (this.selectedExecution?.executionId === executionId) {
+        this.selectedExecution = updated
       }
     },
 
