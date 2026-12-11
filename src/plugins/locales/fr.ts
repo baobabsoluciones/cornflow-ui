@@ -969,6 +969,8 @@ export default {
         'Ligne {row} : aucun enregistrement pour {fieldKey}="{fieldValue}" dans la table de référence « {tableName} ». Téléchargement annulé.',
       asyncUploadFailed: 'Le téléchargement n’a pas pu être traité',
       asyncUploadNotFound: 'Téléchargement introuvable',
+      resetTableSuccess: 'Les données de base du tableau ont été rétablies',
+      errorResetTable: 'Les données de base du tableau n’ont pas pu être rétablies',
       invalidFileFormat: 'Format de fichier invalide',
       noValidDataFound: 'Aucune donnée valide trouvée dans le fichier',
     },
@@ -1036,6 +1038,7 @@ export default {
     to: 'Au',
     clear: 'Effacer',
     close: 'Fermer',
+    cancel: 'Annuler',
   },
   configParams: {
     fromFile: 'Du fichier',
@@ -1380,6 +1383,13 @@ export default {
       message: 'La ligne sélectionnée sera supprimée. C’est irréversible. | Les {count} lignes sélectionnées seront supprimées. C’est irréversible.',
       confirm: 'Supprimer',
       deleting: 'Suppression…',
+    },
+    reset: {
+      title: 'Revenir aux données de base',
+      message: 'Toutes vos modifications de ce tableau (modifications, ajouts et suppressions) seront annulées et vous ne verrez plus que les données de base. Cette action est irréversible.',
+      messageWithPending: 'Toutes vos modifications de ce tableau (modifications, ajouts et suppressions), y compris celles que vous n’avez pas encore enregistrées, seront annulées et vous ne verrez plus que les données de base. Cette action est irréversible.',
+      confirm: 'Abandonner les modifications',
+      resetting: 'Rétablissement…',
     },
     messages: {
       errorTitle: 'Les données n’ont pas pu être chargées',

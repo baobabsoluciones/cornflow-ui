@@ -1014,6 +1014,8 @@ export default {
         'Row {row}: no matching record for {fieldKey}="{fieldValue}" in reference table "{tableName}". Upload was cancelled.',
       asyncUploadFailed: 'The upload could not be processed',
       asyncUploadNotFound: 'Upload not found',
+      resetTableSuccess: 'The base data of the table has been restored',
+      errorResetTable: 'The base data of the table could not be restored',
       invalidFileFormat: 'Invalid file format',
       noValidDataFound: 'No valid data found in file',
     },
@@ -1533,6 +1535,13 @@ export default {
       message: 'The selected row will be deleted. It can’t be undone. | The {count} selected rows will be deleted. It can’t be undone.',
       confirm: 'Delete',
       deleting: 'Deleting…',
+    },
+    reset: {
+      title: 'Restore base data',
+      message: 'All your changes to this table (edits, additions and deletions) will be discarded and you will see only the base data again. This action cannot be undone.',
+      messageWithPending: 'All your changes to this table (edits, additions and deletions), including the ones you have not saved yet, will be discarded and you will see only the base data again. This action cannot be undone.',
+      confirm: 'Discard changes',
+      resetting: 'Restoring…',
     },
     messages: {
       errorTitle: 'The data could not be loaded',

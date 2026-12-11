@@ -1002,6 +1002,8 @@ export default {
         'Linha {row}: não existe nenhum registo correspondente para {fieldKey}="{fieldValue}" na tabela de referência "{tableName}". O carregamento foi cancelado.',
       asyncUploadFailed: 'Não foi possível processar o carregamento',
       asyncUploadNotFound: 'Carregamento não encontrado',
+      resetTableSuccess: 'Os dados base da tabela foram repostos',
+      errorResetTable: 'Não foi possível repor os dados base da tabela',
       invalidFileFormat: 'Formato de ficheiro inválido',
       noValidDataFound: 'Não foram encontrados dados válidos no ficheiro',
     },
@@ -1517,6 +1519,13 @@ export default {
       message: 'A linha selecionada será eliminada. Não é possível anular. | As {count} linhas selecionadas serão eliminadas. Não é possível anular.',
       confirm: 'Eliminar',
       deleting: 'A eliminar…',
+    },
+    reset: {
+      title: 'Voltar aos dados base',
+      message: 'Todas as suas alterações a esta tabela (edições, adições e eliminações) serão descartadas e voltará a ver apenas os dados base. Esta ação não pode ser anulada.',
+      messageWithPending: 'Todas as suas alterações a esta tabela (edições, adições e eliminações), incluindo as que ainda não guardou, serão descartadas e voltará a ver apenas os dados base. Esta ação não pode ser anulada.',
+      confirm: 'Descartar alterações',
+      resetting: 'A repor…',
     },
     messages: {
       errorTitle: 'Não foi possível carregar os dados',
