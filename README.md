@@ -1091,6 +1091,30 @@ behind; a history filter whose value the new DAG does not offer goes back to "Al
 frontend-automation tables. In a project without frontend automation these selectors cannot be
 used for now: they get no options, and the browser console says which table is missing.
 
+#### Actions of a premium module in a table's title
+
+A premium module adds actions to the title of a table, next to the execution summary when there is
+one, with `viewSlots` on the view `section-view`, zone `title-actions`. It is the view of the
+master tables and of the instance and solution tables of an execution. Each component gets, plus
+the slot's own `props`:
+
+| Prop          | Value                                                                  |
+| ------------- | ---------------------------------------------------------------------- |
+| `tableKey`    | The table on screen: the selected tab in a group, the route's table otherwise |
+| `sectionType` | `configuration` (master tables), `input-data` or `results`             |
+
+The component decides by itself on which tables it shows, and renders nothing on the others:
+
+```ts
+const myModule: PremiumModule = {
+  id: 'my-module',
+  viewSlots: [{ view: 'section-view', zone: 'title-actions', component: ImportButton }],
+}
+```
+
+An app passes its own modules to `createCornflowApp` (or `createEnterpriseApp`) in
+`premiumModules`.
+
 #### Implementation details
 
 - **Repository**: `SchemaRepository.ts` fetches the schema and returns both table config and `available_automations.sections`; the store keeps sections in `masterDataSections`.

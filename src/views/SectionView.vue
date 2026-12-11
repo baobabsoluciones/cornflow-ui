@@ -14,8 +14,13 @@
         :description="description"
         :dropdown-items="dropdownMenuItems"
       >
-        <template v-if="executionType" #actions>
-          <CoreExecutionSummary data-tour="table-execution" />
+        <template v-if="executionType || hasTitleActions" #actions>
+          <CoreExecutionSummary v-if="executionType" data-tour="table-execution" />
+          <PremiumViewZone
+            view="section-view"
+            zone="title-actions"
+            :props="{ tableKey: shownTableKey, sectionType }"
+          />
         </template>
       </CoreTitleView>
 
@@ -437,6 +442,8 @@ import CoreSpinner from '@cornflow-ui/core/components/core/CoreSpinner.vue'
 import CoreTitleView from '@cornflow-ui/core/components/core/CoreTitleView.vue'
 import CoreConfirmDialog from '@cornflow-ui/core/components/core/table/CoreConfirmDialog.vue'
 import CoreExecutionSummary from '@cornflow-ui/core/components/ExecutionSummary.vue'
+import PremiumViewZone from '@cornflow-ui/core/components/PremiumViewZone.vue'
+import { getPremiumViewSlots } from '@cornflow-ui/core/plugins/extensions'
 import ForceRetryConfirmDialog from '@cornflow-ui/core/components/core/table/ForceRetryConfirmDialog.vue'
 import BulkUploadDialog from '@cornflow-ui/core/components/core/data-table/BulkUploadDialog.vue'
 import DataTableTabs, {
@@ -560,6 +567,16 @@ const { title, description, currentIcon } = useSectionDisplay(
   tableConfig,
   tableKey,
   groupTables,
+)
+
+/** Table on screen: the selected tab in a group, the route's table otherwise. */
+const shownTableKey = computed(() =>
+  isGroupView.value ? selectedTable.value : effectiveTableKey.value,
+)
+
+/** Whether a premium module adds actions to the title (zone `title-actions`). */
+const hasTitleActions = computed(
+  () => getPremiumViewSlots('section-view', 'title-actions').length > 0,
 )
 
 // Determine execution type based on section
