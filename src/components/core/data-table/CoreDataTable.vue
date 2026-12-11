@@ -9,7 +9,7 @@
 
   - Toolbar: search (Ctrl/⌘K), a chip per filter (always visible, editable) and "Add filter";
     then "Add row", Excel, density, more actions (bulk upload, review changes, the screen's own
-    `actions`) and full screen.
+    `actions`, restore base data) and full screen.
   - "Add row" puts a row to fill in at the top of the grid; Enter adds it (`add-row`).
   - Selecting rows shows a bar with bulk edit and delete (or restore, when they are all marked
     deleted). With `stagesChanges`, deleting only marks the rows; otherwise it asks first.
@@ -290,6 +290,19 @@
         @confirm="confirmDelete"
         @cancel="deleteConfirmOpen = false"
       />
+      <CoreConfirmDialog
+        v-if="canReset"
+        v-model="resetOpen"
+        :title="$t('dataTable.reset.title')"
+        :message="hasPendingChanges ? $t('dataTable.reset.messageWithPending') : $t('dataTable.reset.message')"
+        :confirm-text="$t('dataTable.reset.confirm')"
+        :cancel-text="$t('common.cancel')"
+        tone="danger"
+        icon="mdi-backup-restore"
+        :loading="resetting"
+        :loading-message="$t('dataTable.reset.resetting')"
+        @confirm="emit('reset')"
+      />
     </section>
   </Teleport>
 </template>
@@ -361,6 +374,16 @@ const props = withDefaults(
     canBulkEdit?: boolean
     canBulkUpload?: boolean
     canDownloadExcel?: boolean
+    /**
+     * Offers "Restore base data" in the more-actions menu: after a confirmation (`reset`), the
+     * screen discards the user's own changes on the table. The screen closes the confirmation
+     * (`v-model:reset-open`) once done.
+     */
+    canReset?: boolean
+    /** The reset is running. */
+    resetting?: boolean
+    /** This table has changes not saved yet: the reset confirmation warns they are lost too. */
+    hasPendingChanges?: boolean
     /** Edits, additions and deletions stay pending until saved, instead of happening at once. */
     stagesChanges?: boolean
     uploadOperations?: string[]
@@ -407,6 +430,9 @@ const props = withDefaults(
     canBulkEdit: false,
     canBulkUpload: false,
     canDownloadExcel: false,
+    canReset: false,
+    resetting: false,
+    hasPendingChanges: false,
     stagesChanges: true,
     uploadOperations: () => ['post_bulk'],
     uploadPhase: 'form',
@@ -445,6 +471,8 @@ const emit = defineEmits<{
   review: []
   discard: []
   action: [key: string]
+  /** "Restore base data" confirmed. */
+  reset: []
   /** A date range applied (`null`: reset). */
   'date-range': [key: string, range: { from: string; to: string } | null]
 }>()
@@ -457,6 +485,7 @@ const density = defineModel<DataDensity>('density', { default: 'default' })
 const widths = defineModel<Record<string, number>>('widths', { default: () => ({}) })
 const fullscreen = defineModel<boolean>('fullscreen', { default: false })
 const uploadOpen = defineModel<boolean>('uploadOpen', { default: false })
+const resetOpen = defineModel<boolean>('resetOpen', { default: false })
 
 const { t, locale } = useI18n()
 
@@ -601,6 +630,10 @@ const actionItems = computed<CoreMenuItem[]>(() => [
     ? [{ key: 'review', label: t('dataTable.pending.review'), icon: 'mdi-file-compare', count: props.pendingCount }]
     : []),
   ...props.actions.map((action) => ({ ...action })),
+  // Last: it throws away the user's changes.
+  ...(props.canReset
+    ? [{ key: 'reset', label: t('dataTable.reset.title'), icon: 'mdi-backup-restore', disabled: props.resetting, testId: 'data-table-reset' }]
+    : []),
 ])
 
 // A guided tour shows the more-actions menu open, and the ways the bulk upload can write the table.
@@ -626,6 +659,7 @@ function runAction(key: string) {
   actionsOpen.value = false
   if (key === 'bulk-upload') uploadOpen.value = true
   else if (key === 'review') emit('review')
+  else if (key === 'reset') resetOpen.value = true
   else emit('action', key)
 }
 
