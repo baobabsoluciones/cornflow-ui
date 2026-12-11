@@ -1,10 +1,13 @@
 # Changelog
 
-## [Unreleased]
+## [4.3.2] - 11-12-2026
 
 ### Added
-
-- Zone `title-actions` of the view `section-view`: a premium module adds actions to the title of a table (master tables, and the instance and solution tables of an execution), next to the execution summary. Each component gets the table on screen (`tableKey`, the selected tab in a group) and the `sectionType`, and decides on which tables it shows.
+- **Premium modules add actions to a table's title**  
+  - Zone `title-actions` of the view `section-view`: a premium module adds actions to the title of a table (master tables, and the instance and solution tables of an execution), next to the execution summary
+  - Each component gets the table on screen (`tableKey`, the selected tab in a group) and the `sectionType`, and decides on which tables it shows. Without modules the title does not change
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #326
 
 ## [4.3.1] - 10-12-2026
 
