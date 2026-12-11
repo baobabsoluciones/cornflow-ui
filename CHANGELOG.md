@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.5.6] - 11-12-2026
+
+### Added
+- **"Restore base data" on master tables (`reset`)**  
+  - A table whose frontend-automation schema declares `reset` (`POST`, no body) offers "Restore base data" in its action menu. After a confirmation, the backend discards the user's own changes on that table (edits, new rows and deleted base rows) and the table reloads with the current search and filters
+  - Changes staged in the table and not saved yet are dropped too; the confirmation warns about them
+  - The schema is built for each user, so the backend declares `reset` only to those who may call it
+  - On error nothing changes: the snackbar shows a translated message, with the backend text as a detail only for a 4xx
+  *Contributors:* [@david-hidalgo-baobab](#)  
+  *Commit ID:* #325
+
 ## [3.5.5] - 09-12-2026
 
 ### Fixed
