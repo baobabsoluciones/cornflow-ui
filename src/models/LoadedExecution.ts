@@ -95,6 +95,19 @@ export class LoadedExecution {
     this.uiPreferences = other.uiPreferences
   }
 
+  /**
+   * This execution in `state`, with the same data and the same tables, filters and dashboard
+   * picked. A new object, so a store holding executions raw sees it change.
+   */
+  withState(state: number): LoadedExecution {
+    const execution: LoadedExecution = Object.assign(
+      Object.create(Object.getPrototypeOf(this)),
+      this,
+    )
+    execution.state = state
+    return execution
+  }
+
   /** The value to read this execution for again, or null when it is not read in parts. */
   getDataFilterSelection() {
     return this.dataFilter

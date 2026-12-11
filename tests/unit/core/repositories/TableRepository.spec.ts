@@ -14,6 +14,7 @@ const mockClient = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   put: vi.fn(),
+  patch: vi.fn(),
   remove: vi.fn(),
   getBlob: vi.fn(),
 }))
@@ -225,13 +226,13 @@ describe('TableRepository - write methods', () => {
     )
   })
 
-  test('patchItem maps to client.put (no patch method)', async () => {
+  test('patchItem sends PATCH', async () => {
     const repo = new TableRepository(fullConfig())
-    mockClient.put.mockResolvedValue(ok({ id: 5, name: 'b' }))
+    mockClient.patch.mockResolvedValue(ok({ id: 5, name: 'b' }))
 
     await repo.patchItem(5, { name: 'b' })
 
-    expect(mockClient.put).toHaveBeenCalledWith(
+    expect(mockClient.patch).toHaveBeenCalledWith(
       '/items/5/',
       { name: 'b' },
       {},
