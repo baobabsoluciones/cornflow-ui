@@ -111,6 +111,21 @@ describe('LoadedExecution', () => {
       expect(reread.getDashboardPreferences()).toBe('summary')
     })
 
+    test('withState gives the same execution in another state, keeping its data and preferences', () => {
+      loadedExecution.setSelectedTablePreference('demand', 'instance')
+
+      const running = loadedExecution.withState(0)
+
+      expect(running).not.toBe(loadedExecution)
+      expect(running).toBeInstanceOf(LoadedExecution)
+      expect(running.state).toBe(0)
+      expect(loadedExecution.state).toBe(1)
+      expect(running.experiment).toBe(loadedExecution.experiment)
+      expect(running.executionId).toBe('exec-123')
+      expect(running.messageState).toBe('Success')
+      expect(running.getSelectedTablePreference('instance')).toBe('demand')
+    })
+
     test('should initialize UI preferences with default values', () => {
       expect(loadedExecution.getSelectedTablePreference('instance')).toBeNull()
       expect(loadedExecution.getSelectedTablePreference('solution')).toBeNull()
