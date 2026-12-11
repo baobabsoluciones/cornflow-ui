@@ -1,6 +1,6 @@
-import { describe, test, expect, vi, beforeEach } from 'vitest'
+import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { ref, computed, nextTick, reactive } from 'vue'
+import { ref, computed, nextTick, reactive, defineComponent, h, type Component } from 'vue'
 import { createVuetify } from 'vuetify'
 import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
@@ -250,6 +250,8 @@ vi.mock('@cornflow-ui/core/utils/appParameters', () => ({
 
 // SectionView must be imported AFTER mocks are declared.
 import SectionView from '@cornflow-ui/core/views/SectionView.vue'
+import { registerPremiumModules } from '@cornflow-ui/core/plugins/extensions'
+import type { PremiumModule } from '@cornflow-ui/core/types/extension'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -379,7 +381,7 @@ const viewStubs = {
   AutoMapChart: { template: '<div class="auto-map-stub"></div>' },
 }
 
-const createWrapper = () => {
+const createWrapper = (stubs: Record<string, Component | object> = {}) => {
   // Pre-create two table-data instances (tableData + selectedTableData) so
   // tests can manipulate them via mockTableDataInstances[0]/[1].
   if (mockTableDataInstances.length === 0) {
@@ -413,7 +415,7 @@ const createWrapper = () => {
     global: {
       plugins: [vuetify, pinia, i18n, router],
       provide: { showSnackbar: snackbarSpy },
-      stubs: viewStubs,
+      stubs: { ...viewStubs, ...stubs },
     },
   })
 }
@@ -2474,6 +2476,91 @@ describe('SectionView', () => {
       await vm.goToChange('table_b', 1, 'name')
       expect(mockGroupTablesState.handleTabChange).toHaveBeenCalledWith(1)
       expect(mockTableDataInstances[1].setFilters).toHaveBeenCalledWith([])
+    })
+  })
+
+  // -------------------------------------------------------------------------
+  // Zone `title-actions` of premium modules
+  // -------------------------------------------------------------------------
+  describe('title actions zone', () => {
+    const titleStub = {
+      CoreTitleView: {
+        template: '<div class="core-title-view-stub"><slot /><slot name="actions" /></div>',
+      },
+      CoreExecutionSummary: { template: '<div class="execution-summary-stub" />' },
+      ExecutionSummary: { template: '<div class="execution-summary-stub" />' },
+    }
+    /** A module action that shows only on `table_2`, with the table and section it gets. */
+    const TableAction = defineComponent({
+      props: { tableKey: String, sectionType: String, tone: String },
+      setup: (props) => () =>
+        props.tableKey === 'table_2'
+          ? h(
+              'button',
+              { class: 'table-action', 'data-tone': props.tone },
+              `${props.sectionType}: ${props.tableKey}`,
+            )
+          : null,
+    })
+    const moduleWithTitleActions: PremiumModule = {
+      id: 'title-actions',
+      viewSlots: [
+        {
+          view: 'section-view',
+          zone: 'title-actions',
+          component: TableAction,
+          props: { tone: 'info' },
+        },
+      ],
+    }
+
+    afterEach(() => registerPremiumModules([]))
+
+    test('a master table shows the actions a module adds, with its table', () => {
+      registerPremiumModules([moduleWithTitleActions])
+      mockGroupTablesState.tableKey.value = 'table_2'
+      mockGroupTablesState.resolvedTableKey.value = 'table_2'
+
+      const action = createWrapper(titleStub).find('.table-action')
+
+      expect(action.text()).toBe('configuration: table_2')
+      expect(action.attributes('data-tone')).toBe('info')
+    })
+
+    test('in a group it gets the selected tab', () => {
+      registerPremiumModules([moduleWithTitleActions])
+      mockGroupTablesState.isGroupView.value = true
+      mockGroupTablesState.groupName.value = 'group_1'
+      mockGroupTablesState.selectedTable.value = 'table_2'
+
+      expect(createWrapper(titleStub).find('.table-action').text()).toBe(
+        'configuration: table_2',
+      )
+    })
+
+    test('the module decides on which tables it shows', () => {
+      registerPremiumModules([moduleWithTitleActions])
+
+      expect(createWrapper(titleStub).find('.table-action').exists()).toBe(false)
+    })
+
+    test('execution data keeps its summary next to the actions', () => {
+      registerPremiumModules([moduleWithTitleActions])
+      mockSectionConfig.sectionType.value = 'input-data'
+      mockGroupTablesState.tableKey.value = 'table_2'
+      mockGroupTablesState.resolvedTableKey.value = 'table_2'
+
+      const wrapper = createWrapper(titleStub)
+
+      expect(wrapper.find('.execution-summary-stub').exists()).toBe(true)
+      expect(wrapper.find('.table-action').text()).toBe('input-data: table_2')
+    })
+
+    test('without modules a master table has no title actions', () => {
+      const wrapper = createWrapper(titleStub)
+
+      expect(wrapper.find('.table-action').exists()).toBe(false)
+      expect(wrapper.find('.execution-summary-stub').exists()).toBe(false)
     })
   })
 })
