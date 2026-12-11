@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.3.3] - 11-12-2026
+
+### Added
+- **PATCH requests**  
+  - `apiClient.patch(url, data, headers, isExternal)` sends a partial update, with the same URL and session rules as `put`
+  - The `patch_item` operation of a table sends PATCH, the method its backend declares
+  *Contributors:* [@HelenaCA](#)  
+
 ## [4.3.2] - 11-12-2026
 
 ### Added

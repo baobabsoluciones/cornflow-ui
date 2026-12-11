@@ -815,6 +815,20 @@ describe('ApiClient', () => {
       })
     })
 
+    test('patch method calls request with correct parameters', async () => {
+      const requestSpy = vi.spyOn(apiClient, 'request')
+      const data = { name: 'changed' }
+      
+      await apiClient.patch('/test', data, { 'Custom-Header': 'test' }, true)
+      
+      expect(requestSpy).toHaveBeenCalledWith('/test', {
+        method: 'PATCH',
+        body: data,
+        headers: { 'Custom-Header': 'test' },
+        isExternal: true
+      })
+    })
+
     test('remove method calls request with correct parameters', async () => {
       const requestSpy = vi.spyOn(apiClient, 'request')
       

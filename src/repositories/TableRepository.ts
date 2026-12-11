@@ -240,8 +240,7 @@ export default class TableRepository {
       case 'put':
         return client.put(url, data, {}, true)
       case 'patch':
-        // Use put for patch operations since API client doesn't have patch method
-        return client.put(url, data, {}, true)
+        return client.patch(url, data, {}, true)
       case 'delete':
         return client.remove(url, {}, true, data)
       default: {
