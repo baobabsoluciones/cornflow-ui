@@ -692,10 +692,19 @@ export default {
       asyncUploadCompleted: 'Listo — {count} filas importadas',
       asyncUploadFailed: 'No se pudo procesar la carga',
       asyncUploadNotFound: 'Carga no encontrada',
+      resetTableSuccess: 'Se han restaurado los datos base de la tabla',
+      errorResetTable: 'No se han podido restaurar los datos base de la tabla',
     },
     downloadExcelTable: 'Descargar excel',
     downloadExcelSuccess: 'Archivo excel descargado correctamente',
     errorDownloadExcelTable: 'Error al descargar archivo excel',
+    // Reset: discard the user's own changes on the table
+    resetTable: 'Volver a los datos base',
+    resetTableMessage:
+      'Se descartarán todos tus cambios en esta tabla (ediciones, altas y bajas) y volverás a ver solo los datos base. Esta acción no se puede deshacer.',
+    resetTableMessageWithPendingChanges:
+      'Se descartarán todos tus cambios en esta tabla (ediciones, altas y bajas), también los que aún no has guardado, y volverás a ver solo los datos base. Esta acción no se puede deshacer.',
+    resetTableConfirm: 'Descartar cambios',
     // Selection and bulk operations
     selectedItems: '{count} seleccionados',
     clearSelection: 'Limpiar selección',

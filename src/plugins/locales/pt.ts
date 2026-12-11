@@ -670,10 +670,19 @@ export default {
       asyncUploadCompleted: 'Concluído — {count} linhas importadas',
       asyncUploadFailed: 'Não foi possível processar o carregamento',
       asyncUploadNotFound: 'Carregamento não encontrado',
+      resetTableSuccess: 'Os dados base da tabela foram repostos',
+      errorResetTable: 'Não foi possível repor os dados base da tabela',
     },
     downloadExcelTable: 'Transferir Excel',
     downloadExcelSuccess: 'Ficheiro Excel transferido com sucesso',
     errorDownloadExcelTable: 'Erro ao transferir o ficheiro Excel',
+    // Reset: discard the user's own changes on the table
+    resetTable: 'Voltar aos dados base',
+    resetTableMessage:
+      'Todas as suas alterações a esta tabela (edições, adições e eliminações) serão descartadas e voltará a ver apenas os dados base. Esta ação não pode ser anulada.',
+    resetTableMessageWithPendingChanges:
+      'Todas as suas alterações a esta tabela (edições, adições e eliminações), incluindo as que ainda não guardou, serão descartadas e voltará a ver apenas os dados base. Esta ação não pode ser anulada.',
+    resetTableConfirm: 'Descartar alterações',
     // Selection and bulk operations
     selectedItems: '{count} selecionados',
     clearSelection: 'Limpar seleção',

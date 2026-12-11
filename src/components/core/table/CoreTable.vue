@@ -105,7 +105,7 @@
         </div>
 
         <!-- Action Menu -->
-        <div v-if="canAdd || canBulkUpload || canDownloadExcel">
+        <div v-if="canAdd || canBulkUpload || canDownloadExcel || canReset">
           <CoreDropdownMenu
             :items="tableActionItems"
             @item-click="handleTableActionClick"
@@ -578,6 +578,25 @@
       "
     />
 
+    <!-- Reset Confirmation Dialog: discards the user's own changes on the table -->
+    <CoreConfirmDialog
+      v-if="showResetDialog && canReset"
+      :model-value="showResetDialog"
+      :title="$t('table.resetTable')"
+      :message="
+        hasPendingChanges
+          ? $t('table.resetTableMessageWithPendingChanges')
+          : $t('table.resetTableMessage')
+      "
+      :confirm-text="$t('table.resetTableConfirm')"
+      :cancel-text="$t('table.cancel')"
+      confirm-color="var(--danger)"
+      :loading="resetting"
+      @confirm="emit('confirm-reset')"
+      @cancel="emit('update:showResetDialog', false)"
+      @update:model-value="(value) => emit('update:showResetDialog', value)"
+    />
+
     <!-- Bulk Upload Modal -->
     <CoreBulkUploadModal
       v-if="showBulkUploadModal && canBulkUpload"
@@ -660,6 +679,10 @@ interface Props {
   /** When empty, defaults to post_bulk + overwrite_all (legacy). Parent should pass automation-driven ops. */
   bulkUploadOperations?: string[]
   canDownloadExcel?: boolean
+  /** Offer "restore base data": discard the user's own changes on the table (`reset`). */
+  canReset?: boolean
+  /** The table has staged changes not saved yet (the reset dialog warns they are lost too). */
+  hasPendingChanges?: boolean
 
   // Current States
   searchValue?: string
@@ -695,6 +718,7 @@ interface Props {
   showDeleteDialog?: boolean
   showBulkDeleteDialog?: boolean
   showBulkUploadModal?: boolean
+  showResetDialog?: boolean
 
   // Form Data
   formFields?: any[]
@@ -709,6 +733,7 @@ interface Props {
   /** Live progress text for the bulk upload modal (async upload status + rows loaded). */
   uploadProgressMessage?: string
   downloading?: boolean
+  resetting?: boolean
 
   // Inline Editing States
   editingRowId?: string | number | null
@@ -754,6 +779,8 @@ const props = withDefaults(defineProps<Props>(), {
   canBulkEdit: false,
   bulkUploadOperations: () => [],
   canDownloadExcel: false,
+  canReset: false,
+  hasPendingChanges: false,
   searchValue: '',
   activeFilters: () => [],
   selectedItems: () => [],
@@ -772,6 +799,7 @@ const props = withDefaults(defineProps<Props>(), {
   showDeleteDialog: false,
   showBulkDeleteDialog: false,
   showBulkUploadModal: false,
+  showResetDialog: false,
   formFields: () => [],
   formData: () => ({}),
   isEditing: false,
@@ -781,6 +809,7 @@ const props = withDefaults(defineProps<Props>(), {
   uploading: false,
   uploadProgressMessage: '',
   downloading: false,
+  resetting: false,
   editingRowId: null,
   editingTableKey: null,
   editingData: () => ({}),
@@ -828,12 +857,14 @@ interface Emits {
   (e: 'bulk-upload', data: { files: File[]; operation: string }): void
   (e: 'download-excel'): void
   (e: 'bulk-edit'): void
+  (e: 'confirm-reset'): void
 
   // Modal Events
   (e: 'update:showAddEditModal', show: boolean): void
   (e: 'update:showDeleteDialog', show: boolean): void
   (e: 'update:showBulkDeleteDialog', show: boolean): void
   (e: 'update:showBulkUploadModal', show: boolean): void
+  (e: 'update:showResetDialog', show: boolean): void
   (e: 'update:formData', data: any): void
 
   // Confirmation Events
@@ -1565,6 +1596,16 @@ const tableActionItems = computed(() => {
       rightIcon: undefined,
       rightContent: props.downloading ? '⏳' : undefined,
       action: handleDownloadExcel,
+    })
+  }
+
+  if (props.canReset) {
+    items.push({
+      id: 'reset',
+      title: $t('table.resetTable'),
+      icon: 'mdi-backup-restore',
+      disabled: props.resetting,
+      action: () => emit('update:showResetDialog', true),
     })
   }
 

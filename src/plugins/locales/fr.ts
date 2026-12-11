@@ -556,7 +556,17 @@ export default {
       asyncUploadCompleted: 'Terminé — {count} lignes importées',
       asyncUploadFailed: 'Le téléchargement n’a pas pu être traité',
       asyncUploadNotFound: 'Téléchargement introuvable',
+      resetTableSuccess: 'Les données de base du tableau ont été rétablies',
+      errorResetTable:
+        "Les données de base du tableau n'ont pas pu être rétablies",
     },
+    // Reset: discard the user's own changes on the table
+    resetTable: 'Revenir aux données de base',
+    resetTableMessage:
+      'Toutes vos modifications de ce tableau (modifications, ajouts et suppressions) seront annulées et vous ne verrez plus que les données de base. Cette action est irréversible.',
+    resetTableMessageWithPendingChanges:
+      "Toutes vos modifications de ce tableau (modifications, ajouts et suppressions), y compris celles que vous n'avez pas encore enregistrées, seront annulées et vous ne verrez plus que les données de base. Cette action est irréversible.",
+    resetTableConfirm: 'Abandonner les modifications',
     bulkEdit: 'Édition en masse',
     bulkEditDescription: 'Modifier {count} éléments sélectionnés. Laissez un champ vide pour conserver les valeurs existantes.',
     bulkEditNoChange: 'Sans changement',

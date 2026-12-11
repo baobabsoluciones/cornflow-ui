@@ -5,7 +5,11 @@ import {
   getOperationConfig,
   isOperationSupported,
 } from '@cornflow-ui/core/services/FrontendAutomationService'
-import { getMessageFromResponseContent } from '@cornflow-ui/core/utils/i18nUtils'
+import {
+  getApiErrorMessageFromContent,
+  getMessageFromResponseContent,
+  getMessageFromResponseContentOrNull,
+} from '@cornflow-ui/core/utils/i18nUtils'
 import {
   isAsyncUploadTerminal,
   type AsyncUploadInitResponse,
@@ -31,6 +35,22 @@ export class ForceRetryOfferError extends Error {
     super(message)
     this.name = 'ForceRetryOfferError'
     Object.setPrototypeOf(this, ForceRetryOfferError.prototype)
+  }
+}
+
+/**
+ * A table request the backend answered with an HTTP error. `status` lets the UI decide
+ * whether the backend text is fit to show (4xx) or only for the console (5xx: it may hold
+ * the raw text of a database error).
+ */
+export class TableRequestError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+  ) {
+    super(message)
+    this.name = 'TableRequestError'
+    Object.setPrototypeOf(this, TableRequestError.prototype)
   }
 }
 
@@ -384,6 +404,40 @@ export default class TableRepository {
   // Restore all previously deleted items
   async restoreAll(): Promise<any> {
     return this.performOperation(TableOperation.RESTORE_ALL)
+  }
+
+  /**
+   * Discard the current user's own changes on the table (`reset`): POST with no body, the
+   * user comes from the token. The response holds no rows, so the caller reloads the list.
+   * Not routed through `performOperation`: errors may carry their text in `message` or in
+   * `error` (authentication and permission errors), and both must reach the caller. The
+   * backend asks for `message` first: an unexpected error may carry both.
+   */
+  async resetTable(): Promise<void> {
+    if (!isOperationSupported(this.tableConfig, TableOperation.RESET)) {
+      const message = this.t
+        ? this.t('table.repository.operationNotSupported')
+        : 'This action is not available for this table'
+      throw new Error(message)
+    }
+
+    const operationConfig = getOperationConfig(
+      this.tableConfig,
+      TableOperation.RESET,
+    )
+    const url = buildApiUrl(operationConfig.url, {})
+
+    const response = await client.post(url, {}, {}, true)
+    if (response.status >= 200 && response.status < 300) return
+
+    throw new TableRequestError(
+      getMessageFromResponseContentOrNull(response.content) ??
+        getApiErrorMessageFromContent(
+          response.content,
+          'An error occurred while processing your request',
+        ),
+      response.status,
+    )
   }
 
   // Helper method to get supported operations
