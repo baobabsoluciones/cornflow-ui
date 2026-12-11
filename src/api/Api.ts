@@ -620,6 +620,21 @@ class ApiClient {
     })
   }
 
+  /** Partial update: the backend changes only the fields sent in `data`. */
+  patch(
+    url: string,
+    data: object,
+    patchHeaders = {},
+    isExternal: boolean = false,
+  ) {
+    return this.request(url, {
+      method: 'PATCH',
+      body: data,
+      headers: patchHeaders,
+      isExternal,
+    })
+  }
+
   remove(
     url: string,
     deleteHeaders = {},
