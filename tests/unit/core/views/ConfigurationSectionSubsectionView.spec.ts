@@ -153,6 +153,20 @@ describe('ConfigurationSectionSubsectionView', () => {
 
       expect(wrapper.find('.pa-4').exists()).toBe(true)
     })
+
+    test('shows the view once the user it is meant for has signed in', async () => {
+      // The landing page: the route opens before the login has loaded the user's roles.
+      mockStore.getUser = { roles: [] }
+      mockGetSubsections.mockReturnValue([subsectionDef({ roles: ['planner'] })])
+      const { wrapper } = createWrapper()
+      await flushPromises()
+      expect(wrapper.find('.pa-4').exists()).toBe(true)
+
+      mockStore.getUser = { roles: [{ name: 'planner' }] }
+      await flushPromises()
+
+      expect(wrapper.find('.pa-4').exists()).toBe(false)
+    })
   })
 
   describe('Edge Cases', () => {
