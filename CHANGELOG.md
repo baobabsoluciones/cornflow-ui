@@ -7,6 +7,14 @@
   - `apiClient.patch(url, data, headers, isExternal)` sends a partial update, with the same URL and session rules as `put`
   - The `patch_item` operation of a table sends PATCH, the method its backend declares
   *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #329
+
+### Fixed
+- **A launched execution shows when it starts running**  
+  - The execution poller puts the new state on a loaded execution that goes from queued to running, without reading its data again, so the launch panel and the history show **Running** while it runs instead of **Queued** until it finishes
+  - `LoadedExecution.withState(state)` gives the same execution in another state, with its data and the tables, filters and dashboard picked
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #330
 
 ## [4.3.2] - 11-12-2026
 
