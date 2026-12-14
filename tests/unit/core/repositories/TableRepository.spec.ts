@@ -3,6 +3,7 @@ import TableRepository, {
   ForceRetryOfferError,
   isForceRetryOfferError,
   responseBodyOffersForceRetry,
+  TableRequestError,
 } from '@cornflow-ui/core/repositories/TableRepository'
 import { TableOperation } from '@cornflow-ui/core/types/table'
 
@@ -76,6 +77,7 @@ function fullConfig() {
       http_method: 'POST',
     },
     [TableOperation.RESTORE_ALL]: { url: '/items/restore/', http_method: 'POST' },
+    [TableOperation.RESET]: { url: '/items/reset/', http_method: 'POST' },
     [TableOperation.DOWNLOAD_EXCEL]: {
       url: '/items/excel/',
       http_method: 'GET',
@@ -311,6 +313,60 @@ describe('TableRepository - write methods', () => {
       {},
       true,
     )
+  })
+})
+
+describe('TableRepository - resetTable', () => {
+  test('POSTs an empty body to the reset url', async () => {
+    const repo = new TableRepository(fullConfig())
+    mockClient.post.mockResolvedValue(ok({ message: 'Reset successful' }))
+
+    await expect(repo.resetTable()).resolves.toBeUndefined()
+
+    expect(mockClient.post).toHaveBeenCalledWith('/items/reset/', {}, {}, true)
+  })
+
+  test('throws the backend text, whether it comes in `message` or in `error`', async () => {
+    const repo = new TableRepository(fullConfig())
+    mockClient.post.mockResolvedValueOnce(
+      ok({ message: 'Cannot reset TTiempos: the admin has no changes' }, 400),
+    )
+    await expect(repo.resetTable()).rejects.toThrow(
+      'Cannot reset TTiempos: the admin has no changes',
+    )
+    // The status travels with the error: the UI shows the text only for a 4xx.
+    mockClient.post.mockResolvedValueOnce(ok({ message: 'Bad' }, 400))
+    const err = await repo.resetTable().catch((e) => e)
+    expect(err).toBeInstanceOf(TableRequestError)
+    expect(err.status).toBe(400)
+
+    mockClient.post.mockResolvedValueOnce(
+      ok({ error: 'You do not have permission to access this endpoint' }, 403),
+    )
+    await expect(repo.resetTable()).rejects.toThrow(
+      'You do not have permission to access this endpoint',
+    )
+
+    // An unexpected error may carry both: `message` wins, as the backend asks.
+    mockClient.post.mockResolvedValueOnce(
+      ok(
+        {
+          message: '500 Internal Server Error',
+          error: 'The server encountered an internal error',
+        },
+        500,
+      ),
+    )
+    await expect(repo.resetTable()).rejects.toThrow('500 Internal Server Error')
+  })
+
+  test('throws without calling the API when the table does not declare reset', async () => {
+    const t = vi.fn(() => 'NO_SUPPORT')
+    const repo = new TableRepository({}, t)
+
+    await expect(repo.resetTable()).rejects.toThrow('NO_SUPPORT')
+    expect(t).toHaveBeenCalledWith('table.repository.operationNotSupported')
+    expect(mockClient.post).not.toHaveBeenCalled()
   })
 })
 

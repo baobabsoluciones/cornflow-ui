@@ -12,6 +12,12 @@ export enum TableOperation {
   DELETE_ALL = 'delete_all',
   OVERWRITE_ALL = 'overwrite_all',
   RESTORE_ALL = 'restore_all',
+  /**
+   * Discard the current user's own changes on a table (edits, new rows and deletions of
+   * base rows), so that they see the base rows again. POST with no body; the user comes
+   * from the token. Returns only a message: reload with GET_LIST afterwards.
+   */
+  RESET = 'reset',
   /** Excel export (GET); automation must use `download_excel_table` (url + http_method). */
   DOWNLOAD_EXCEL = 'download_excel_table',
   // Async bulk operations: accept an unprocessed file, launch an Airflow job, return an

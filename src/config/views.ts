@@ -39,6 +39,8 @@ export interface TableConfig {
   post_update_bulk?: OperationConfig
   delete_bulk?: OperationConfig
   overwrite_all?: OperationConfig
+  /** Discard the current user's own changes on the table (POST, no body). */
+  reset?: OperationConfig
   /** Optional GET Excel export; automation key must be `download_excel_table` (same filter query params as `get_list` when defined on paths). */
   download_excel_table?: OperationConfig
   /**

@@ -144,6 +144,47 @@ describe('CoreDataTable', () => {
     expect(wrapper.emitted('action')).toEqual([['relaunch']])
   })
 
+  test('"Restore base data" is in the more-actions menu only when the table offers it', async () => {
+    const wrapper = mountTable()
+    expect(wrapper.find('[data-testid="data-table-actions"]').exists()).toBe(false)
+    await wrapper.setProps({ canReset: true })
+    await wrapper.find('[data-testid="data-table-actions"]').trigger('click')
+    await flushPromises()
+    const item = document.body.querySelectorAll<HTMLButtonElement>('[data-testid="data-table-reset"]')
+    expect([...item].at(-1)?.textContent?.trim()).toBe('Restore base data')
+    expect([...item].at(-1)?.disabled).toBe(false)
+    await wrapper.setProps({ resetting: true })
+    const busy = document.body.querySelectorAll<HTMLButtonElement>('[data-testid="data-table-reset"]')
+    expect([...busy].at(-1)?.disabled).toBe(true)
+  })
+
+  test('"Restore base data" asks first, and the screen closes the confirmation once done', async () => {
+    const wrapper = mountTable({
+      canReset: true,
+      'onUpdate:resetOpen': (open: boolean) => wrapper.setProps({ resetOpen: open }),
+    })
+    await wrapper.find('[data-testid="data-table-actions"]').trigger('click')
+    await flushPromises()
+    bodyButton('Restore base data')?.click()
+    await flushPromises()
+    expect(wrapper.emitted('update:resetOpen')).toEqual([[true]])
+    expect(document.body.textContent).toContain(
+      'All your changes to this table (edits, additions and deletions) will be discarded',
+    )
+
+    bodyButton('Discard changes')?.click()
+    await flushPromises()
+    expect(wrapper.emitted('reset')).toHaveLength(1)
+    // Confirming does not close it: the screen does, once the reset is done.
+    expect(wrapper.emitted('update:resetOpen')).toEqual([[true]])
+  })
+
+  test('the reset confirmation warns that the changes not saved yet are lost too', async () => {
+    mountTable({ canReset: true, resetOpen: true, hasPendingChanges: true })
+    await flushPromises()
+    expect(document.body.textContent).toContain('including the ones you have not saved yet')
+  })
+
   test('in full screen the table sits over the page, and a click outside it leaves', async () => {
     const wrapper = mountTable({ fullscreen: true })
     await flushPromises()

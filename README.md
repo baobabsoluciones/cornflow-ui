@@ -915,6 +915,7 @@ Example in `paths`:
 - **Filters**: a filter per column, edited by its type (text, number range, dates, list of values, yes/no); list query parameters (section 3.1) take the filters they can apply, and date range filters (from / to) when the path defines date `datetime_gte` / `datetime_lte` params with `symmetric`. The rest apply to the loaded rows
 - **Editing**: cell by cell, like a spreadsheet; the changes stay pending until they are reviewed and saved (see [Data tables](#data-tables))
 - **Export functionality**: Excel export for all table data
+- **Restore base data**: When a table declares `reset` (`{ "url": "...", "http_method": "POST" }`, no body), its more-actions menu offers "Restore base data". After a confirmation, the backend discards the user's own changes on that table, the changes staged in the table and not saved yet are dropped too, and the table reloads with the current search and filters. The schema is built for each user, so the backend declares `reset` only to those who may call it.
 
 #### Navigation hierarchy (sections and groups)
 

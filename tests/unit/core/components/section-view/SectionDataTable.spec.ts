@@ -27,6 +27,11 @@ const makeTableData = (overrides: Record<string, any> = {}) => ({
   canBulkUpload: ref(true),
   bulkUploadAvailableOperations: ref(['post_bulk']),
   canDownloadExcel: ref(true),
+  canReset: ref(true),
+  showResetDialog: ref(false),
+  resetting: ref(false),
+  hasPendingChanges: ref(false),
+  handleConfirmReset: vi.fn(),
   enableExcelMode: ref(true),
   isCellModified: vi.fn(() => false),
   getModifiedValue: vi.fn(),
@@ -73,11 +78,12 @@ const CoreDataTableStub = {
     'title', 'columns', 'rows', 'cellValue', 'status', 'filterable', 'editable', 'selectable',
     'canAdd', 'canDelete', 'selected', 'search', 'filters', 'optionsFor', 'dateRanges',
     'dateRangeValues', 'pendingCount', 'totalCount', 'filteredCount', 'uploadPhase', 'uploadErrorText', 'uploadProgressRows', 'rowPinned',
+    'canReset', 'resetting', 'hasPendingChanges', 'resetOpen',
   ],
   emits: [
     'update:search', 'update:filters', 'update:selected', 'cell-change', 'add-row', 'delete-rows',
     'restore-rows', 'bulk-edit', 'upload', 'download-excel', 'need-options', 'load-more', 'retry',
-    'review', 'discard', 'action', 'date-range',
+    'review', 'discard', 'action', 'date-range', 'reset', 'update:resetOpen',
   ],
   template: '<div class="core-data-table-stub"><slot name="tabs" /><slot name="body" /></div>',
 }
@@ -265,6 +271,26 @@ describe('SectionDataTable', () => {
     expect(data.handleApplyDateRange).toHaveBeenCalledWith('date_gte', { from: '2026-10-01', to: '2026-10-31' })
     await t.vm.$emit('date-range', 'date_gte', null)
     expect(data.handleResetDateRange).toHaveBeenCalledWith('date_gte')
+  })
+
+  test('restoring the base data follows the table data, and never in a read-only section', async () => {
+    const data = makeTableData({ hasPendingChanges: ref(true) })
+    const wrapper = mountTable(data)
+    const t = table(wrapper)
+    expect(t.props('canReset')).toBe(true)
+    expect(t.props('hasPendingChanges')).toBe(true)
+    expect(t.props('resetOpen')).toBe(false)
+
+    await t.vm.$emit('update:resetOpen', true)
+    expect(data.showResetDialog.value).toBe(true)
+    data.resetting.value = true
+    await flushPromises()
+    expect(t.props('resetting')).toBe(true)
+    await t.vm.$emit('reset')
+    expect(data.handleConfirmReset).toHaveBeenCalled()
+
+    await wrapper.setProps({ readOnly: true })
+    expect(t.props('canReset')).toBe(false)
   })
 
   test('counts and the upload phase come from the table data', async () => {

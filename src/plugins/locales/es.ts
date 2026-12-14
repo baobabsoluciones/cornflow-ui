@@ -1021,6 +1021,8 @@ export default {
         'Fila {row}: no existe ningún registro para {fieldKey}="{fieldValue}" en la tabla de referencia "{tableName}". La carga se ha cancelado.',
       asyncUploadFailed: 'No se pudo procesar la carga',
       asyncUploadNotFound: 'Carga no encontrada',
+      resetTableSuccess: 'Se han restaurado los datos base de la tabla',
+      errorResetTable: 'No se han podido restaurar los datos base de la tabla',
       invalidFileFormat: 'Formato de archivo inválido',
       noValidDataFound: 'No se encontraron datos válidos en el archivo',
     },
@@ -1542,6 +1544,13 @@ export default {
       message: 'Se eliminará la fila seleccionada. No se puede deshacer. | Se eliminarán las {count} filas seleccionadas. No se puede deshacer.',
       confirm: 'Eliminar',
       deleting: 'Eliminando…',
+    },
+    reset: {
+      title: 'Volver a los datos base',
+      message: 'Se descartarán todos tus cambios en esta tabla (ediciones, altas y bajas) y volverás a ver solo los datos base. Esta acción no se puede deshacer.',
+      messageWithPending: 'Se descartarán todos tus cambios en esta tabla (ediciones, altas y bajas), también los que aún no has guardado, y volverás a ver solo los datos base. Esta acción no se puede deshacer.',
+      confirm: 'Descartar cambios',
+      resetting: 'Restaurando…',
     },
     messages: {
       errorTitle: 'No se han podido cargar los datos',
