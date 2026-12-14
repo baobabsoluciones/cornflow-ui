@@ -2556,6 +2556,47 @@ describe('SectionView', () => {
       expect(wrapper.find('.table-action').text()).toBe('input-data: table_2')
     })
 
+    /** A module action that reloads the table it is on when clicked. */
+    const ReloadAction = defineComponent({
+      props: { reload: Function },
+      setup: (props) => () =>
+        h('button', { class: 'reload-action', onClick: () => props.reload?.() }, 'Reload'),
+    })
+    const moduleWithReload: PremiumModule = {
+      id: 'reload-action',
+      viewSlots: [{ view: 'section-view', zone: 'title-actions', component: ReloadAction }],
+    }
+
+    test('an action reads the table on screen again with reload', async () => {
+      registerPremiumModules([moduleWithReload])
+      mockGroupTablesState.tableKey.value = 'table_2'
+      mockGroupTablesState.resolvedTableKey.value = 'table_2'
+      const wrapper = createWrapper(titleStub)
+      mockTableDataInstances[0].loadData.mockClear()
+
+      await wrapper.find('.reload-action').trigger('click')
+      await flushPromises()
+
+      expect(mockInvalidateTableDataCache).toHaveBeenCalledWith('table_2')
+      expect(mockTableDataInstances[0].loadData).toHaveBeenCalled()
+      expect(mockTableDataInstances[1].loadData).not.toHaveBeenCalled()
+    })
+
+    test('in a group reload reads the selected tab again', async () => {
+      registerPremiumModules([moduleWithReload])
+      mockGroupTablesState.isGroupView.value = true
+      mockGroupTablesState.groupName.value = 'group_1'
+      mockGroupTablesState.selectedTable.value = 'table_2'
+      const wrapper = createWrapper(titleStub)
+      mockTableDataInstances[1].loadData.mockClear()
+
+      await wrapper.find('.reload-action').trigger('click')
+      await flushPromises()
+
+      expect(mockInvalidateTableDataCache).toHaveBeenCalledWith('table_2')
+      expect(mockTableDataInstances[1].loadData).toHaveBeenCalled()
+    })
+
     test('without modules a master table has no title actions', () => {
       const wrapper = createWrapper(titleStub)
 
