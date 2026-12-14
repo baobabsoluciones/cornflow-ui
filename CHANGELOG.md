@@ -1,5 +1,19 @@
 # Changelog
 
+## [4.3.4] - 14-12-2026
+
+### Added
+- **Title actions can reload the table on screen**  
+  - The components of the zone `title-actions` of the view `section-view` also get `reload`: it drops the cached rows of the table on screen and loads them again, in a single table and in the selected tab of a group. An action that changes the table's data in the backend (a synchronization, an import) calls it to show the new rows
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #333
+- **Restore a master table to its base data**  
+  - When a table declares `reset` (`{ "url": "...", "http_method": "POST" }`, no body), its more-actions menu offers **Restore base data**. After a confirmation, the backend discards the user's own changes on that table, the changes staged and not saved yet are dropped too, and the table reloads with the current search and filters. The confirmation warns when there are changes not saved yet
+  - The schema is built for each user, so the backend declares `reset` only to those who may call it. It is not offered on read-only tables nor on the tables of an execution
+  - On an error, the message says the table could not be restored; for a 4xx it adds the backend's text
+  *Contributors:* [@david-hidalgo-baobab](#)  
+  *Commit ID:* #331
+
 ## [4.3.3] - 11-12-2026
 
 ### Added
