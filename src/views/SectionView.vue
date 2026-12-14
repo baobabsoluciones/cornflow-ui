@@ -19,7 +19,7 @@
           <PremiumViewZone
             view="section-view"
             zone="title-actions"
-            :props="{ tableKey: shownTableKey, sectionType }"
+            :props="{ tableKey: shownTableKey, sectionType, reload: reloadShownTable }"
           />
         </template>
       </CoreTitleView>
@@ -1345,6 +1345,19 @@ const selectedTableData = useTableData(
   selectedTableConfig,
   executionType,
 )
+
+/**
+ * Reads the table on screen again from the backend, for a title action that changes its rows
+ * (zone `title-actions`, prop `reload`).
+ */
+async function reloadShownTable() {
+  if (shownTableKey.value) invalidateTableDataCache(shownTableKey.value)
+  if (isGroupView.value) {
+    await selectedTableData.loadData()
+  } else {
+    await tableData.loadData()
+  }
+}
 
 /** Cache rowsData and tableHeaders per tab (normalized key) so the review modal has data for all tabs. */
 const groupModalDataCache = ref<

@@ -1102,6 +1102,7 @@ the slot's own `props`:
 | ------------- | ---------------------------------------------------------------------- |
 | `tableKey`    | The table on screen: the selected tab in a group, the route's table otherwise |
 | `sectionType` | `configuration` (master tables), `input-data` or `results`             |
+| `reload`      | Function that reads the table on screen again from the backend; returns a promise. For an action that changes its rows, such as an import or a sync |
 
 The component decides by itself on which tables it shows, and renders nothing on the others:
 
