@@ -21,9 +21,8 @@
 <script lang="ts">
 import { defineComponent, computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import appConfig from '@/app/config'
 import { useGeneralStore } from '@cornflow-ui/core/stores/general'
-import { isEntryVisibleFor } from '@cornflow-ui/core/utils/navigationGating'
+import { findSectionSubsection } from '@cornflow-ui/core/utils/sectionSubsections'
 
 export default defineComponent({
   name: 'ConfigurationSectionSubsectionView',
@@ -43,13 +42,13 @@ export default defineComponent({
         error.value = true
         return
       }
-      const def = appConfig.getFrontendAutomationSubsectionDef(sid, skey)
       const viewer = {
         roleNames:
           store.getUser?.roles?.map((role: { name: string }) => role.name) ?? [],
         schema: store.getSchemaName,
       }
-      if (!def || !isEntryVisibleFor(def, viewer)) {
+      const def = findSectionSubsection(sid, skey, viewer)
+      if (!def) {
         error.value = true
         return
       }

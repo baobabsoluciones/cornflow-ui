@@ -932,9 +932,11 @@ So you can have: (a) only groups and tables (one "Master data" block), or (b) se
 You can add **custom sub-sections** (e.g. dashboards or custom views) inside any section that comes from the schema (`available_automations.sections`). Those sub-sections are configured in `src/app/config.ts` and appear in the drawer under that section, alongside the section’s tables.
 
 - **Configuration**: In `createAppConfig()`, set `frontendAutomationSectionSubsections`: a map from **section id** (same as in the schema, e.g. `operations`) to an array of sub-section definitions.
-- **Each sub-section** has: `path` (URL segment, e.g. `dashboard`), `name`, `titleKey` (i18n), `icon`, and `component` (lazy-loaded Vue component), and optionally `roles` and `schemas` to show it only to some roles or on some DAGs.
+- **Each sub-section** has: `path` (URL segment, e.g. `dashboard`), `name`, `titleKey` (i18n), `icon`, and `component` (lazy-loaded Vue component), and optionally `roles` and `schemas` to show it only to some roles or on some DAGs, and `beforeTables` to list it before the section's tables.
 - **Route**: Sub-sections are served under `/configuration/section/{sectionId}/{path}` (e.g. `/configuration/section/operations/dashboard`).
-- **Drawer**: The app merges these entries into the master data navigation: for each schema section, the drawer shows the section’s tables plus the configured sub-sections. All configuration for this feature lives under `src/app/` (config, views, locales).
+- **Drawer**: The app merges these entries into the master data navigation: for each schema section, the drawer shows the sub-sections with `beforeTables`, then the section’s tables, then the other sub-sections. All configuration for this feature lives under `src/app/` (config, views, locales).
+- **Premium modules** add sub-sections too, with `sectionSubsections` (same fields plus `sectionId`, and `isVisible` for gating on their own state). In each place, theirs come before the app's; with the same `path` in both, the module's is the one served.
+- **Landing page**: `defaultView` may point to a sub-section, e.g. `'configuration/section/operations/dashboard'`. Role gating reads its first segment (`configuration`): a role that may not open master data lands on its own `defaultView`.
 
 Example: add a dashboard view inside the "Operations" section:
 
@@ -1122,10 +1124,10 @@ An app passes its own modules to `createCornflowApp` (or `createEnterpriseApp`) 
 - **Repository**: `SchemaRepository.ts` fetches the schema and returns both table config and `available_automations.sections`; the store keeps sections in `masterDataSections`.
 - **Utils**: `schemaUtils.ts` transforms the schema (including sections and per-table `section` from table/group) into the internal config format.
 - **Service**: `FrontendAutomationService.ts` provides `getMasterDataNavigationWithSections()` to build section → group → table navigation; schema-defined sections are ordered above the default "Master data" block.
-- **Drawer**: `useDrawerSections.ts` makes one group per schema section when there are any, and a single "Master data" group otherwise. It merges in config-driven sub-sections from `frontendAutomationSectionSubsections` (see [Sub-sections within frontend-automation sections](#sub-sections-within-frontend-automation-sections)).
+- **Drawer**: `useDrawerSections.ts` makes one group per schema section when there are any, and a single "Master data" group otherwise. It merges in the sub-sections of the premium modules (`sectionSubsections`) and of the app (`frontendAutomationSectionSubsections`) (see [Sub-sections within frontend-automation sections](#sub-sections-within-frontend-automation-sections)).
 - **Component**: `SectionDataTable.vue` renders each table with `CoreDataTable` (see [Data tables](#data-tables)).
 - **View**: `SectionView.vue` manages table display and navigation.
-- **Section sub-sections**: Routes for config-defined sub-sections use `configuration/section/:sectionId/:subsectionKey`; `ConfigurationSectionSubsectionView.vue` (in `src/app/views/`) loads and renders the component from config.
+- **Section sub-sections**: Routes for sub-sections use `configuration/section/:sectionId/:subsectionKey`; `ConfigurationSectionSubsectionView.vue` loads and renders the component that `utils/sectionSubsections.ts` finds for it, from the premium modules or the app config.
 
 ## Input data section
 
@@ -1465,8 +1467,9 @@ Custom sub-sections (e.g. dashboards) can be added **inside** a frontend-automat
 | `component` | function | Lazy-loaded Vue component: `() => import('@/app/views/...')`                           |
 | `roles`     | `string[]` | Optional. Shown (drawer and view) only to users with one of these role names         |
 | `schemas`   | `string[]` | Optional. Shown (drawer and view) only while the session works on one of these DAGs  |
+| `beforeTables` | `boolean` | Optional. Listed before the section's tables in the drawer; otherwise after them     |
 
-See [Sub-sections within frontend-automation sections](#sub-sections-within-frontend-automation-sections) for a full example.
+Premium modules add sub-sections with `sectionSubsections`, listed before the app's. See [Sub-sections within frontend-automation sections](#sub-sections-within-frontend-automation-sections) for a full example.
 
 ### State management
 

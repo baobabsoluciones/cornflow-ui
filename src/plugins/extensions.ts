@@ -25,6 +25,7 @@ import type {
   ConfigAccessor,
   PremiumRoute,
   PremiumDrawerSection,
+  PremiumSectionSubsection,
   PremiumGlobalComponent,
   PremiumGlobalComponentSlot,
   PremiumLocaleMessages,
@@ -156,6 +157,18 @@ export function getPremiumDrawerSections(): PremiumDrawerSection[] {
     .flatMap((m) => (m.drawerSections ? m.drawerSections(ctx) : []))
     .filter((s) => (s.isVisible ? s.isVisible(ctx) : true))
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+}
+
+/**
+ * §3.11 Views the enabled modules add inside the frontend-automation section `sectionId`,
+ * filtered by `isVisible` (`roles` and `schemas` are left to the caller, who knows the viewer).
+ */
+export function getPremiumSectionSubsections(sectionId: string): PremiumSectionSubsection[] {
+  const ctx = getExtensionContext()
+  return enabledModules(ctx)
+    .flatMap((m) => (m.sectionSubsections ? m.sectionSubsections(ctx) : []))
+    .filter((s) => s.sectionId === sectionId)
+    .filter((s) => (s.isVisible ? s.isVisible(ctx) : true))
 }
 
 /** §3.3 Premium global components for a slot (banners/fabs/modals), filtered and sorted. */

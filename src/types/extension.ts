@@ -86,6 +86,32 @@ export interface PremiumDrawerSection {
 }
 
 /**
+ * §3.11 A view a premium module adds inside a frontend-automation section
+ * (`available_automations.sections`): the drawer lists it under that section, and the view is
+ * served at `/configuration/section/{sectionId}/{path}`. A section without tables is not in the
+ * drawer, so neither are its views.
+ */
+export interface PremiumSectionSubsection {
+  /** Id of the section in the schema (`available_automations.sections`). */
+  sectionId: string
+  /** URL segment of the view. */
+  path: string
+  /** i18n key of the drawer label. */
+  titleKey: string
+  icon: string
+  /** Lazy import of the view. */
+  component: () => Promise<unknown>
+  /** Listed before the section's tables; otherwise after them. */
+  beforeTables?: boolean
+  /** Shown (drawer and view) only to users with one of these role names. */
+  roles?: string[]
+  /** Shown (drawer and view) only while the session works on one of these DAGs. */
+  schemas?: string[]
+  /** Reactive gating on top of `roles` and `schemas`; if omitted, visible. */
+  isVisible?: (ctx: ExtensionContext) => boolean
+}
+
+/**
  * §3.9 Master-data configuration contributed by the premium frontend-automation feature:
  * configurable tables (`config`) + drawer sections/groups (sorted by `order`).
  * The core injects it into `configurations.masterData` during `setConfigurations`; without a
@@ -243,6 +269,11 @@ export interface PremiumModule {
   routes?: PremiumRoute[] | ((ctx: ExtensionContext) => PremiumRoute[])
   /** §3.2 Drawer entries. */
   drawerSections?: (ctx: ExtensionContext) => PremiumDrawerSection[]
+  /**
+   * §3.11 Views inside frontend-automation sections. They come before the app's own
+   * (`frontendAutomationSectionSubsections`) in the same section.
+   */
+  sectionSubsections?: (ctx: ExtensionContext) => PremiumSectionSubsection[]
   /** §3.3 Global components (banners/fabs/modals). */
   globalComponents?: PremiumGlobalComponent[]
   /** §3.4 i18n messages per language. */

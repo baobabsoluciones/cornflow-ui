@@ -4,10 +4,10 @@
  * After `setActiveSchema` the user stays on the current route when the new DAG has it, and goes
  * to the default view (the new DAG's `defaultView`) otherwise.
  */
-import appConfig from '@/app/config'
 import type { TableSchema } from '@cornflow-ui/core/config/views'
 import { getNavigationItemsFromConfig } from '@cornflow-ui/core/services/FrontendAutomationService'
 import { isOnInstanceDependentRoute } from '@cornflow-ui/core/utils/instanceDependentRoutes'
+import { findSectionSubsection } from '@cornflow-ui/core/utils/sectionSubsections'
 import {
   isEntryVisibleFor,
   type NavigationGating,
@@ -47,8 +47,7 @@ function isSubsectionAvailable(
   const sectionHasTables = Object.values(masterData).some(
     (table) => (table as { section?: string | null })?.section === sectionId,
   )
-  const def = appConfig.getFrontendAutomationSubsectionDef(sectionId, subsectionKey)
-  return sectionHasTables && def !== null && isEntryVisibleFor(def, viewer)
+  return sectionHasTables && findSectionSubsection(sectionId, subsectionKey, viewer) !== null
 }
 
 /**

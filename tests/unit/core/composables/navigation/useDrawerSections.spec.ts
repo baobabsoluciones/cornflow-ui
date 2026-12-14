@@ -3,9 +3,10 @@ import { defineComponent, h } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 
-const { store, appConfig, forbiddenViews, premiumSections } = vi.hoisted(() => ({
+const { store, appConfig, forbiddenViews, premiumSections, premiumSubsections } = vi.hoisted(() => ({
   store: {} as Record<string, any>,
   premiumSections: [] as any[],
+  premiumSubsections: [] as any[],
   forbiddenViews: [] as string[],
   appConfig: {
     getCore: vi.fn(),
@@ -15,7 +16,11 @@ const { store, appConfig, forbiddenViews, premiumSections } = vi.hoisted(() => (
 }))
 
 vi.mock('@cornflow-ui/core/stores/general', () => ({ useGeneralStore: () => store }))
-vi.mock('@cornflow-ui/core/plugins/extensions', () => ({ getPremiumDrawerSections: () => premiumSections }))
+vi.mock('@cornflow-ui/core/plugins/extensions', () => ({
+  getPremiumDrawerSections: () => premiumSections,
+  getPremiumSectionSubsections: (sectionId: string) =>
+    premiumSubsections.filter((s) => s.sectionId === sectionId),
+}))
 vi.mock('@/app/config', () => ({ default: appConfig }))
 vi.mock('@/app/rolesConfig', () => ({
   isViewAllowed: (_roles: string[], view: string) => !forbiddenViews.includes(view),
@@ -30,6 +35,7 @@ const user = { username: 'planner', email: 'p@example.com', roles: [] as { name:
 
 function resetStore() {
   premiumSections.length = 0
+  premiumSubsections.length = 0
   Object.assign(store, {
     getUser: { ...user },
     getSchemaName: 'planning_dag',
@@ -223,6 +229,39 @@ describe('useDrawerSections', () => {
     expect(destinations).toContain('/configuration/section/pricing/planning-board')
     expect(destinations).not.toContain('/configuration/section/pricing/stock-board')
     expect(destinations).not.toContain('/configuration/section/pricing/admin-board')
+  })
+
+  test('a section lists the views before its tables first, then its tables, then the views after them', () => {
+    store.masterDataSections = [{ id: 'plans', title: 'Plans', order: 1 }]
+    store.getConfigurations = {
+      masterData: {
+        shifts: { title: 'Shifts', group: null, section: 'plans', order: 0 },
+        crews: { title: 'Crews', group: null, section: 'plans', order: 1 },
+      },
+    }
+    const view = { titleKey: 'view', icon: 'mdi-view', component: vi.fn() }
+    premiumSubsections.push(
+      { ...view, sectionId: 'plans', path: 'history', beforeTables: true },
+      { ...view, sectionId: 'other', path: 'elsewhere', beforeTables: true },
+    )
+    appConfig.getFrontendAutomationSectionSubsections.mockImplementation((sectionId: string) =>
+      sectionId === 'plans'
+        ? [
+            { ...view, path: 'notes' },
+            { ...view, path: 'dashboard', beforeTables: true },
+          ]
+        : [],
+    )
+
+    const plans = setup().sections.value.find((s) => s.key === 'master-data-plans')!
+
+    expect(plans.subPages!.map((p) => p.to)).toEqual([
+      '/configuration/section/plans/history',
+      '/configuration/section/plans/dashboard',
+      '/configuration/shifts',
+      '/configuration/crews',
+      '/configuration/section/plans/notes',
+    ])
   })
 })
 

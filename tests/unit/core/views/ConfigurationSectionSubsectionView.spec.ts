@@ -13,10 +13,10 @@ vi.mock('vue-router', () => ({
   useRoute: vi.fn(() => mockRoute),
 }))
 
-const mockGetSubsectionDef = vi.hoisted(() => vi.fn((): unknown => null))
+const mockGetSubsections = vi.hoisted(() => vi.fn((): unknown[] => []))
 vi.mock('@cornflow-ui/core/app/config', () => ({
   default: {
-    getFrontendAutomationSubsectionDef: mockGetSubsectionDef,
+    getFrontendAutomationSectionSubsections: mockGetSubsections,
   },
 }))
 
@@ -77,7 +77,7 @@ const createWrapper = (
 describe('ConfigurationSectionSubsectionView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockGetSubsectionDef.mockReturnValue(null)
+    mockGetSubsections.mockReturnValue([])
     mockStore.getSchemaName = 'planning_dag'
     mockStore.getUser = { roles: [{ name: 'planner' }] }
   })
@@ -119,7 +119,7 @@ describe('ConfigurationSectionSubsectionView', () => {
 
   describe('Gating', () => {
     test('shows a sub-section without gating', async () => {
-      mockGetSubsectionDef.mockReturnValue(subsectionDef())
+      mockGetSubsections.mockReturnValue([subsectionDef()])
       const { wrapper } = createWrapper()
       await flushPromises()
 
@@ -127,7 +127,7 @@ describe('ConfigurationSectionSubsectionView', () => {
     })
 
     test('shows not found for a sub-section of another DAG', async () => {
-      mockGetSubsectionDef.mockReturnValue(subsectionDef({ schemas: ['stock_dag'] }))
+      mockGetSubsections.mockReturnValue([subsectionDef({ schemas: ['stock_dag'] })])
       const { wrapper } = createWrapper()
       await flushPromises()
 
@@ -135,7 +135,7 @@ describe('ConfigurationSectionSubsectionView', () => {
     })
 
     test('shows not found for a sub-section of other roles', async () => {
-      mockGetSubsectionDef.mockReturnValue(subsectionDef({ roles: ['admin'] }))
+      mockGetSubsections.mockReturnValue([subsectionDef({ roles: ['admin'] })])
       const { wrapper } = createWrapper()
       await flushPromises()
 
@@ -143,7 +143,7 @@ describe('ConfigurationSectionSubsectionView', () => {
     })
 
     test('follows a DAG switch', async () => {
-      mockGetSubsectionDef.mockReturnValue(subsectionDef({ schemas: ['planning_dag'] }))
+      mockGetSubsections.mockReturnValue([subsectionDef({ schemas: ['planning_dag'] })])
       const { wrapper } = createWrapper()
       await flushPromises()
       expect(wrapper.find('.pa-4').exists()).toBe(false)

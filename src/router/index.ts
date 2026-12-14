@@ -148,9 +148,9 @@ const getRoleNames = async (): Promise<string[]> => {
 // 3. Fall back to the first allowed view from the priority list
 const resolveDefaultView = (roleNames: string[]): string => {
   const configuredDefault = getDefaultView()
-  if (isViewAllowed(roleNames, configuredDefault)) return `/${configuredDefault}`
+  if (isViewAllowed(roleNames, routeViewId(configuredDefault))) return `/${configuredDefault}`
   const roleDefault = getRoleDefaultView(roleNames)
-  if (roleDefault && isViewAllowed(roleNames, roleDefault)) return `/${roleDefault}`
+  if (roleDefault && isViewAllowed(roleNames, routeViewId(roleDefault))) return `/${roleDefault}`
   return `/${getFirstAllowedView(roleNames)}`
 }
 
