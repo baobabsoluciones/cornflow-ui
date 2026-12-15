@@ -170,9 +170,13 @@ export type PremiumLocaleMessages = Record<string /* lang */, Record<string, unk
  * (`HistoryExecution`):
  * - `row-tags`: after the tags of an execution in the list (inside the row's button: no
  *   interactive content);
+ * - `row-actions`: after the actions at hand on a row of the list (load, Excel, mark as current
+ *   plan), as icon buttons;
  * - `detail-tags`: after the tags of the selected execution, in its detail;
  * - `detail-actions`: the quick actions next to the name of the selected execution, before
- *   "delete".
+ *   "delete";
+ * - `detail-main-actions`: after the main actions of the selected execution (load, Excel, mark as
+ *   current plan), as buttons with text.
  */
 export type PremiumView =
   | 'section-view'

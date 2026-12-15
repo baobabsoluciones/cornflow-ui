@@ -1,8 +1,9 @@
 <!--
-  ExecutionDetailHeader: the top of an execution's detail: the name with its quick actions (mark as
-  current plan, the ones premium modules add in `detail-actions`, delete), its tags (with the ones
-  of `detail-tags`) and description, the execution and solution states with their
-  explanation, the server's message when it failed, and the main actions (load, download Excel).
+  ExecutionDetailHeader: the top of an execution's detail: the name with its quick actions (the ones
+  premium modules add in `detail-actions`, delete), its tags (with the ones of `detail-tags`) and
+  description, the execution and solution states with their explanation, the server's message when
+  it failed, and the main actions (load, download Excel, mark as current plan and the ones premium
+  modules add in `detail-main-actions`).
 -->
 <template>
   <div class="execution-detail-header">
@@ -18,17 +19,6 @@
 
     <div class="execution-detail-header__title-row">
       <h2 class="execution-detail-header__name">{{ execution.name }}</h2>
-      <CoreButton
-        v-if="canSetCurrentPlan"
-        variant="icon"
-        size="small"
-        tone="neutral"
-        icon="mdi-star-outline"
-        :aria-label="$t('latestPlan.actions.setAsCurrent')"
-        :title="$t('latestPlan.actions.setAsCurrent')"
-        data-testid="history-detail-set-current"
-        @click="emit('set-current-plan')"
-      />
       <PremiumViewZone
         view="execution-history"
         zone="detail-actions"
@@ -124,6 +114,19 @@
         :loading-text="$t('versionHistory.detail.downloading')"
         data-testid="history-detail-excel"
         @click="emit('excel')"
+      />
+      <CoreButton
+        v-if="canSetCurrentPlan"
+        variant="outlined"
+        icon="mdi-star-outline"
+        :text="$t('latestPlan.actions.setAsCurrent')"
+        data-testid="history-detail-set-current"
+        @click="emit('set-current-plan')"
+      />
+      <PremiumViewZone
+        view="execution-history"
+        zone="detail-main-actions"
+        :props="{ execution }"
       />
     </div>
   </div>

@@ -277,18 +277,21 @@ the view `execution-history`. Each component of a zone gets the execution as its
 (`HistoryExecution`, see `useExecutionDetails.ts`) plus the slot's own `props`, and decides by
 itself whether it shows for that execution:
 
-| Zone             | Where                                                              |
-| ---------------- | ------------------------------------------------------------------ |
-| `row-tags`       | A row of the list, after its tags. Inside the row's button: tags only, nothing interactive |
-| `detail-tags`    | The detail, after the tags of the selected execution               |
-| `detail-actions` | The detail, the quick actions next to the name, before delete      |
+| Zone                  | Where                                                              |
+| --------------------- | ------------------------------------------------------------------ |
+| `row-tags`            | A row of the list, after its tags. Inside the row's button: tags only, nothing interactive |
+| `row-actions`         | A row of the list, after its actions (load, Excel, mark as current plan): icon buttons |
+| `detail-tags`         | The detail, after the tags of the selected execution               |
+| `detail-actions`      | The detail, the quick actions next to the name, before delete      |
+| `detail-main-actions` | The detail, after its main actions (load, Excel, mark as current plan): buttons with text |
 
 ```ts
 const myModule: PremiumModule = {
   id: 'my-module',
   viewSlots: [
     { view: 'execution-history', zone: 'row-tags', component: MyTag, props: { size: 'small' } },
-    { view: 'execution-history', zone: 'detail-actions', component: MyAction },
+    { view: 'execution-history', zone: 'detail-main-actions', component: MyAction },
+    { view: 'execution-history', zone: 'row-actions', component: MyAction, props: { compact: true } },
   ],
 }
 ```
