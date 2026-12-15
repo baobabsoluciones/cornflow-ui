@@ -40,6 +40,18 @@ export function fromUrlFriendly(urlText: string, config: TableSchema): string {
   return urlText
 }
 
+/** Whether the drawer and the group pages list a table: all but those declared `visible: false`. */
+export function isTableListed(table: { visible?: boolean } | null | undefined): boolean {
+  return table?.visible !== false
+}
+
+/** The tables of `config` the drawer and the group pages list. */
+export function listedTables(config: TableSchema): TableSchema {
+  return Object.fromEntries(
+    Object.entries(config).filter(([, table]) => isTableListed(table)),
+  )
+}
+
 // Helper function to get groups from configuration
 export function getGroupsFromConfig(config: TableSchema): {
   [group: string]: Array<{ key: string; title: string; to: string }>
@@ -48,7 +60,7 @@ export function getGroupsFromConfig(config: TableSchema): {
     [group: string]: Array<{ key: string; title: string; to: string }>
   } = {}
 
-  Object.entries(config).forEach(([key, value]) => {
+  Object.entries(listedTables(config)).forEach(([key, value]) => {
     const group = value.group
     // Use raw _groupKey when present so keys match schema group ids (for ordering)
     const groupKey = value._groupKey ?? (group === null ? 'null' : group)
@@ -327,12 +339,13 @@ export function getMasterDataNavigationWithSections(
     return []
   }
 
+  const listed = listedTables(config)
   const result: MasterDataSectionNav[] = []
 
   for (const section of sections) {
     const sectionId = section.id
     const filteredConfig: TableSchema = {}
-    Object.entries(config).forEach(([key, value]) => {
+    Object.entries(listed).forEach(([key, value]) => {
       if (value.section === sectionId) {
         filteredConfig[key] = value
       }
@@ -357,7 +370,7 @@ export function getMasterDataNavigationWithSections(
 
   // Tables with no section go in a final block (handled by caller with default "Master data" title)
   const noSectionConfig: TableSchema = {}
-  Object.entries(config).forEach(([key, value]) => {
+  Object.entries(listed).forEach(([key, value]) => {
     const section = value.section
     if (section === undefined || section === null) {
       noSectionConfig[key] = value

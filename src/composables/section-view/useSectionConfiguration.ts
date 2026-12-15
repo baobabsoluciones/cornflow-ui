@@ -16,6 +16,8 @@ export interface TableConfig {
   title: string
   icon?: string
   group?: string | null
+  /** `false` for a table the drawer and the group pages do not list. */
+  visible?: boolean
   [key: string]: any
 }
 
