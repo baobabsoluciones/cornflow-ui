@@ -148,6 +148,26 @@ describe('ExecutionListItem', () => {
     expect(wrapper.emitted('excel')).toHaveLength(1)
   })
 
+  test('offers to mark it as the current plan only when it applies', async () => {
+    const candidate = mount(ExecutionListItem, {
+      props: { execution: execution(), canSetCurrentPlan: true },
+      global,
+    })
+    await candidate
+      .find('[data-testid="history-row-set-current"]')
+      .trigger('click')
+    expect(candidate.emitted('set-current-plan')).toHaveLength(1)
+    expect(candidate.emitted('select')).toBeUndefined()
+
+    const other = mount(ExecutionListItem, {
+      props: { execution: execution() },
+      global,
+    })
+    expect(
+      other.find('[data-testid="history-row-set-current"]').exists(),
+    ).toBe(false)
+  })
+
   test('keeps the actions in sight while one of them runs', () => {
     const wrapper = mount(ExecutionListItem, {
       props: { execution: execution(), loading: true },
@@ -193,8 +213,12 @@ describe('ExecutionDetailHeader', () => {
       global,
     })
     expect(
-      candidate.find('[data-testid="history-detail-set-current"]').exists(),
-    ).toBe(true)
+      candidate
+        .find(
+          '.execution-detail-header__actions [data-testid="history-detail-set-current"]',
+        )
+        .text(),
+    ).toBe('Mark as current plan')
 
     const current = mount(ExecutionDetailHeader, {
       props: { execution: execution(), currentPlan: true },
@@ -259,12 +283,14 @@ describe('premium zones of the history', () => {
       { view: 'execution-history', zone: 'row-tags', component: ModuleTag, props: { tone: 'info' } },
       { view: 'execution-history', zone: 'detail-tags', component: ModuleTag },
       { view: 'execution-history', zone: 'detail-actions', component: ModuleAction },
+      { view: 'execution-history', zone: 'detail-main-actions', component: ModuleAction },
+      { view: 'execution-history', zone: 'row-actions', component: ModuleAction },
     ],
   }
 
   afterEach(() => registerPremiumModules([]))
 
-  test('a row shows the tags a module adds, with the execution', () => {
+  test('a row shows the tags and the actions a module adds, with the execution', () => {
     registerPremiumModules([moduleWithZones])
     const wrapper = mount(ExecutionListItem, {
       props: { execution: execution() },
@@ -273,6 +299,9 @@ describe('premium zones of the history', () => {
     const tag = wrapper.find('.execution-row__line .module-tag')
     expect(tag.text()).toBe('Tag of Plan week 43')
     expect(tag.attributes('data-tone')).toBe('info')
+    expect(wrapper.find('.execution-row__actions .module-action').exists()).toBe(
+      true,
+    )
   })
 
   test('the detail shows the tags and the actions a module adds', () => {
@@ -286,6 +315,9 @@ describe('premium zones of the history', () => {
     )
     expect(
       wrapper.find('.execution-detail-header__title-row .module-action').exists(),
+    ).toBe(true)
+    expect(
+      wrapper.find('.execution-detail-header__actions .module-action').exists(),
     ).toBe(true)
   })
 

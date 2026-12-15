@@ -1,5 +1,17 @@
 # Changelog
 
+## [4.3.6] - 15-12-2026
+
+### Added
+- **Premium modules add actions to the main actions of the execution history**  
+  - New zones of the view `execution-history`: `detail-main-actions`, after "Load execution" and "Download Excel" in the detail, as buttons with text; and `row-actions`, after the actions at hand on a row of the list, as icon buttons
+  *Contributors:* [@HelenaCA](#)  
+
+### Changed
+- **"Mark as current plan" sits with the main actions of the execution history**  
+  - In the detail, it is a button with text next to "Load execution" and "Download Excel"; on a row of the list, an icon next to loading it and downloading its Excel
+  *Contributors:* [@HelenaCA](#)  
+
 ## [4.3.5] - 15-12-2026
 
 ### Added

@@ -1,8 +1,8 @@
 <!--
   ExecutionListItem: one execution in the history list. First line: state icon, name, its "current
   plan" and "replanning" tags and the ones premium modules add (`row-tags`), description and time. Second line: solution state · user · solver ·
-  duration. Loading it and downloading its Excel are at hand on the row (on hover, or always with
-  `actionsAlways`).
+  duration. Loading it, downloading its Excel, marking it as current plan and the actions premium
+  modules add (`row-actions`) are at hand on the row (on hover, or always with `actionsAlways`).
 -->
 <template>
   <div
@@ -103,6 +103,21 @@
         data-testid="history-row-excel"
         @click="emit('excel')"
       />
+      <CoreButton
+        v-if="canSetCurrentPlan"
+        variant="icon"
+        size="small"
+        icon="mdi-star-outline"
+        :aria-label="$t('latestPlan.actions.setAsCurrent')"
+        :title="$t('latestPlan.actions.setAsCurrent')"
+        data-testid="history-row-set-current"
+        @click="emit('set-current-plan')"
+      />
+      <PremiumViewZone
+        view="execution-history"
+        zone="row-actions"
+        :props="{ execution }"
+      />
     </div>
   </div>
 </template>
@@ -129,6 +144,8 @@ const props = withDefaults(
     execution: HistoryExecution
     selected?: boolean
     currentPlan?: boolean
+    /** The "mark as current plan" action applies (feature on, execution finished, not current). */
+    canSetCurrentPlan?: boolean
     loading?: boolean
     downloading?: boolean
     /** Shows the row actions without hovering (narrow screens, touch). */
@@ -139,6 +156,7 @@ const props = withDefaults(
   {
     selected: false,
     currentPlan: false,
+    canSetCurrentPlan: false,
     loading: false,
     downloading: false,
     actionsAlways: false,
@@ -146,7 +164,12 @@ const props = withDefaults(
   },
 )
 
-const emit = defineEmits<{ select: []; load: []; excel: [] }>()
+const emit = defineEmits<{
+  select: []
+  load: []
+  excel: []
+  'set-current-plan': []
+}>()
 
 const generalStore = useGeneralStore()
 

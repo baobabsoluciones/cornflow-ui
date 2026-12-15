@@ -28,6 +28,7 @@
             :execution="execution"
             :selected="execution.id === selectedId"
             :current-plan="isCurrentPlan(execution.id)"
+            :can-set-current-plan="canSetCurrentPlan(execution)"
             :loading="loadingIds.has(execution.id)"
             :downloading="downloadingIds.has(execution.id)"
             :actions-always="actionsAlways"
@@ -35,6 +36,7 @@
             @select="emit('select', execution.id)"
             @load="emit('load', execution)"
             @excel="emit('excel', execution)"
+            @set-current-plan="emit('set-current-plan', execution)"
           />
         </template>
         <ExecutionPreview :execution="execution" :now="now" />
@@ -62,6 +64,8 @@ withDefaults(
     groups: ExecutionDay[]
     selectedId?: string | null
     isCurrentPlan?: (id: string) => boolean
+    /** Whether an execution can be marked as current plan. */
+    canSetCurrentPlan?: (execution: HistoryExecution) => boolean
     loadingIds?: Set<string>
     downloadingIds?: Set<string>
     actionsAlways?: boolean
@@ -73,6 +77,7 @@ withDefaults(
   {
     selectedId: null,
     isCurrentPlan: () => false,
+    canSetCurrentPlan: () => false,
     loadingIds: () => new Set<string>(),
     downloadingIds: () => new Set<string>(),
     actionsAlways: false,
@@ -85,6 +90,7 @@ const emit = defineEmits<{
   select: [id: string]
   load: [execution: HistoryExecution]
   excel: [execution: HistoryExecution]
+  'set-current-plan': [execution: HistoryExecution]
 }>()
 </script>
 

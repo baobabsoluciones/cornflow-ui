@@ -142,6 +142,7 @@
               :groups="executionDays"
               :selected-id="selectedExecutionId"
               :is-current-plan="isLatestPlan"
+              :can-set-current-plan="canSetCurrentPlan"
               :loading-ids="loadingExecutions"
               :downloading-ids="downloadingExecutions"
               :actions-always="narrow || rowActionsShown"
@@ -150,6 +151,7 @@
               @select="selectExecution"
               @load="loadExecution"
               @excel="downloadExcel"
+              @set-current-plan="openSetLatestPlan"
             />
           </template>
         </div>
