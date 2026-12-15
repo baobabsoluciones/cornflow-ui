@@ -18,10 +18,8 @@ const subsections = vi.hoisted(() => ({
 vi.mock('@/app/config', () => ({
   default: {
     getInstanceDependentAppRoutePrefixes: () => ['/execution-report'],
-    getFrontendAutomationSubsectionDef: (sectionId: string, path: string) =>
-      (subsections as Record<string, Array<{ path: string }>>)[sectionId]?.find(
-        (def) => def.path === path,
-      ) ?? null,
+    getFrontendAutomationSectionSubsections: (sectionId: string) =>
+      (subsections as Record<string, Array<{ path: string }>>)[sectionId] ?? [],
   },
 }))
 

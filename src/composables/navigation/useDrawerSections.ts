@@ -29,6 +29,10 @@ import { resolveTitleWithLocale } from '@cornflow-ui/core/utils/i18nUtils'
 import { useSectionTitles } from '@cornflow-ui/core/composables/useSectionTitles'
 import { getPremiumDrawerSections } from '@cornflow-ui/core/plugins/extensions'
 import { isEntryVisibleFor } from '@cornflow-ui/core/utils/navigationGating'
+import {
+  getSectionSubsections,
+  type SectionSubsection,
+} from '@cornflow-ui/core/utils/sectionSubsections'
 
 /** A page of the menu; it may hold pages of its own (master data groups). */
 export interface DrawerPage {
@@ -161,19 +165,18 @@ export function useDrawerSections() {
       ]
     }
     return blocks.map((block: any, index: number): DrawerSection => {
-      const subPages = [...(block.subPages || [])]
-      if (block.sectionId) {
-        appConfig
-          .getFrontendAutomationSectionSubsections(block.sectionId)
-          .filter((def: any) => isEntryVisibleFor(def, viewer.value))
-          .forEach((def: any) =>
-            subPages.push({
-              title: t(def.titleKey),
-              icon: def.icon,
-              to: `/configuration/section/${block.sectionId}/${def.path}`,
-            }),
-          )
-      }
+      const tables: DrawerPage[] = block.subPages || []
+      const views = block.sectionId ? getSectionSubsections(block.sectionId, viewer.value) : []
+      const toPage = (def: SectionSubsection): DrawerPage => ({
+        title: t(def.titleKey),
+        icon: def.icon,
+        to: `/configuration/section/${block.sectionId}/${def.path}`,
+      })
+      const subPages = [
+        ...views.filter((def) => def.beforeTables).map(toPage),
+        ...tables,
+        ...views.filter((def) => !def.beforeTables).map(toPage),
+      ]
       return linkToOnlyPage({
         key: `master-data-${block.sectionId ?? index}`,
         scope: 'general' as const,

@@ -93,6 +93,8 @@ export interface FrontendAutomationSubsectionDef {
   roles?: string[]
   /** Shown (drawer and view) only while the session works on one of these DAGs. */
   schemas?: string[]
+  /** Listed before the section's tables in the drawer; otherwise after them. */
+  beforeTables?: boolean
 }
 
 function normalizeAppSectionPath(path: string | undefined): string | undefined {
@@ -308,7 +310,9 @@ const createAppConfig = () => ({
       schemaLabels: {} as Record<string, string>,
 
       /**
-       * Default landing view after login (route path segment, e.g. 'history-execution').
+       * Default landing view after login: a route path without the leading slash, e.g.
+       * 'history-execution', or 'configuration/section/{sectionId}/{path}' for a view inside a
+       * frontend-automation section. Role gating reads its first segment.
        * If the user's role forbids this view, the role's own `defaultView` (from rolesConfig) is used,
        * or the first allowed view from the priority list as ultimate fallback.
        */
@@ -784,15 +788,6 @@ class Config {
   ): FrontendAutomationSubsectionDef[] {
     const map = this.ensureConfig().frontendAutomationSectionSubsections ?? {}
     return map[sectionId] ?? []
-  }
-
-  /** Get a single subsection def by section id and path segment. Used by the subsection wrapper view. */
-  getFrontendAutomationSubsectionDef(
-    sectionId: string,
-    subsectionPath: string,
-  ): FrontendAutomationSubsectionDef | null {
-    const list = this.getFrontendAutomationSectionSubsections(sectionId)
-    return list.find((def) => def.path === subsectionPath) ?? null
   }
 
   getHelpMenuFiles(): HelpMenuDownloadableFile[] {
