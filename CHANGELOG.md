@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [4.3.7] - 15-12-2026
 
 ### Added
 - **Frontend-automation tables kept out of the menu**  
