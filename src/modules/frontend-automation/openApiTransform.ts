@@ -79,6 +79,7 @@ const NON_OPERATION_KEYS = new Set([
   'section',
   'schemas',
   'model_table_name',
+  'visible',
   '_groupKey',
   '_originalGroup',
   '_originalTitle',
@@ -145,6 +146,7 @@ export function transformOpenApiToTableConfig(
       // `!= null`: a backend sending `"schemas": null` means "no restriction", same as
       // omitting the key. Keeping the null would break the schema visibility filters.
       ...(tableInfo.schemas != null && { schemas: tableInfo.schemas }),
+      ...(tableInfo.visible === false && { visible: false }),
       ...(tableInfo.model_table_name != null &&
         String(tableInfo.model_table_name).trim() !== '' && {
           model_table_name: tableInfo.model_table_name,

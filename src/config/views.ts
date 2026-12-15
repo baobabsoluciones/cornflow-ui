@@ -19,6 +19,12 @@ export interface TableConfig {
   schemas?: string[]
   /** Display order (lower first). Tables within a section or group are sorted by this value. */
   order?: number
+  /**
+   * `false` when the backend declares the table with `"visible": false`: it stays in the
+   * configuration (other tables, filters and matching can use it) but the drawer and the group
+   * pages do not list it.
+   */
+  visible?: boolean
   /** Raw group id from schema (for ordering); group is the resolved title. */
   _groupKey?: string
   /** Set when the table config is generated from `solution.rawKpis` (KPI display mode). */

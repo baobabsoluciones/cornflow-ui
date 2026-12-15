@@ -960,6 +960,30 @@ frontendAutomationSectionSubsections: {
 
 Add the corresponding keys (e.g. `operations.dashboardTitle`) in `src/app/plugins/locales/` (en, es, fr) and create the view component in `src/app/views/`.
 
+#### Tables kept out of the menu
+
+A table declared with `"visible": false` stays in the master-data configuration, so the app and
+other tables can still use it (lookups, filters, master-table matching, its `model_table_name`),
+but the drawer does not list it, nor does the page of its group show it as a tab. Omitting
+`visible`, or `"visible": true`, lists the table as usual.
+
+```json
+{
+  "available_automations": {
+    "tables": {
+      "cards": {
+        "group": "staff",
+        "title": { "en": "Cards", "es": "Tarjetas" },
+        "visible": false,
+        "get_list": { "url": "/table/cards/", "http_method": "GET" }
+      }
+    }
+  }
+}
+```
+
+A section whose tables are all hidden is not listed either.
+
 #### Multi-schema access control
 
 Tables can be restricted to users who have access to specific schemas (DAGs). This is controlled by the optional `schemas` property in the table configuration.

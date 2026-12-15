@@ -7,6 +7,7 @@ import {
   toUrlFriendly,
   getMasterDataTableRankByDrawerHierarchy,
   normalizeTableKeyForHierarchyMatch,
+  isTableListed,
 } from '@cornflow-ui/core/services/FrontendAutomationService'
 import { useGeneralStore } from '@cornflow-ui/core/stores/general'
 import { resolveTitle } from '@cornflow-ui/core/utils/i18nUtils'
@@ -89,6 +90,7 @@ export function useGroupTables(currentConfiguration: any, sectionType: any) {
     const matchingEntries: Array<[string, TableConfig]> = []
     Object.entries(currentConfiguration.value).forEach(([key, config]) => {
       const tableConfig = config as TableConfig
+      if (!isTableListed(tableConfig)) return
       const configGroup =
         tableConfig.group === null ? 'null' : tableConfig.group
       const matchesByTitle = configGroup === name

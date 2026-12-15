@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- **Frontend-automation tables kept out of the menu**  
+  - A table declared with `"visible": false` stays in the master-data configuration, but the drawer does not list it and the page of its group does not show it as a tab; a section whose tables are all hidden is not listed either
+  *Contributors:* [@HelenaCA](#)  
+
 ## [4.3.6] - 15-12-2026
 
 ### Added

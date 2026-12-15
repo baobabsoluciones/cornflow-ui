@@ -232,6 +232,32 @@ describe('transformOpenApiToTableConfig', () => {
     expect('schemas' in config.nullSchemas).toBe(false)
     expect(config.withSchemas.schemas).toEqual(['dagA'])
   })
+  test('keeps "visible": false on the table, and nothing when the table is visible', () => {
+    const openApiSchema = {
+      available_automations: {
+        tables: {
+          hidden: {
+            title: { en: 'Hidden' },
+            group: null,
+            visible: false,
+            get_list: { url: '/hidden/', http_method: 'GET' },
+          },
+          shown: {
+            title: { en: 'Shown' },
+            group: null,
+            visible: true,
+            get_list: { url: '/shown/', http_method: 'GET' },
+          },
+        },
+      },
+      definitions: {},
+      paths: {},
+    }
+    const { config } = transformOpenApiToTableConfig(openApiSchema, 'en')
+    expect(config.hidden.visible).toBe(false)
+    expect(config.hidden.get_list.url).toBe('/hidden/')
+    expect('visible' in config.shown).toBe(false)
+  })
   test('handles tables-only available_automations (no groups/sections)', () => {
     const openApiSchema = {
       available_automations: {

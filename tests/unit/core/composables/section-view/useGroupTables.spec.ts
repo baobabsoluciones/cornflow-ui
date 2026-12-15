@@ -30,7 +30,8 @@ vi.mock('@cornflow-ui/core/stores/general', () => ({
 }))
 
 // FrontendAutomationService helpers — predictable transforms
-vi.mock('@cornflow-ui/core/services/FrontendAutomationService', () => ({
+vi.mock('@cornflow-ui/core/services/FrontendAutomationService', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   fromUrlFriendly: vi.fn((key: string) => key.replace(/-/g, '_')),
   toUrlFriendly: vi.fn((key: string) => String(key).replace(/_/g, '-')),
   getMasterDataTableRankByDrawerHierarchy: vi.fn(
@@ -99,6 +100,17 @@ describe('useGroupTables', () => {
     expect(api.isGroupView.value).toBe(true)
     // sorted by order: table_b (1) before table_a (2)
     expect(Object.keys(api.groupTables.value)).toEqual(['table_b', 'table_a'])
+  })
+
+  test('group view: a hidden table is not a tab of its group', async () => {
+    route.params = { groupName: 'demand' }
+    const config = {
+      table_a: { group: 'demand', order: 2 },
+      table_b: { group: 'demand', order: 1, visible: false },
+    }
+    const { api } = mountComposable(config)
+    await nextTick()
+    expect(Object.keys(api.groupTables.value)).toEqual(['table_a'])
   })
 
   test('group matched by _groupKey (url-friendly)', async () => {

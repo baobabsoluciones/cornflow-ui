@@ -8,6 +8,8 @@ import {
   getMasterDataTableRankByDrawerHierarchy,
   getInstanceTableKeysOrderedByMasterHierarchy,
   getMasterDataNavigationWithSections,
+  isTableListed,
+  listedTables,
   getGetListQueryParameters,
   getGlobalSearchQueryParameterName,
   filterTypeMatchesUiOperator,
@@ -129,6 +131,33 @@ describe('getGroupsFromConfig', () => {
 // ---------------------------------------------------------------------------
 // getNavigationItemsFromConfig
 // ---------------------------------------------------------------------------
+describe('listed tables', () => {
+  it('lists every table but those declared visible: false', () => {
+    expect(isTableListed({})).toBe(true)
+    expect(isTableListed({ visible: true })).toBe(true)
+    expect(isTableListed({ visible: false })).toBe(false)
+    expect(isTableListed(undefined)).toBe(true)
+
+    const config: any = {
+      a: { title: 'A', group: null },
+      b: { title: 'B', group: null, visible: false },
+    }
+    expect(Object.keys(listedTables(config))).toEqual(['a'])
+  })
+
+  it('the drawer leaves out the hidden tables, also inside a group', () => {
+    const config: any = {
+      a: { title: 'A', group: null },
+      b: { title: 'B', group: null, visible: false },
+      t1: { title: 'T1', group: 'Staff' },
+      t2: { title: 'T2', group: 'Staff', visible: false },
+    }
+    const items = getNavigationItemsFromConfig(config)
+    expect(items.map((i) => i.title)).toEqual(['A', 'Staff'])
+    expect(items[1].subPages!.map((p) => p.key)).toEqual(['t1'])
+  })
+})
+
 describe('getNavigationItemsFromConfig', () => {
   it('builds nav items for null group tables sorted by order', () => {
     const config: any = {
@@ -359,6 +388,20 @@ describe('getMasterDataNavigationWithSections', () => {
       { id: 'empty', title: 'Empty' },
     ])
     expect(result.map((r) => r.sectionId)).toEqual(['s1'])
+  })
+
+  it('leaves out the hidden tables, and a section with only hidden tables', () => {
+    const config: any = {
+      a: { title: 'A', group: null, section: 's1' },
+      b: { title: 'B', group: null, section: 's1', visible: false },
+      c: { title: 'C', group: null, section: 's2', visible: false },
+    }
+    const result = getMasterDataNavigationWithSections(config, [
+      { id: 's1', title: 'S1' },
+      { id: 's2', title: 'S2' },
+    ])
+    expect(result.map((r) => r.sectionId)).toEqual(['s1'])
+    expect(result[0].subPages.map((p) => p.title)).toEqual(['A'])
   })
 
   it('uses default icon when section icon missing', () => {
