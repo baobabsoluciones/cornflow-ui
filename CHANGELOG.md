@@ -1,5 +1,15 @@
 # Changelog
 
+## [4.3.5] - 15-12-2026
+
+### Added
+- **Premium modules add views inside frontend-automation sections**  
+  - A premium module declares `sectionSubsections(ctx)`: pages served at `/configuration/section/{sectionId}/{path}` inside a section of the frontend automation, with their own title, icon, component, `roles`, `schemas` and `isVisible`
+  - The app's own `frontendAutomationSectionSubsections` and the modules' are listed together, filtered by the user's roles and the active DAG. With `beforeTables`, a view is listed before the section's tables; otherwise after them
+  - `defaultView` (also per DAG in `core.schemaOverrides`) can be one of those views: the app opens on it once the user's roles and the frontend config are loaded, and the role permissions are checked against the first segment of the path
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #335
+
 ## [4.3.4] - 14-12-2026
 
 ### Added
