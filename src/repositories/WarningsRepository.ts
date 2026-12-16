@@ -1,7 +1,8 @@
 import client from '@cornflow-ui/core/api/Api'
 
 export interface Warning {
-  message: string
+  /** Plain text, or the text per language (`{ en, es, fr... }`). */
+  message: string | Record<string, string>
 }
 
 export default class WarningsRepository {
