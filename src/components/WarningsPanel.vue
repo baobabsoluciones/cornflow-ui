@@ -1,6 +1,7 @@
 <!--
   WarningsPanel: the bell under the help button, with `enableWarnings`. It is marked while the
-  store holds warnings, and opens them in a panel that can download them all.
+  store holds warnings, and opens them in a panel that can download them all. A message given per
+  language (`{ en, es, fr... }`) shows in the app's language.
 -->
 <template>
   <CorePopover v-model:open="open" side="left" align="start" :width="360">
@@ -32,7 +33,7 @@
       <p v-if="!hasWarnings" class="warnings-panel__empty">{{ t('warnings.noWarnings') }}</p>
       <ul v-else class="warnings-panel__list">
         <li v-for="(warning, index) in warnings" :key="index" class="warnings-panel__item" data-testid="warnings-item">
-          {{ warning.message }}
+          {{ getLocalizedMessage(warning.message, '') }}
         </li>
       </ul>
     </section>
@@ -45,8 +46,9 @@ import { useI18n } from 'vue-i18n'
 import CoreButton from '@cornflow-ui/core/components/core/CoreButton.vue'
 import CoreIcon from '@cornflow-ui/core/components/core/CoreIcon.vue'
 import CorePopover from '@cornflow-ui/core/components/core/CorePopover.vue'
-import WarningsRepository from '@cornflow-ui/core/repositories/WarningsRepository'
+import WarningsRepository, { type Warning } from '@cornflow-ui/core/repositories/WarningsRepository'
 import { useGeneralStore } from '@cornflow-ui/core/stores/general'
+import { getLocalizedMessage } from '@cornflow-ui/core/utils/i18nUtils'
 
 defineOptions({ name: 'WarningsPanel' })
 
@@ -57,7 +59,7 @@ const store = useGeneralStore()
 const open = ref(false)
 const downloading = ref(false)
 
-const warnings = computed<{ message: string }[]>(() => store.getWarnings)
+const warnings = computed<Warning[]>(() => store.getWarnings)
 const hasWarnings = computed(() => warnings.value.length > 0)
 
 /** Downloads every warning; a failed download leaves the panel as it was. */
