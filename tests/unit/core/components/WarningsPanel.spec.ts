@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 
 const store = vi.hoisted(() => ({
-  getWarnings: [] as Array<{ message: string }>,
+  getWarnings: [] as Array<{ message: string | Record<string, string> }>,
 }))
 
 const repoMock = vi.hoisted(() => ({
@@ -21,6 +21,7 @@ vi.mock('@cornflow-ui/core/repositories/WarningsRepository', () => ({
 }))
 
 import WarningsPanel from '@cornflow-ui/core/components/WarningsPanel.vue'
+import { currentLocale } from '@cornflow-ui/core/plugins/i18n'
 
 const i18n = createI18n({
   legacy: false,
@@ -39,6 +40,7 @@ const mountPanel = () =>
 describe('WarningsPanel', () => {
   beforeEach(() => {
     store.getWarnings = []
+    currentLocale.value = 'en'
     repoMock.downloadWarnings.mockReset().mockResolvedValue(undefined)
   })
 
@@ -59,6 +61,22 @@ describe('WarningsPanel', () => {
       'first',
       'second',
     ])
+  })
+
+  test('a message given per language shows in the app language, and follows it when it changes', async () => {
+    store.getWarnings = [{ message: { en: 'Two ports to map', es: 'Dos puertos por asociar' } }]
+    currentLocale.value = 'es'
+    const wrapper = mountPanel()
+    expect(wrapper.find('.warnings-panel__item').text()).toBe('Dos puertos por asociar')
+    currentLocale.value = 'en'
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.warnings-panel__item').text()).toBe('Two ports to map')
+  })
+
+  test('a message without the app language falls back to English', () => {
+    store.getWarnings = [{ message: { en: 'Two ports to map', es: 'Dos puertos por asociar' } }]
+    currentLocale.value = 'fr'
+    expect(mountPanel().find('.warnings-panel__item').text()).toBe('Two ports to map')
   })
 
   test('"Download all" asks the repository for them', async () => {

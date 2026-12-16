@@ -1,6 +1,13 @@
 # Changelog
 
-## [Unreleased]
+## [4.3.8] - 16-12-2026
+
+### Fixed
+- **Warnings given per language show in the app language**  
+  - A warning whose `message` is `{ en, es, fr... }` shows only the text in the app's language (English, or the first language available, when that one is missing) and follows the language selector; it no longer appears as raw JSON with every language
+  *Contributors:* [@HelenaCA](#)  
+
+## [4.3.7] - 15-12-2026
 
 ### Added
 - **Frontend-automation tables kept out of the menu**  
