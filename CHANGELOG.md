@@ -15,6 +15,11 @@
   - `CoreFilterBar`: the page's filters declared as data (`select`, `multi`, `dateRange` with presets, `segmented`, `search`), with "Reset" back to their defaults
   - `useDashboardFilters`: keeps the filters' values, filters rows held in the browser and can keep the filters in the URL
   *Contributors:* [@HelenaCA](#)  
+- **Calendar, date picker and Gantt**  
+  - `CoreDatePicker`: a field that opens a month calendar to pick a day or a period, with presets, days left out and marks; `CoreCalendarMonth` is that calendar on its own
+  - `CoreCalendar`: events by month or by week; whole days as bars across their days, the rest at their time, "+n more" that opens the week
+  - `CoreGantt`: rows on a timeline with their bars (progress, inner parts, warnings), points, markers, shaded ranges and the line of now; the scale follows the window or a switch, rows fold by group and only the rows in view are drawn
+  *Contributors:* [@HelenaCA](#)  
 
 ### Changed
 - **The charts follow the dark mode**  

@@ -1872,8 +1872,9 @@ take their look from the tokens, with the styles inside each component.
 
 ### Dashboard components
 
-The pieces a dashboard page is built from take the page's numbers (series, categories,
-thresholds) rather than chart options, and follow the app's colours and the dark mode:
+The pieces a dashboard page is built from take the page's data (series, categories,
+thresholds, events, bars) rather than chart options, and follow the app's colours and the dark
+mode:
 
 | Component | What it is |
 | --- | --- |
@@ -1884,6 +1885,9 @@ thresholds) rather than chart options, and follow the app's colours and the dark
 | `CoreHeatmap`, `CoreFigureGrid` | Values by row and column, shaded or as figures |
 | `CoreSparkline`, `CoreChartLegend` | A small trend line; a legend shared by several charts |
 | `CoreMap` | Places and routes on a map, one of them picked, with its detail |
+| `CoreCalendar` | Events by month or by week |
+| `CoreGantt` | Rows on a timeline with their bars, progress, inner parts, markers and the line of now |
+| `CoreDatePicker`, `CoreCalendarMonth` | A field to pick a day or a period; the month calendar it opens |
 | `CoreFilterBar`, `useDashboardFilters` | The page's filters declared as data, with their defaults, the rows they leave and the URL |
 | `CoreCard` | The block around a chart, with its loading, error and empty states |
 | `CoreChart`, `useChartTheme` | Any other ApexCharts chart, in the same colours |
