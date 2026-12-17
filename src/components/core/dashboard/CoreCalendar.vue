@@ -468,7 +468,27 @@ const weekColumns = computed(() =>
       start: item.startMs,
       end: Math.max(item.endMs, item.startMs + (MIN_BLOCK / props.hourHeight) * HOUR),
     }))
-    const { lanes, count } = assignLanes(spans)
+    // Events that overlap, one with the next, share the width between them; the rest keep it whole.
+    const lanes: number[] = []
+    const counts: number[] = []
+    let cluster: number[] = []
+    let clusterEnd = -Infinity
+    const closeCluster = () => {
+      const { lanes: clusterLanes, count } = assignLanes(cluster.map((index) => spans[index]))
+      cluster.forEach((index, position) => {
+        lanes[index] = clusterLanes[position]
+        counts[index] = count
+      })
+    }
+    spans.forEach((span, index) => {
+      if (span.start >= clusterEnd && cluster.length) {
+        closeCluster()
+        cluster = []
+      }
+      cluster.push(index)
+      clusterEnd = Math.max(clusterEnd, span.end)
+    })
+    if (cluster.length) closeCluster()
     const height = (props.dayEnd - props.dayStart) * props.hourHeight
     const offset = (ms: number) =>
       Math.min(height, Math.max(0, ((ms - dayStartMs) / HOUR - props.dayStart) * props.hourHeight))
@@ -478,8 +498,8 @@ const weekColumns = computed(() =>
         item,
         top,
         height: Math.max(MIN_BLOCK, offset(spans[index].end) - top),
-        left: (lanes[index] / count) * 100,
-        width: 100 / count,
+        left: (lanes[index] / counts[index]) * 100,
+        width: 100 / counts[index],
       }
     })
     return { day, entries }
@@ -492,9 +512,9 @@ const nowTop = computed(() => {
   return offset < 0 || offset > (props.dayEnd - props.dayStart) * props.hourHeight ? null : offset
 })
 
-const clock = (ms: number) => formatTime(ms, { hour: '2-digit', minute: '2-digit' })
+const clock = (ms: number) => formatTime(ms, { hour: 'numeric', minute: '2-digit' })
 
-const hourLabel = (hour: number) => formatTime(new Date(2026, 0, 1, hour), { hour: '2-digit', minute: '2-digit' })
+const hourLabel = (hour: number) => formatTime(new Date(2026, 0, 1, hour), { hour: 'numeric', minute: '2-digit' })
 
 function describe(item: Item) {
   const days =
@@ -569,7 +589,7 @@ function openWeek(day: string) {
 }
 
 .core-calendar__weekdays.has-gutter {
-  grid-template-columns: 52px repeat(7, minmax(0, 1fr));
+  grid-template-columns: 64px repeat(7, minmax(0, 1fr));
 }
 
 .core-calendar__weekdays.has-gutter::before {
@@ -780,7 +800,7 @@ function openWeek(day: string) {
 
 .core-calendar__band {
   display: grid;
-  grid-template-columns: 52px repeat(7, minmax(0, 1fr));
+  grid-template-columns: 64px repeat(7, minmax(0, 1fr));
   row-gap: 2px;
   padding: 4px 0;
   border-bottom: 1px solid var(--color-border);
@@ -799,7 +819,7 @@ function openWeek(day: string) {
 .core-calendar__hours {
   position: relative;
   display: grid;
-  grid-template-columns: 52px repeat(7, minmax(0, 1fr));
+  grid-template-columns: 64px repeat(7, minmax(0, 1fr));
   box-sizing: content-box;
   padding-top: 8px;
 }
@@ -810,6 +830,7 @@ function openWeek(day: string) {
 
 .core-calendar__hour-label {
   position: absolute;
+  white-space: nowrap;
   right: calc(var(--spacing) * 2);
   font-size: var(--text-xs);
   color: var(--color-text-subtle);

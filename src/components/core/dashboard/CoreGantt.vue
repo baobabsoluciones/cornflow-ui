@@ -17,7 +17,8 @@
     `scales` shows a switch between those given.
   - `v-model:selected`: the id of the bar picked; a click also emits `select` with the bar, and a
     click on a point emits `select-point`.
-  - The line of now shows while now is in the window (`show-now`).
+  - The line of now shows while now is in the window (`show-now`), and the Gantt opens scrolled to
+    it. The columns widen to fill the width when they are few.
   - Slots `row` (`{ row }`) and `bar` (`{ bar }`): the label of a row, the content of a bar.
   - `scrollToTime(time)` (exposed) brings a moment into view.
 
@@ -81,13 +82,16 @@
               :key="`g-${group.start}`"
               class="core-gantt__group-cell"
               :style="{ left: `${group.left}px`, width: `${group.width}px` }"
-            >{{ group.label }}</span>
+            ><span
+              class="core-gantt__group-text"
+              :style="{ left: `${labelWidth + 8}px` }"
+            >{{ group.label }}</span></span>
             <span
               v-for="(unit, index) in units"
               :key="`u-${unit.start}`"
               class="core-gantt__unit-cell"
               :class="{ 'is-weekend': weekendUnits[index], 'is-now': nowUnit === index }"
-              :style="{ left: `${index * activeScaleDef.width}px`, width: `${activeScaleDef.width}px` }"
+              :style="{ left: `${index * columnWidth}px`, width: `${columnWidth}px` }"
             >{{ unitLabel(unit.start) }}</span>
           </div>
         </div>
@@ -106,7 +110,7 @@
               v-show="unit"
               :key="`w-${index}`"
               class="core-gantt__weekend"
-              :style="{ left: `${index * activeScaleDef.width}px`, width: `${activeScaleDef.width}px` }"
+              :style="{ left: `${index * columnWidth}px`, width: `${columnWidth}px` }"
             />
             <span
               v-for="(range, index) in shownRanges"
@@ -278,7 +282,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import CoreIcon from '@cornflow-ui/core/components/core/CoreIcon.vue'
 import CoreSegmentedControl from '@cornflow-ui/core/components/core/CoreSegmentedControl.vue'
 import {
@@ -434,7 +438,18 @@ const units = computed(() =>
 const windowStart = computed(() => units.value[0]?.start ?? rawWindow.value.start)
 const windowEnd = computed(() => units.value[units.value.length - 1]?.end ?? rawWindow.value.end)
 
-const timelineWidth = computed(() => units.value.length * activeScaleDef.value.width)
+const scroller = ref<HTMLElement | null>(null)
+const viewWidth = ref(0)
+const viewHeight = ref(0)
+
+/** The width of a column: the scale's, or wider when the columns would not fill the view. */
+const columnWidth = computed(() => {
+  const free = viewWidth.value - props.labelWidth - 2
+  const count = units.value.length
+  return count && free > count * activeScaleDef.value.width ? free / count : activeScaleDef.value.width
+})
+
+const timelineWidth = computed(() => units.value.length * columnWidth.value)
 
 /** The position of a moment on the timeline, in px; each column keeps its width. */
 function x(time: number): number {
@@ -450,7 +465,7 @@ function x(time: number): number {
     else high = middle - 1
   }
   const unit = list[low]
-  return (low + (time - unit.start) / (unit.end - unit.start)) * activeScaleDef.value.width
+  return (low + (time - unit.start) / (unit.end - unit.start)) * columnWidth.value
 }
 
 const inWindow = (time: number) => time >= windowStart.value && time <= windowEnd.value
@@ -469,7 +484,7 @@ const nowUnit = computed(() => {
 function unitLabel(time: number): string {
   switch (activeScale.value) {
     case 'hour':
-      return formatTime(time, { hour: '2-digit' })
+      return formatTime(time, { hour: 'numeric' })
     case 'day':
       return formatTime(time, { weekday: 'short', day: 'numeric' })
     case 'week':
@@ -650,9 +665,7 @@ const bodyHeight = computed(() => {
 
 /* Only the rows in view are drawn. */
 
-const scroller = ref<HTMLElement | null>(null)
 const scrollTop = ref(0)
-const viewHeight = ref(0)
 const HEAD_HEIGHT = 52
 const OVERSCAN = 240
 
@@ -671,8 +684,14 @@ let resizeObserver: ResizeObserver | undefined
 
 onMounted(() => {
   if (typeof ResizeObserver !== 'function' || !scroller.value) return
-  resizeObserver = new ResizeObserver(() => {
+  let first = true
+  resizeObserver = new ResizeObserver(async () => {
     viewHeight.value = scroller.value?.clientHeight ?? 0
+    viewWidth.value = scroller.value?.clientWidth ?? 0
+    if (!first) return
+    first = false
+    await nextTick()
+    if (nowLeft.value !== null) scrollToTime(Date.now())
   })
   resizeObserver.observe(scroller.value)
 })
@@ -683,7 +702,7 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
 function scrollToTime(time: CoreTimeValue) {
   const at = toTime(time)
   if (!scroller.value || Number.isNaN(at)) return
-  scroller.value.scrollLeft = Math.max(0, x(at) - activeScaleDef.value.width * 2)
+  scroller.value.scrollLeft = Math.max(0, x(at) - columnWidth.value * 2)
 }
 
 defineExpose({ scrollToTime })
@@ -810,13 +829,20 @@ function choose(bar: CoreGanttBar) {
 .core-gantt__group-cell {
   top: 0;
   height: 26px;
-  padding: 6px calc(var(--spacing) * 2) 0;
+  padding-top: 6px;
   border-left: 1px solid var(--color-border);
   font-size: var(--text-xs);
   font-weight: var(--font-weight-medium);
   color: var(--color-text);
-  text-overflow: ellipsis;
+  overflow: visible;
+  clip-path: inset(0);
   text-transform: capitalize;
+}
+
+/* The name of a group stays at the left edge while its columns are in view. */
+.core-gantt__group-text {
+  position: sticky;
+  padding: 0 calc(var(--spacing) * 2);
 }
 
 .core-gantt__unit-cell {
@@ -873,6 +899,7 @@ function choose(bar: CoreGanttBar) {
 .core-gantt__range-label,
 .core-gantt__marker-label {
   position: sticky;
+  z-index: 2;
   top: 4px;
   display: inline-block;
   margin: 4px 0 0 4px;
