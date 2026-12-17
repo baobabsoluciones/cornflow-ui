@@ -29,6 +29,7 @@ import {
   mapTooltip,
   safeIcon,
   sameId,
+  useCoreMap,
   useMapLayer,
   validPlace,
   type CoreMapId,
@@ -80,11 +81,15 @@ const SELECTED_GROWTH = 6
 
 const placed = () => props.points.filter((point) => validPlace(point.lat, point.lng))
 
-const { context, group } = useMapLayer(
+/** The map, taken before the layer joins it: the view of the layer reads its palette. */
+const context = useCoreMap()
+
+const pointColor = (point: CoreMapPoint) => point.color ?? toneColor(context.palette.value, point.tone ?? 'primary')
+
+const { group } = useMapLayer(
   'points',
   {
-    label: () => props.label,
-    color: () => (props.points[0] ? pointColor(props.points[0]) : undefined),
+    view: () => ({ label: props.label, color: props.points[0] ? pointColor(props.points[0]) : undefined }),
     places: () => placed().map((point) => [point.lat, point.lng]),
     find: (id) => {
       const point = props.points.find((item) => sameId(item.id, id))
@@ -94,8 +99,6 @@ const { context, group } = useMapLayer(
   },
   () => props.visible,
 )
-
-const pointColor = (point: CoreMapPoint) => point.color ?? toneColor(context.palette.value, point.tone ?? 'primary')
 
 function circle(point: CoreMapPoint, picked: boolean) {
   const size = point.size ?? CIRCLE_SIZE
@@ -153,7 +156,7 @@ function drawPoint(point: CoreMapPoint) {
 
 function drawCluster(points: CoreMapPoint[], lat: number, lng: number, map: L.Map) {
   const colors = new Set(points.map(pointColor))
-  const size = Math.round(30 + Math.min(22, Math.log2(points.length) * 5))
+  const size = Math.round(24 + Math.min(18, Math.log2(points.length) * 3.5))
   const element = document.createElement('span')
   element.className = 'core-map-cluster'
   element.style.setProperty('--cluster', colors.size === 1 ? [...colors][0] : toneColor(context.palette.value, 'primary'))

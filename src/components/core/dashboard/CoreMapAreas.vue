@@ -32,6 +32,8 @@ import {
   mapTooltip,
   sameId,
   scaleColors,
+  scaleView,
+  useCoreMap,
   useMapLayer,
   valueColor,
   type CoreMapId,
@@ -152,11 +154,26 @@ function middle(area: CoreMapArea): CoreMapLatLng | null {
   ]
 }
 
-const { context, group } = useMapLayer(
+/** The map, taken before the layer joins it: the view of the layer reads its palette. */
+const context = useCoreMap()
+
+const { group } = useMapLayer(
   'areas',
   {
-    label: () => props.label,
-    color: () => (allAreas.value[0] ? fillOf(allAreas.value[0]) : undefined),
+    view: () => ({
+      label: props.label,
+      color: allAreas.value[0] ? fillOf(allAreas.value[0]) : undefined,
+      scale: range.value
+        ? scaleView({
+            label: props.scaleLabel,
+            min: range.value.min,
+            max: range.value.max,
+            midpoint: props.midpoint,
+            colors: scaleColors(context.palette.value, props.midpoint !== undefined),
+            format,
+          })
+        : null,
+    }),
     places: () => allAreas.value.flatMap(corners),
     find: (id) => {
       const area = allAreas.value.find((item) => sameId(item.id, id))
@@ -167,17 +184,6 @@ const { context, group } = useMapLayer(
         const place = middle(area)
         return place !== null && bounds.contains(place)
       }).map((area) => area.id),
-    scale: () =>
-      range.value
-        ? {
-            label: props.scaleLabel,
-            min: range.value.min,
-            max: range.value.max,
-            midpoint: props.midpoint,
-            colors: scaleColors(context.palette.value, props.midpoint !== undefined),
-            format,
-          }
-        : null,
   },
   () => props.visible,
 )

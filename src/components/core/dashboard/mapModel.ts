@@ -86,21 +86,42 @@ export interface CoreMapScale {
   maxLabel?: string
 }
 
-/** What a layer tells the map about itself. */
+/** How a layer shows in the layer switch and the legend: plain values the layer works out. */
+export interface CoreMapLayerView {
+  /** Its name in the layer switch; layers without one are not listed there. */
+  label?: string
+  /** A colour for its entry in the layer switch. */
+  color?: string
+  /** The colour scale it shows in the legend. */
+  scale?: CoreMapScaleView | null
+}
+
+/** A colour scale as the legend draws it. */
+export interface CoreMapScaleView {
+  label?: string
+  gradient: string
+  min: string
+  max: string
+}
+
+/** The item a layer holds with the id picked, for the detail slot. */
+export interface CoreMapPicked {
+  kind: string
+  item: unknown
+}
+
+/**
+ * What a layer gives the map to fit the view, centre on an item and pick an area. The map calls
+ * these when it needs them, never while it draws.
+ */
 export interface CoreMapLayerHandle {
   id: string
-  /** Its name in the layer switch; layers without one are not listed there. */
-  label?: () => string | undefined
-  /** A colour for its entry in the layer switch. */
-  color?: () => string | undefined
   /** The places the view fits to. */
   places: () => CoreMapLatLng[]
-  /** The item with that id, for the detail slot. */
-  find?: (id: CoreMapId) => { kind: string; item: unknown } | null
+  /** The item with that id. */
+  find?: (id: CoreMapId) => CoreMapPicked | null
   /** The ids of its items inside an area picked on the map. */
   within?: (bounds: L.LatLngBounds) => CoreMapId[]
-  /** The colour scale it shows in the legend. */
-  scale?: () => CoreMapScale | null
 }
 
 export interface CoreMapContext {
@@ -111,6 +132,9 @@ export interface CoreMapContext {
   /** Picks an item, or lets it go when it is the one picked. */
   pick: (id: CoreMapId) => void
   register: (handle: CoreMapLayerHandle) => () => void
+  /** A layer tells how it shows, and which of its items is picked; the map keeps what changed. */
+  publish: (id: string, view: CoreMapLayerView) => void
+  publishPicked: (id: string, picked: CoreMapPicked | null) => void
   isVisible: (id: string) => boolean
   setVisible: (id: string, visible: boolean) => void
   /** A layer's data changed: the view fits again. */
@@ -130,13 +154,25 @@ let layerCount = 0
 
 /**
  * Joins a layer to the map it is inside: the layer draws into the group it gets, which is on the
- * map while the layer is shown (`visible`, or the layer switch).
+ * map while the layer is shown (`visible`, or the layer switch). `view` tells the map how the
+ * layer shows in the layer switch and the legend.
  */
-export function useMapLayer(kind: string, handle: Omit<CoreMapLayerHandle, 'id'>, visible: () => boolean) {
+export function useMapLayer(
+  kind: string,
+  handle: Omit<CoreMapLayerHandle, 'id'> & { view: () => CoreMapLayerView },
+  visible: () => boolean,
+) {
   const context = useCoreMap()
   const id = `${kind}-${++layerCount}`
   const group = L.layerGroup()
-  const unregister = context.register({ id, ...handle })
+  const { view, ...calls } = handle
+  const unregister = context.register({ id, ...calls })
+  watch(view, (next) => context.publish(id, next), { immediate: true })
+  watch(
+    () => (context.selected.value == null ? null : (calls.find?.(context.selected.value) ?? null)),
+    (picked) => context.publishPicked(id, picked),
+    { immediate: true },
+  )
   watch(visible, (shown) => context.setVisible(id, shown), { immediate: true })
   watch(
     [context.map, () => context.isVisible(id)],
@@ -151,6 +187,23 @@ export function useMapLayer(kind: string, handle: Omit<CoreMapLayerHandle, 'id'>
     unregister()
   })
   return { context, id, group }
+}
+
+/** A colour scale as the legend draws it: the gradient, and its ends written. */
+export function scaleView(scale: CoreMapScale): CoreMapScaleView {
+  const { colors, midpoint, min, max } = scale
+  let gradient = `linear-gradient(to right, ${colors.join(', ')})`
+  if (midpoint !== undefined && colors.length === 4 && max > min) {
+    const middle = Math.min(100, Math.max(0, ((midpoint - min) / (max - min)) * 100))
+    gradient = `linear-gradient(to right, ${colors[0]} 0%, ${colors[1]} ${middle}%, ${colors[2]} ${middle}%, ${colors[3]} 100%)`
+  }
+  const write = (value: number) => (scale.format ? scale.format(value) : String(value))
+  return {
+    label: scale.label,
+    gradient,
+    min: scale.minLabel ?? write(min),
+    max: scale.maxLabel ?? write(max),
+  }
 }
 
 export const sameId = (a: unknown, b: unknown) => a != null && b != null && String(a) === String(b)

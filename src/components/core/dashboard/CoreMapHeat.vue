@@ -2,8 +2,8 @@
   CoreMapHeat: where things gather, as a heat map, inside a CoreMap: orders, incidents, demand.
 
   - `points`: `{ lat, lng, weight? }`; a point counts its `weight` (1 by default).
-  - `radius` and `blur`, in px, shape the spot of each point; `max` is the weight that reaches the
-    hottest colour (the heaviest point, by default).
+  - `radius` and `blur`, in px, shape the spot of each point; `max` is the weight that piles up in
+    one spot to reach the hottest colour (four times the heaviest point, by default).
   - The colours go from the primary to the danger tone, and show in the legend of the map with
     `scale-label`.
   - `label` names the layer in the layer switch; `visible` shows or hides it.
@@ -19,7 +19,7 @@
 <script setup lang="ts">
 import { watch } from 'vue'
 import L from 'leaflet'
-import { MAP_PANES, mixColor, useMapLayer, validPlace } from '@cornflow-ui/core/components/core/dashboard/mapModel'
+import { MAP_PANES, mixColor, scaleView, useCoreMap, useMapLayer, validPlace } from '@cornflow-ui/core/components/core/dashboard/mapModel'
 import { i18n } from '@cornflow-ui/core/plugins/i18n'
 
 defineOptions({ name: 'CoreMapHeat' })
@@ -53,6 +53,9 @@ const props = withDefaults(
   },
 )
 
+/** How many of the heaviest points piled in one spot make it the hottest. */
+const HOTTEST_SHARE = 4
+
 const placed = () => props.points.filter((point) => validPlace(point.lat, point.lng))
 
 /** The colours from cold to hot. */
@@ -61,23 +64,27 @@ function heatColors(): string[] {
   return [mixColor(palette.surface, palette.primary, 0.7), palette.success, palette.warning, palette.danger]
 }
 
-const { context, group } = useMapLayer(
+/** The map, taken before the layer joins it: the view of the layer reads its palette. */
+const context = useCoreMap()
+
+const { group } = useMapLayer(
   'heat',
   {
-    label: () => props.label,
-    color: () => context.palette.value.danger,
-    places: () => placed().map((point) => [point.lat, point.lng]),
-    scale: () =>
-      props.points.length
-        ? {
+    view: () => ({
+      label: props.label,
+      color: context.palette.value.danger,
+      scale: props.points.length
+        ? scaleView({
             label: props.scaleLabel,
             min: 0,
             max: 1,
             colors: heatColors(),
             minLabel: i18n.global.t('dashboard.map.low'),
             maxLabel: i18n.global.t('dashboard.map.high'),
-          }
+          })
         : null,
+    }),
+    places: () => placed().map((point) => [point.lat, point.lng]),
   },
   () => props.visible,
 )
@@ -158,11 +165,11 @@ function paint(draw: CanvasRenderingContext2D, map: L.Map, size: L.Point) {
   if (!points.length) return
   const reach = props.radius + props.blur
   const spot = brush(props.radius, props.blur)
-  const max = props.max ?? Math.max(...points.map((point) => point.weight ?? 1))
+  const max = props.max ?? HOTTEST_SHARE * Math.max(...points.map((point) => point.weight ?? 1))
   for (const point of points) {
     const at = map.latLngToContainerPoint([point.lat, point.lng])
     if (at.x < -reach || at.y < -reach || at.x > size.x + reach || at.y > size.y + reach) continue
-    draw.globalAlpha = Math.min(1, Math.max(0.05, (point.weight ?? 1) / max))
+    draw.globalAlpha = Math.min(1, Math.max(0.02, (point.weight ?? 1) / max))
     draw.drawImage(spot, at.x - reach, at.y - reach)
   }
   const image = draw.getImageData(0, 0, size.x, size.y)

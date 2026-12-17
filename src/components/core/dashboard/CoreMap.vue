@@ -190,10 +190,10 @@
               >
                 <span
                   class="core-map__swatch"
-                  :style="{ background: layer.color?.() }"
+                  :style="{ background: layer.color }"
                   aria-hidden="true"
                 />
-                {{ layer.label?.() }}
+                {{ layer.label }}
               </CoreCheckbox>
             </template>
           </div>
@@ -244,12 +244,12 @@
         >{{ scale.label }}</span>
         <span
           class="core-map__scale-bar"
-          :style="{ background: scaleGradient(scale) }"
+          :style="{ background: scale.gradient }"
           aria-hidden="true"
         />
         <span class="core-map__scale-ends">
-          <span>{{ scale.minLabel ?? scale.format?.(scale.min) ?? scale.min }}</span>
-          <span>{{ scale.maxLabel ?? scale.format?.(scale.max) ?? scale.max }}</span>
+          <span>{{ scale.min }}</span>
+          <span>{{ scale.max }}</span>
         </span>
       </div>
       <slot name="legend" />
@@ -280,7 +280,9 @@ import {
   type CoreMapId,
   type CoreMapLatLng,
   type CoreMapLayerHandle,
-  type CoreMapScale,
+  type CoreMapLayerView,
+  type CoreMapPicked,
+  type CoreMapScaleView,
   type CoreMapTiles,
 } from '@cornflow-ui/core/components/core/dashboard/mapModel'
 import { useChartTheme } from '@cornflow-ui/core/composables/useChartTheme'
@@ -350,6 +352,27 @@ const WORLD_CENTER: CoreMapLatLng = [20, 0]
 const leaflet = shallowRef<L.Map | null>(null)
 const layers = shallowRef<CoreMapLayerHandle[]>([])
 const hidden = ref(new Set<string>())
+/** What each layer published, with the text it was compared by, so only a change draws again. */
+const views = shallowRef(new Map<string, { view: CoreMapLayerView; key: string }>())
+const picks = shallowRef(new Map<string, { picked: CoreMapPicked | null; key: string }>())
+
+/** A copy of a map with one entry set, or left out when `value` is undefined. */
+function withEntry<T>(store: Map<string, T>, id: string, value: T | undefined): Map<string, T> {
+  const next = new Map(store)
+  if (value === undefined) next.delete(id)
+  else next.set(id, value)
+  return next
+}
+
+function publish(id: string, view: CoreMapLayerView) {
+  const key = JSON.stringify(view)
+  if (views.value.get(id)?.key !== key) views.value = withEntry(views.value, id, { view, key })
+}
+
+function publishPicked(id: string, picked: CoreMapPicked | null) {
+  const key = JSON.stringify(picked)
+  if (picks.value.get(id)?.key !== key) picks.value = withEntry(picks.value, id, { picked, key })
+}
 
 let fitQueued = false
 
@@ -362,8 +385,12 @@ const context: CoreMapContext = {
     layers.value = [...layers.value, handle]
     return () => {
       layers.value = layers.value.filter((layer) => layer !== handle)
+      views.value = withEntry(views.value, handle.id, undefined)
+      picks.value = withEntry(picks.value, handle.id, undefined)
     }
   },
+  publish,
+  publishPicked,
   isVisible: (id) => !hidden.value.has(id),
   setVisible: (id, visible) => {
     if (visible === !hidden.value.has(id)) return
@@ -388,31 +415,29 @@ const { isVisible, setVisible } = context
 
 const sameSelected = (id: CoreMapId) => props.selected != null && String(id) === String(props.selected)
 
-const namedLayers = computed(() => layers.value.filter((layer) => layer.label?.()))
+const namedLayers = computed(() =>
+  layers.value.flatMap((layer) => {
+    const view = views.value.get(layer.id)?.view
+    return view?.label ? [{ id: layer.id, label: view.label, color: view.color }] : []
+  }),
+)
 
 const shownLayers = computed(() => layers.value.filter((layer) => isVisible(layer.id)))
 
 const scales = computed(() =>
-  shownLayers.value.map((layer) => layer.scale?.() ?? null).filter((scale): scale is CoreMapScale => scale !== null),
+  shownLayers.value
+    .map((layer) => views.value.get(layer.id)?.view.scale ?? null)
+    .filter((scale): scale is CoreMapScaleView => scale !== null),
 )
 
 const selectedItem = computed(() => {
   if (props.selected == null) return null
   for (const layer of layers.value) {
-    const found = layer.find?.(props.selected)
-    if (found) return found
+    const picked = picks.value.get(layer.id)?.picked
+    if (picked) return picked
   }
   return null
 })
-
-function scaleGradient(scale: CoreMapScale): string {
-  const { colors, midpoint, min, max } = scale
-  if (midpoint !== undefined && colors.length === 4 && max > min) {
-    const middle = Math.min(100, Math.max(0, ((midpoint - min) / (max - min)) * 100))
-    return `linear-gradient(to right, ${colors[0]} 0%, ${colors[1]} ${middle}%, ${colors[2]} ${middle}%, ${colors[3]} 100%)`
-  }
-  return `linear-gradient(to right, ${colors.join(', ')})`
-}
 
 /* The map */
 
@@ -574,6 +599,7 @@ onMounted(() => {
     zoom: 2,
     scrollWheelZoom: props.scrollZoom,
     zoomControl: false,
+    zoomSnap: 0.5,
     attributionControl: true,
   })
   for (const pane of Object.values(MAP_PANES)) {

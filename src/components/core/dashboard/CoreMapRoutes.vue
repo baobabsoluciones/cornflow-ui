@@ -29,6 +29,7 @@ import {
   mapTooltip,
   safeIcon,
   sameId,
+  useCoreMap,
   useMapLayer,
   type CoreMapId,
   type CoreMapLatLng,
@@ -68,19 +69,8 @@ const VEHICLE_SIZE = 26
 
 const drawable = () => props.routes.filter((route) => route.path.length >= 2)
 
-const { context, group } = useMapLayer(
-  'routes',
-  {
-    label: () => props.label,
-    color: () => (props.routes[0] ? colors.value[0] : undefined),
-    places: () => drawable().flatMap((route) => route.path),
-    find: (id) => {
-      const route = props.routes.find((item) => sameId(item.id, id))
-      return route ? { kind: 'route', item: route } : null
-    },
-  },
-  () => props.visible,
-)
+/** The map, taken before the layer joins it: the view of the layer reads its palette. */
+const context = useCoreMap()
 
 const autoColors = computed(() => seriesColors(context.palette.value, props.routes))
 
@@ -89,6 +79,19 @@ const colors = computed(() =>
     (route, index) =>
       route.color ?? (route.tone ? toneColor(context.palette.value, route.tone) : autoColors.value[index]),
   ),
+)
+
+const { group } = useMapLayer(
+  'routes',
+  {
+    view: () => ({ label: props.label, color: props.routes[0] ? colors.value[0] : undefined }),
+    places: () => drawable().flatMap((route) => route.path),
+    find: (id) => {
+      const route = props.routes.find((item) => sameId(item.id, id))
+      return route ? { kind: 'route', item: route } : null
+    },
+  },
+  () => props.visible,
 )
 
 function line(route: CoreMapRoute, path: CoreMapLatLng[], color: string, picked: boolean, faint = false) {
