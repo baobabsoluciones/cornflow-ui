@@ -10,6 +10,11 @@
   - `CoreCard` takes `loading`, `error` (with "Try again" when the page listens to `retry`) and `empty`
   - Guide for applications in `docs/dashboard-components.md`; every piece is in the catalog ("Charts and KPIs")
   *Contributors:* [@HelenaCA](#)  
+- **Maps and filters for dashboards**  
+  - `CoreMap`: places and routes on OpenStreetMap tiles in the app's colours, one of them picked (`v-model:selected`) with its detail over the map, a legend, a view that fits what is drawn and dark tiles in dark mode
+  - `CoreFilterBar`: the page's filters declared as data (`select`, `multi`, `dateRange` with presets, `segmented`, `search`), with "Reset" back to their defaults
+  - `useDashboardFilters`: keeps the filters' values, filters rows held in the browser and can keep the filters in the URL
+  *Contributors:* [@HelenaCA](#)  
 
 ### Changed
 - **The charts follow the dark mode**  
