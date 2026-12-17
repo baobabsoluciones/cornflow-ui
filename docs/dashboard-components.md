@@ -1,14 +1,14 @@
 # Dashboard components
 
-Core ships the pieces a dashboard page is built from: headline figures, charts, maps, the filters
-of the page and the cards that hold them. They take the page's data (series, categories,
-thresholds, places) rather than chart or map library options, draw it in the app's colours, follow
-the dark mode, and look the same in every application.
+Core ships the pieces a dashboard page is built from: headline figures, charts, maps, calendars,
+Gantt charts, the filters of the page and the cards that hold them. They take the page's data
+(series, categories, thresholds, places, events, bars) rather than chart or map library options,
+draw it in the app's colours, follow the dark mode, and look the same in every application.
 
 In an application this guide ships with the package, at
 `node_modules/@cornflow-ui/core/docs/dashboard-components.md`. Every piece is in the component
-catalog (`npm run catalog` in core, sections "Dashboards", "Charts and KPIs" and "Maps and
-filters"), with its variants and states.
+catalog (`npm run catalog` in core, sections "Dashboards", "Charts and KPIs", "Maps and filters"
+and "Calendar and Gantt"), with its variants and states.
 
 ## The pieces
 
@@ -27,6 +27,9 @@ All of them live in `@cornflow-ui/core/components/core/` (`CoreCard`, `CoreStat`
 | `CoreSparkline` | The trend of a figure in a small line with no axes |
 | `CoreFigureGrid` | A table of figures by row and column, with a detail for the one picked |
 | `CoreMap` | Places and routes on a map, one of them picked, with its detail |
+| `CoreCalendar` | What happens on which day, by month or by week |
+| `CoreGantt` | Rows on a timeline with their bars: jobs by machine, trips by vehicle, shifts by person |
+| `CoreDatePicker`, `CoreCalendarMonth` | A field to pick a day or a period; the month calendar it opens |
 | `CoreFilterBar`, `useDashboardFilters` | The filters of the page, declared as data, with their defaults, the rows they leave and the URL |
 | `CoreRangeFilter`, `CoreRangeSlider` | The stretch of an ordered scale the page shows |
 | `CoreCard` | The block around a chart or a table, with its loading, error and empty states |
@@ -149,6 +152,88 @@ const rows = computed(() => filterRows(allRows.value))
 - `tiles` takes another tile server (`{ url, attribution, maxZoom }`), as the terms of use of the
   application ask. In dark mode the tiles are darkened.
 - The hover texts are written as text, so a label never runs as HTML.
+
+## Days and periods
+
+`CoreDatePicker` is a field that opens a month calendar. Its `v-model` is a day (`YYYY-MM-DD`),
+or with `range` a period (`{ from, to }`), picked with two clicks in either order:
+
+```vue
+<CoreDatePicker v-model="day" clearable :max="horizonEnd" />
+<CoreDatePicker v-model="period" range :presets="[{ label: 'Last 7 days', value: { from, to } }]" />
+```
+
+- `min`, `max` and `disabled-day` (a function of the day) leave days out; `marks` puts a dot of a
+  tone under a day (`{ '2026-03-05': 'danger' }`).
+- `CoreCalendarMonth` is the calendar on its own, to place in a panel: `v-model:month`
+  (`YYYY-MM`), `selected` or `range`, `marks`, and `pick` with the day clicked. The arrows move
+  by day and week, Home and End to the ends of the week, Page Up and Page Down by month.
+
+A day given as `YYYY-MM-DD` is that day in the browser's time zone, not UTC midnight, in every
+piece of this section.
+
+## Calendar
+
+`CoreCalendar` shows `events` by month or by week (`v-model:view`); `v-model:date` is a day of the
+period shown, moved by its arrows and "Today":
+
+```vue
+<CoreCalendar v-model:date="day" v-model:selected="event" :events="events" @pick-day="openDay" />
+```
+
+```ts
+const events: CoreCalendarEvent[] = [
+  { id: 1, title: 'Oven service', start: '2026-03-11T09:00', end: '2026-03-11T12:00', tone: 'danger' },
+  { id: 2, title: 'Supplier audit', start: '2026-03-10', end: '2026-03-12', tone: 'info' },
+]
+```
+
+- `start` and `end` are a day (the end day included) or a moment (ISO text, Date or epoch ms, the
+  end excluded). Events of whole days, and events over more than one day, are bars across their
+  days; the rest show at their time.
+- By month, a day holds `max-lanes` events and then "+n more", which opens its week. A click on a
+  day number gives `pick-day`.
+- By week, whole days go in a band on top and the rest on the hours from `day-start` to
+  `day-end`; events at the same time share the width.
+- The `event` slot draws the content of each event.
+
+## Gantt
+
+`CoreGantt` lays `rows` on a timeline and draws their `bars`:
+
+```vue
+<CoreGantt
+  rows-title="Machine"
+  :rows="machines"
+  :bars="jobs"
+  :markers="[{ at: cutOff, label: 'Cut-off', tone: 'warning' }]"
+  :ranges="[{ from: stopFrom, to: stopTo, label: 'Planned stop' }]"
+  v-model:selected="job"
+/>
+```
+
+```ts
+const machines: CoreGanttRow[] = [{ id: 'press-1', label: 'Press 1', caption: '450 t', group: 'Forming' }]
+const jobs: CoreGanttBar[] = [
+  { id: 'j1', row: 'press-1', start: '2026-03-11T06:00', end: '2026-03-11T15:00', label: 'Brackets',
+    progress: 60, segments: [{ start: '2026-03-11T06:00', end: '2026-03-11T07:00' }] },
+]
+```
+
+- The window is `start` to `end`, or the span of the bars. The scale (`hour`, `day`, `week`,
+  `month`) follows the window; `v-model:scale` fixes it and `scales` shows a switch between those
+  given. With few columns they widen to fill the width.
+- Bars that overlap in a row sit one under the other. `progress` fills the bar up to it;
+  `segments` mark parts inside it (hatched, or in their own tone): a set-up, a stop on the way;
+  `warning` puts a sign on the bar and is read after its label.
+- `points` are moments in a row (`{ id, row, at, label?, icon?, tone? }`), `markers` vertical
+  lines and `ranges` shaded spans across every row. The line of now shows while now is in the
+  window, and the Gantt opens scrolled to it.
+- Rows with a `group` gather under a header that folds them and shows the span of their bars.
+  Only the rows in view are drawn, so a Gantt of hundreds of rows scrolls smoothly.
+- A click on a bar gives `v-model:selected` and `select`; on a point, `select-point`. The `row`
+  and `bar` slots draw a row's label and a bar's content; `scrollToTime(time)`, through a template
+  ref, brings a moment into view.
 
 ## Comparing with another plan
 
