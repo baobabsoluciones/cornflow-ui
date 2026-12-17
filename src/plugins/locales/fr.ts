@@ -1029,6 +1029,10 @@ export default {
     },
   },
   dashboard: {
+    card: {
+      empty: 'Aucune donnée à afficher',
+      retry: 'Réessayer',
+    },
     range: {
       shown: '{shown} sur {count}',
     },

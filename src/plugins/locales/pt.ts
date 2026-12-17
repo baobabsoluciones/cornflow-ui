@@ -1111,6 +1111,10 @@ export default {
     },
   },
   dashboard: {
+    card: {
+      empty: 'Não há dados para mostrar',
+      retry: 'Tentar novamente',
+    },
     range: {
       shown: '{shown} de {count}',
     },
