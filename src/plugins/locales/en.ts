@@ -1123,6 +1123,15 @@ export default {
     },
   },
   dashboard: {
+    filters: {
+      title: 'Filters',
+      all: 'All',
+      reset: 'Reset ({count})',
+      search: 'Search',
+      noMatches: 'No matches',
+      fromDay: 'From {day}',
+      toDay: 'Until {day}',
+    },
     card: {
       empty: 'No data to show',
       retry: 'Try again',

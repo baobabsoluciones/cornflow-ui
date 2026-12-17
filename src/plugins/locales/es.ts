@@ -1131,6 +1131,15 @@ export default {
     },
   },
   dashboard: {
+    filters: {
+      title: 'Filtros',
+      all: 'Todos',
+      reset: 'Restablecer ({count})',
+      search: 'Buscar',
+      noMatches: 'Sin coincidencias',
+      fromDay: 'Desde el {day}',
+      toDay: 'Hasta el {day}',
+    },
     card: {
       empty: 'No hay datos que mostrar',
       retry: 'Reintentar',

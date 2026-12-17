@@ -1029,6 +1029,15 @@ export default {
     },
   },
   dashboard: {
+    filters: {
+      title: 'Filtres',
+      all: 'Tous',
+      reset: 'Réinitialiser ({count})',
+      search: 'Rechercher',
+      noMatches: 'Aucun résultat',
+      fromDay: 'À partir du {day}',
+      toDay: "Jusqu'au {day}",
+    },
     card: {
       empty: 'Aucune donnée à afficher',
       retry: 'Réessayer',
