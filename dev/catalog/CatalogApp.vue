@@ -56,6 +56,7 @@ import DataSection from './sections/DataSection.vue'
 import DataTablesSection from './sections/DataTablesSection.vue'
 import FormsSection from './sections/FormsSection.vue'
 import HistorySection from './sections/HistorySection.vue'
+import MapFiltersSection from './sections/MapFiltersSection.vue'
 import MenusSection from './sections/MenusSection.vue'
 import OverlaysSection from './sections/OverlaysSection.vue'
 import RolesSection from './sections/RolesSection.vue'
@@ -75,6 +76,7 @@ const sections = [
   { id: 'data-tables', title: 'Data tables', component: DataTablesSection },
   { id: 'dashboards', title: 'Dashboards', component: DashboardsSection },
   { id: 'charts', title: 'Charts and KPIs', component: ChartsSection },
+  { id: 'map-filters', title: 'Maps and filters', component: MapFiltersSection },
   { id: 'overlays', title: 'Dialogs and toasts', component: OverlaysSection },
   { id: 'history', title: 'Execution history', component: HistorySection },
   { id: 'create-execution', title: 'Create execution', component: CreateExecutionSection },

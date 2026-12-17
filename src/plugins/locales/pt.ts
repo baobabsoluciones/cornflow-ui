@@ -1111,6 +1111,15 @@ export default {
     },
   },
   dashboard: {
+    filters: {
+      title: 'Filtros',
+      all: 'Todos',
+      reset: 'Repor ({count})',
+      search: 'Pesquisar',
+      noMatches: 'Sem resultados',
+      fromDay: 'Desde {day}',
+      toDay: 'Até {day}',
+    },
     card: {
       empty: 'Não há dados para mostrar',
       retry: 'Tentar novamente',

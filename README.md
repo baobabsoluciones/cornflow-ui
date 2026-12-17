@@ -1883,6 +1883,8 @@ thresholds) rather than chart options, and follow the app's colours and the dark
 | `CoreDonut`, `CoreShareBar`, `CoreGauge` | A whole split into parts; one figure against its range |
 | `CoreHeatmap`, `CoreFigureGrid` | Values by row and column, shaded or as figures |
 | `CoreSparkline`, `CoreChartLegend` | A small trend line; a legend shared by several charts |
+| `CoreMap` | Places and routes on a map, one of them picked, with its detail |
+| `CoreFilterBar`, `useDashboardFilters` | The page's filters declared as data, with their defaults, the rows they leave and the URL |
 | `CoreCard` | The block around a chart, with its loading, error and empty states |
 | `CoreChart`, `useChartTheme` | Any other ApexCharts chart, in the same colours |
 
