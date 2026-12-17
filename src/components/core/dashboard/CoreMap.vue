@@ -413,6 +413,11 @@ watch(palette, draw)
   font-family: var(--font-sans);
 }
 
+/* A clicked point or route shows as picked; the browser's focus box would hide its ring. */
+.core-map :deep(.leaflet-interactive:focus) {
+  outline: none;
+}
+
 .core-map :deep(.leaflet-control-attribution) {
   font-size: 10px;
 }
