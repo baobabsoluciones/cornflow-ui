@@ -1,29 +1,44 @@
 <!--
-  CoreMap: places on a map (stores, depots, stations) and the routes between them, with one of
-  them picked. Drawn with Leaflet on OpenStreetMap tiles; the points are circles in the app's
-  colours, so a page can hold hundreds.
-  - `points`: `{ id, lat, lng }`, with an optional `label` and `detail` (shown when hovered), a
-    `tone` or a `color`, and a `size` in px.
-  - `routes`: `{ id, path: [lat, lng][] }`, with an optional `label`, `tone` or `color`, `dashed`.
-  - `v-model:selected`: the id of the point or route picked; a click picks it, a second click or
-    Escape lets it go. The picked point is drawn larger, above the others.
-  - `detail` slot: what the picked item opens, in a panel over the map, with `{ point, route, close }`.
-  - The view fits what is drawn whenever it changes; with nothing drawn, it shows `bounds`
-    (`[[south, west], [north, east]]`), or the whole world.
-  - `legend`: entries drawn in a corner of the map, as CoreChartLegend takes them.
-  - `tiles`: another tile server (`{ url, attribution, maxZoom }`) instead of OpenStreetMap.
+  CoreMap: a map made of layers, drawn with Leaflet in the app's colours.
+
+  The simple map takes `points` and `routes` (as CoreMapPoints and CoreMapRoutes take them):
+    <CoreMap v-model:selected="store" :points="stores" :routes="routes" />
+
+  A richer one puts layers inside, drawn from the bottom up as areas, heat, routes and points:
+    <CoreMap v-model:selected="picked" :base-maps="[CORE_MAP_TILES.light, CORE_MAP_TILES.satellite]"
+      :controls="['layers', 'fullscreen', 'area']" @select-area="filterBy">
+      <CoreMapAreas label="Zones" :geojson="zones" :values="demand" scale-label="Demand" />
+      <CoreMapHeat label="Orders" :points="orders" />
+      <CoreMapRoutes label="Trips" :routes="trips" arrows />
+      <CoreMapPoints label="Clients" :points="clients" cluster />
+    </CoreMap>
+
+  - `v-model:selected`: the id of the item picked in any layer; a click picks it, a second click
+    or Escape lets it go. The `detail` slot opens over the map for it, with
+    `{ point, route, area, item, kind, close }`.
+  - The view fits what the layers draw whenever their data changes; with nothing drawn, it shows
+    `bounds` (`[[south, west], [north, east]]`), or the whole world.
+  - The tools on the left zoom and show everything. `controls` adds `layers` (base maps and the
+    layers that have a `label`, to show or hide), `fullscreen` and `area` (drag a rectangle:
+    `select-area` gives its bounds and the ids of the points and areas inside, or `null` when
+    cleared).
+  - `base-maps`: tile servers to choose from (`CORE_MAP_TILES` has some ready); `tiles`, the one
+    server when there is no choice. OpenStreetMap by default. In dark mode light tiles are
+    darkened.
+  - The legend in the corner holds `legend` (entries as CoreChartLegend takes them), the colour
+    scales of the layers and the `legend` slot.
   - `scroll-zoom`: the mouse wheel zooms; off by default, so the wheel scrolls the page.
-  - `focus(id)` (through a template ref) centres the map on a point or a route.
-  <CoreMap v-model:selected="store" :points="stores" :routes="routes" :height="420">
-    <template #detail="{ point }">{{ point?.label }}</template>
-  </CoreMap>
+  - Exposed: `focus(id)` centres the map on an item, `fit()` shows everything, `getMap()` gives
+    the Leaflet map. `ready` gives it too, once it exists. A layer of the application's own takes
+    it with `useCoreMap()`.
 -->
 <template>
   <div
     ref="root"
     class="core-map"
+    :class="{ 'has-dark-tiles': activeTiles.dark, 'is-picking-area': picking }"
     :style="{ height: `${height}px` }"
-    @keydown.esc="selected != null && emit('update:selected', null)"
+    @keydown.esc="onEscape"
   >
     <div
       ref="container"
@@ -31,6 +46,161 @@
       role="region"
       :aria-label="label || undefined"
     />
+
+    <CoreMapRoutes
+      v-if="routes.length"
+      :routes="routes"
+    />
+    <CoreMapPoints
+      v-if="points.length"
+      :points="points"
+    />
+    <slot />
+
+    <div
+      class="core-map__tools"
+      role="toolbar"
+      :aria-label="t('dashboard.map.tools')"
+      aria-orientation="vertical"
+    >
+      <div class="core-map__tool-group">
+        <button
+          type="button"
+          class="core-map__tool"
+          :title="t('dashboard.map.zoomIn')"
+          :aria-label="t('dashboard.map.zoomIn')"
+          @click="leaflet?.zoomIn()"
+        >
+          <CoreIcon
+            name="mdi-plus"
+            :size="18"
+          />
+        </button>
+        <button
+          type="button"
+          class="core-map__tool"
+          :title="t('dashboard.map.zoomOut')"
+          :aria-label="t('dashboard.map.zoomOut')"
+          @click="leaflet?.zoomOut()"
+        >
+          <CoreIcon
+            name="mdi-minus"
+            :size="18"
+          />
+        </button>
+      </div>
+      <div class="core-map__tool-group">
+        <button
+          type="button"
+          class="core-map__tool"
+          :title="t('dashboard.map.fit')"
+          :aria-label="t('dashboard.map.fit')"
+          @click="fit()"
+        >
+          <CoreIcon
+            name="mdi-fit-to-screen-outline"
+            :size="17"
+          />
+        </button>
+        <button
+          v-if="controls.includes('fullscreen')"
+          type="button"
+          class="core-map__tool"
+          data-tool="fullscreen"
+          :title="t(fullscreen ? 'dashboard.map.exitFullscreen' : 'dashboard.map.fullscreen')"
+          :aria-label="t(fullscreen ? 'dashboard.map.exitFullscreen' : 'dashboard.map.fullscreen')"
+          :aria-pressed="fullscreen"
+          @click="toggleFullscreen"
+        >
+          <CoreIcon
+            :name="fullscreen ? 'mdi-fullscreen-exit' : 'mdi-fullscreen'"
+            :size="19"
+          />
+        </button>
+        <button
+          v-if="controls.includes('area')"
+          type="button"
+          class="core-map__tool"
+          data-tool="area"
+          :class="{ 'is-active': picking || hasArea }"
+          :title="t(hasArea ? 'dashboard.map.clearArea' : 'dashboard.map.selectArea')"
+          :aria-label="t(hasArea ? 'dashboard.map.clearArea' : 'dashboard.map.selectArea')"
+          :aria-pressed="picking || hasArea"
+          @click="toggleArea"
+        >
+          <CoreIcon
+            :name="hasArea ? 'mdi-selection-remove' : 'mdi-selection-drag'"
+            :size="17"
+          />
+        </button>
+        <CorePopover
+          v-if="controls.includes('layers')"
+          side="right"
+          align="start"
+          :width="240"
+        >
+          <template #trigger>
+            <button
+              type="button"
+              class="core-map__tool"
+              data-tool="layers"
+              :title="t('dashboard.map.layers')"
+              :aria-label="t('dashboard.map.layers')"
+            >
+              <CoreIcon
+                name="mdi-layers-outline"
+                :size="18"
+              />
+            </button>
+          </template>
+          <div class="core-map__layers">
+            <template v-if="baseTiles.length > 1">
+              <p class="core-map__layers-title">
+                {{ t('dashboard.map.baseMap') }}
+              </p>
+              <div
+                class="core-map__bases"
+                role="radiogroup"
+                :aria-label="t('dashboard.map.baseMap')"
+              >
+                <button
+                  v-for="(tiles, index) in baseTiles"
+                  :key="tiles.url"
+                  type="button"
+                  role="radio"
+                  class="core-map__base"
+                  :class="{ 'is-active': index === baseIndex }"
+                  :aria-checked="index === baseIndex"
+                  @click="baseIndex = index"
+                >
+                  {{ tiles.label ?? `${index + 1}` }}
+                </button>
+              </div>
+            </template>
+            <template v-if="namedLayers.length">
+              <p class="core-map__layers-title">
+                {{ t('dashboard.map.overlays') }}
+              </p>
+              <CoreCheckbox
+                v-for="layer in namedLayers"
+                :key="layer.id"
+                class="core-map__layer"
+                :model-value="isVisible(layer.id)"
+                @update:model-value="setVisible(layer.id, $event)"
+              >
+                <span
+                  class="core-map__swatch"
+                  :style="{ background: layer.color?.() }"
+                  aria-hidden="true"
+                />
+                {{ layer.label?.() }}
+              </CoreCheckbox>
+            </template>
+          </div>
+        </CorePopover>
+      </div>
+    </div>
+
     <aside
       v-if="selectedItem && $slots.detail"
       class="core-map__detail"
@@ -41,84 +211,104 @@
         variant="icon"
         size="xs"
         icon="mdi-close"
-        :aria-label="i18n.global.t('common.close')"
+        :aria-label="t('common.close')"
         @click="emit('update:selected', null)"
       />
       <slot
         name="detail"
-        :point="selectedItem.kind === 'point' ? selectedItem.item : null"
-        :route="selectedItem.kind === 'route' ? selectedItem.item : null"
+        :point="selectedItem.kind === 'point' ? (selectedItem.item as CoreMapPoint) : null"
+        :route="selectedItem.kind === 'route' ? (selectedItem.item as CoreMapRoute) : null"
+        :area="selectedItem.kind === 'area' ? (selectedItem.item as CoreMapArea) : null"
+        :item="selectedItem.item"
+        :kind="selectedItem.kind"
         :close="() => emit('update:selected', null)"
       />
     </aside>
-    <CoreChartLegend
-      v-if="legend.length"
+
+    <div
+      v-if="legend.length || scales.length || $slots.legend"
       class="core-map__legend"
-      :items="legend"
-    />
+    >
+      <CoreChartLegend
+        v-if="legend.length"
+        :items="legend"
+      />
+      <div
+        v-for="(scale, index) in scales"
+        :key="index"
+        class="core-map__scale"
+      >
+        <span
+          v-if="scale.label"
+          class="core-map__scale-label"
+        >{{ scale.label }}</span>
+        <span
+          class="core-map__scale-bar"
+          :style="{ background: scaleGradient(scale) }"
+          aria-hidden="true"
+        />
+        <span class="core-map__scale-ends">
+          <span>{{ scale.minLabel ?? scale.format?.(scale.min) ?? scale.min }}</span>
+          <span>{{ scale.maxLabel ?? scale.format?.(scale.max) ?? scale.max }}</span>
+        </span>
+      </div>
+      <slot name="legend" />
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import CoreButton from '@cornflow-ui/core/components/core/CoreButton.vue'
+import CoreCheckbox from '@cornflow-ui/core/components/core/CoreCheckbox.vue'
+import CoreIcon from '@cornflow-ui/core/components/core/CoreIcon.vue'
+import CorePopover from '@cornflow-ui/core/components/core/CorePopover.vue'
 import CoreChartLegend, {
   type CoreChartLegendItem,
 } from '@cornflow-ui/core/components/core/dashboard/CoreChartLegend.vue'
-import { seriesColors, toneColor } from '@cornflow-ui/core/components/core/dashboard/chartModel'
+import type { CoreMapArea } from '@cornflow-ui/core/components/core/dashboard/CoreMapAreas.vue'
+import CoreMapPoints, { type CoreMapPoint } from '@cornflow-ui/core/components/core/dashboard/CoreMapPoints.vue'
+import CoreMapRoutes, { type CoreMapRoute } from '@cornflow-ui/core/components/core/dashboard/CoreMapRoutes.vue'
+import {
+  CORE_MAP_TILES,
+  MAP_CONTEXT,
+  MAP_PANES,
+  flattenPlaces,
+  type CoreMapContext,
+  type CoreMapId,
+  type CoreMapLatLng,
+  type CoreMapLayerHandle,
+  type CoreMapScale,
+  type CoreMapTiles,
+} from '@cornflow-ui/core/components/core/dashboard/mapModel'
 import { useChartTheme } from '@cornflow-ui/core/composables/useChartTheme'
 import { i18n } from '@cornflow-ui/core/plugins/i18n'
-import type { CoreTone } from '@cornflow-ui/core/types/ui'
 
 defineOptions({ name: 'CoreMap' })
 
-/** A place on the map. */
-export interface CoreMapPoint {
-  id: string | number
-  lat: number
-  lng: number
-  label?: string
-  detail?: string
-  tone?: CoreTone
-  color?: string
-  /** Diameter in px (12 by default). */
-  size?: number
-}
+export type { CoreMapPoint, CoreMapRoute, CoreMapTiles }
 
-/** A line through places on the map. */
-export interface CoreMapRoute {
-  id: string | number
-  path: [number, number][]
-  label?: string
-  tone?: CoreTone
-  color?: string
-  dashed?: boolean
-}
+export type CoreMapControl = 'layers' | 'fullscreen' | 'area'
 
-/** A tile server: its URL template, the credit it asks for and its deepest zoom. */
-export interface CoreMapTiles {
-  url: string
-  attribution: string
-  maxZoom?: number
-}
-
-const OSM_TILES: CoreMapTiles = {
-  url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  maxZoom: 19,
+/** A stretch picked on the map, and the ids of what falls inside it. */
+export interface CoreMapAreaSelection {
+  bounds: [CoreMapLatLng, CoreMapLatLng]
+  ids: CoreMapId[]
 }
 
 const props = withDefaults(
   defineProps<{
     points?: CoreMapPoint[]
     routes?: CoreMapRoute[]
-    selected?: string | number | null
+    selected?: CoreMapId | null
     height?: number
-    bounds?: [[number, number], [number, number]]
+    bounds?: [CoreMapLatLng, CoreMapLatLng]
     legend?: CoreChartLegendItem[]
     tiles?: CoreMapTiles
+    baseMaps?: CoreMapTiles[]
+    controls?: CoreMapControl[]
     scrollZoom?: boolean
     /** The deepest zoom the view fits to, so one point does not fill the map with a street. */
     maxFitZoom?: number
@@ -133,142 +323,125 @@ const props = withDefaults(
     bounds: undefined,
     legend: () => [],
     tiles: undefined,
+    baseMaps: () => [],
+    controls: () => [],
     scrollZoom: false,
     maxFitZoom: 14,
     label: '',
   },
 )
 
-const emit = defineEmits<{ 'update:selected': [id: string | number | null] }>()
+const emit = defineEmits<{
+  'update:selected': [id: CoreMapId | null]
+  'select-area': [selection: CoreMapAreaSelection | null]
+  ready: [map: L.Map]
+}>()
+
+const t = (key: string) => i18n.global.t(key)
 
 const root = ref<HTMLElement | null>(null)
 const container = ref<HTMLElement | null>(null)
 const { palette } = useChartTheme(root)
 
-const DEFAULT_SIZE = 12
-const SELECTED_GROWTH = 6
-const WORLD_CENTER: [number, number] = [20, 0]
+const WORLD_CENTER: CoreMapLatLng = [20, 0]
+
+/* The layers */
+
+const leaflet = shallowRef<L.Map | null>(null)
+const layers = shallowRef<CoreMapLayerHandle[]>([])
+const hidden = ref(new Set<string>())
+
+let fitQueued = false
+
+const context: CoreMapContext = {
+  map: leaflet,
+  palette,
+  selected: computed(() => props.selected),
+  pick: (id) => emit('update:selected', sameSelected(id) ? null : id),
+  register: (handle) => {
+    layers.value = [...layers.value, handle]
+    return () => {
+      layers.value = layers.value.filter((layer) => layer !== handle)
+    }
+  },
+  isVisible: (id) => !hidden.value.has(id),
+  setVisible: (id, visible) => {
+    if (visible === !hidden.value.has(id)) return
+    const next = new Set(hidden.value)
+    if (visible) next.delete(id)
+    else next.add(id)
+    hidden.value = next
+  },
+  changed: () => {
+    if (fitQueued) return
+    fitQueued = true
+    nextTick(() => {
+      fitQueued = false
+      fit()
+    })
+  },
+}
+
+provide(MAP_CONTEXT, context)
+
+const { isVisible, setVisible } = context
+
+const sameSelected = (id: CoreMapId) => props.selected != null && String(id) === String(props.selected)
+
+const namedLayers = computed(() => layers.value.filter((layer) => layer.label?.()))
+
+const shownLayers = computed(() => layers.value.filter((layer) => isVisible(layer.id)))
+
+const scales = computed(() =>
+  shownLayers.value.map((layer) => layer.scale?.() ?? null).filter((scale): scale is CoreMapScale => scale !== null),
+)
+
+const selectedItem = computed(() => {
+  if (props.selected == null) return null
+  for (const layer of layers.value) {
+    const found = layer.find?.(props.selected)
+    if (found) return found
+  }
+  return null
+})
+
+function scaleGradient(scale: CoreMapScale): string {
+  const { colors, midpoint, min, max } = scale
+  if (midpoint !== undefined && colors.length === 4 && max > min) {
+    const middle = Math.min(100, Math.max(0, ((midpoint - min) / (max - min)) * 100))
+    return `linear-gradient(to right, ${colors[0]} 0%, ${colors[1]} ${middle}%, ${colors[2]} ${middle}%, ${colors[3]} 100%)`
+  }
+  return `linear-gradient(to right, ${colors.join(', ')})`
+}
+
+/* The map */
 
 let map: L.Map | null = null
-let layer: L.LayerGroup | null = null
+let tileLayer: L.TileLayer | null = null
 let resizeObserver: ResizeObserver | null = null
 let resizeTimer: ReturnType<typeof setTimeout> | null = null
 /** The view is fitted once the map has a size (it may mount hidden, in a tab). */
 let fitPending = true
-const markers = new Map<string, L.CircleMarker>()
-const lines = new Map<string, L.Polyline>()
 
-const sameId = (a: unknown, b: unknown) => a != null && b != null && String(a) === String(b)
+const baseTiles = computed<CoreMapTiles[]>(() =>
+  props.baseMaps.length ? props.baseMaps : [props.tiles ?? CORE_MAP_TILES.streets],
+)
+const baseIndex = ref(0)
+const activeTiles = computed(() => baseTiles.value[Math.min(baseIndex.value, baseTiles.value.length - 1)])
 
-const selectedItem = computed(() => {
-  if (props.selected == null) return null
-  const point = props.points.find((item) => sameId(item.id, props.selected))
-  if (point) return { kind: 'point' as const, item: point }
-  const route = props.routes.find((item) => sameId(item.id, props.selected))
-  return route ? { kind: 'route' as const, item: route } : null
-})
-
-const pointColor = (point: CoreMapPoint) => point.color ?? toneColor(palette.value, point.tone ?? 'primary')
-
-const routeColors = computed(() => seriesColors(palette.value, props.routes))
-
-function pointStyle(point: CoreMapPoint, picked: boolean): L.CircleMarkerOptions {
-  const size = point.size ?? DEFAULT_SIZE
-  return {
-    radius: (picked ? size + SELECTED_GROWTH : size) / 2,
-    color: picked ? palette.value.text : palette.value.surface,
-    weight: picked ? 3 : 2,
-    fillColor: pointColor(point),
-    fillOpacity: 1,
-  }
+function showTiles() {
+  if (!map) return
+  tileLayer?.remove()
+  const tiles = activeTiles.value
+  tileLayer = L.tileLayer(tiles.url, {
+    attribution: tiles.attribution,
+    maxZoom: tiles.maxZoom ?? 19,
+    ...(tiles.subdomains ? { subdomains: tiles.subdomains } : {}),
+  }).addTo(map)
 }
 
-function routeStyle(route: CoreMapRoute, index: number, picked: boolean): L.PolylineOptions {
-  return {
-    color: route.color ?? (route.tone ? toneColor(palette.value, route.tone) : routeColors.value[index]),
-    weight: picked ? 6 : 4,
-    opacity: picked || props.selected == null ? 0.9 : 0.55,
-    dashArray: route.dashed ? '8 8' : undefined,
-    lineCap: 'round',
-    lineJoin: 'round',
-  }
-}
-
-/** The hover text, built as nodes so a label is never read as HTML. */
-function tooltip(label?: string, detail?: string): HTMLElement | null {
-  if (!label && !detail) return null
-  const element = document.createElement('div')
-  element.className = 'core-map__tooltip'
-  if (label) {
-    const title = document.createElement('strong')
-    title.textContent = label
-    element.append(title)
-  }
-  if (detail) {
-    const line = document.createElement('span')
-    line.textContent = detail
-    element.append(line)
-  }
-  return element
-}
-
-function pick(id: string | number) {
-  emit('update:selected', sameId(id, props.selected) ? null : id)
-}
-
-/** Draws the routes and points again, from scratch. */
-function draw() {
-  if (!map || !layer) return
-  layer.clearLayers()
-  markers.clear()
-  lines.clear()
-
-  props.routes.forEach((route, index) => {
-    if (route.path.length < 2) return
-    const picked = sameId(route.id, props.selected)
-    const line = L.polyline(route.path, routeStyle(route, index, picked))
-    const text = tooltip(route.label)
-    if (text) line.bindTooltip(text, { sticky: true })
-    line.on('click', () => pick(route.id))
-    line.addTo(layer!)
-    lines.set(String(route.id), line)
-  })
-
-  for (const point of props.points) {
-    if (!Number.isFinite(point.lat) || !Number.isFinite(point.lng)) continue
-    const picked = sameId(point.id, props.selected)
-    const marker = L.circleMarker([point.lat, point.lng], pointStyle(point, picked))
-    const text = tooltip(point.label, point.detail)
-    if (text) marker.bindTooltip(text, { direction: 'top', offset: [0, -(point.size ?? DEFAULT_SIZE) / 2] })
-    marker.on('click', () => pick(point.id))
-    marker.addTo(layer!)
-    markers.set(String(point.id), marker)
-  }
-
-  markers.get(String(props.selected))?.bringToFront()
-}
-
-/** Restyles the items whose pick changed, without drawing everything again. */
-function restyle() {
-  props.points.forEach((point) => {
-    const marker = markers.get(String(point.id))
-    marker?.setStyle(pointStyle(point, sameId(point.id, props.selected)))
-  })
-  props.routes.forEach((route, index) => {
-    lines.get(String(route.id))?.setStyle(routeStyle(route, index, sameId(route.id, props.selected)))
-  })
-  markers.get(String(props.selected))?.bringToFront()
-}
-
-/** Every place drawn: the points and the routes' paths. */
-function drawnPlaces(): [number, number][] {
-  return [
-    ...props.points
-      .filter((point) => Number.isFinite(point.lat) && Number.isFinite(point.lng))
-      .map((point) => [point.lat, point.lng] as [number, number]),
-    ...props.routes.flatMap((route) => route.path),
-  ]
-}
+/** Every place the shown layers draw. */
+const drawnPlaces = () => shownLayers.value.flatMap((layer) => layer.places())
 
 /** Fits the view to what is drawn, or to `bounds` (the whole world) with nothing drawn. */
 function fit() {
@@ -291,21 +464,108 @@ function fit() {
   }
 }
 
-/** Centres the map on a point or a route. */
-function focus(id: string | number) {
+/** Centres the map on an item of any layer. */
+function focus(id: CoreMapId) {
   if (!map) return
-  const point = props.points.find((item) => sameId(item.id, id))
-  if (point) {
-    map.setView([point.lat, point.lng], Math.max(map.getZoom(), Math.min(props.maxFitZoom, 12)))
+  const found = layers.value.map((layer) => layer.find?.(id)).find(Boolean)
+  if (!found) return
+  const item = found.item as { lat?: number; lng?: number; path?: unknown; polygon?: unknown; center?: CoreMapLatLng }
+  if (typeof item.lat === 'number' && typeof item.lng === 'number') {
+    map.setView([item.lat, item.lng], Math.max(map.getZoom(), Math.min(props.maxFitZoom, 12)))
     return
   }
-  const route = props.routes.find((item) => sameId(item.id, id))
-  if (route?.path.length) {
-    map.fitBounds(L.latLngBounds(route.path), { padding: [28, 28], maxZoom: props.maxFitZoom })
+  const places = item.center ? [item.center] : flattenPlaces(item.path ?? item.polygon)
+  if (places.length) map.fitBounds(L.latLngBounds(places), { padding: [28, 28], maxZoom: props.maxFitZoom })
+}
+
+defineExpose({ focus, fit, getMap: () => map })
+
+/* Fullscreen */
+
+const fullscreen = ref(false)
+
+function toggleFullscreen() {
+  if (document.fullscreenElement === root.value) document.exitFullscreen?.()
+  else root.value?.requestFullscreen?.()
+}
+
+function onFullscreenChange() {
+  fullscreen.value = document.fullscreenElement === root.value
+  nextTick(() => map?.invalidateSize({ animate: false }))
+}
+
+/* Picking an area */
+
+const picking = ref(false)
+const hasArea = ref(false)
+let areaStart: L.LatLng | null = null
+let areaShape: L.Rectangle | null = null
+
+function setPicking(value: boolean) {
+  picking.value = value
+  if (!map) return
+  if (value) map.dragging.disable()
+  else map.dragging.enable()
+}
+
+function clearArea() {
+  areaShape?.remove()
+  areaShape = null
+  if (hasArea.value) emit('select-area', null)
+  hasArea.value = false
+}
+
+function toggleArea() {
+  if (hasArea.value) clearArea()
+  else setPicking(!picking.value)
+}
+
+function onAreaStart(event: L.LeafletMouseEvent) {
+  if (!picking.value || !map) return
+  areaStart = event.latlng
+  areaShape?.remove()
+  areaShape = L.rectangle(L.latLngBounds(areaStart, areaStart), {
+    color: palette.value.primary,
+    weight: 2,
+    dashArray: '6 4',
+    fillColor: palette.value.primary,
+    fillOpacity: 0.08,
+    interactive: false,
+  }).addTo(map)
+}
+
+function onAreaMove(event: L.LeafletMouseEvent) {
+  if (picking.value && areaStart) areaShape?.setBounds(L.latLngBounds(areaStart, event.latlng))
+}
+
+function onAreaEnd(event: L.LeafletMouseEvent) {
+  if (!picking.value || !areaStart) return
+  const bounds = L.latLngBounds(areaStart, event.latlng)
+  areaStart = null
+  setPicking(false)
+  hasArea.value = true
+  emit('select-area', {
+    bounds: [
+      [bounds.getSouth(), bounds.getWest()],
+      [bounds.getNorth(), bounds.getEast()],
+    ],
+    ids: shownLayers.value.flatMap((layer) => layer.within?.(bounds) ?? []),
+  })
+}
+
+function onEscape() {
+  if (picking.value) {
+    areaShape?.remove()
+    areaStart = null
+    setPicking(false)
+  } else if (props.selected != null) {
+    emit('update:selected', null)
+  } else if (hasArea.value) {
+    clearArea()
   }
 }
 
-defineExpose({ focus, fit })
+/* Lifecycle */
 
 onMounted(() => {
   if (!container.value) return
@@ -313,17 +573,22 @@ onMounted(() => {
     center: WORLD_CENTER,
     zoom: 2,
     scrollWheelZoom: props.scrollZoom,
+    zoomControl: false,
     attributionControl: true,
   })
-  const tiles = props.tiles ?? OSM_TILES
-  L.tileLayer(tiles.url, {
-    attribution: tiles.attribution,
-    maxZoom: tiles.maxZoom ?? 19,
-  }).addTo(map)
-  layer = L.layerGroup().addTo(map)
-  draw()
+  for (const pane of Object.values(MAP_PANES)) {
+    const element = map.createPane(pane.name)
+    element.style.zIndex = String(pane.zIndex)
+  }
+  showTiles()
+  map.on('mousedown', onAreaStart)
+  map.on('mousemove', onAreaMove)
+  map.on('mouseup', onAreaEnd)
+  leaflet.value = map
   fit()
+  emit('ready', map)
 
+  document.addEventListener('fullscreenchange', onFullscreenChange)
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => {
       if (resizeTimer) clearTimeout(resizeTimer)
@@ -337,25 +602,15 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  document.removeEventListener('fullscreenchange', onFullscreenChange)
   resizeObserver?.disconnect()
   if (resizeTimer) clearTimeout(resizeTimer)
+  leaflet.value = null
   map?.remove()
   map = null
-  layer = null
 })
 
-watch(
-  () => [props.points, props.routes],
-  () => {
-    draw()
-    fit()
-  },
-  { deep: true },
-)
-
-watch(() => props.selected, restyle)
-
-watch(palette, draw)
+watch(activeTiles, showTiles)
 </script>
 
 <style scoped>
@@ -368,11 +623,137 @@ watch(palette, draw)
   font-family: var(--font-sans);
 }
 
+.core-map:fullscreen {
+  height: 100vh !important;
+  border-radius: 0;
+}
+
 .core-map__canvas {
   position: absolute;
   inset: 0;
   z-index: 0;
   background: var(--color-surface-muted);
+}
+
+.core-map.is-picking-area .core-map__canvas {
+  cursor: crosshair;
+}
+
+.core-map__tools {
+  position: absolute;
+  top: calc(var(--spacing) * 3);
+  left: calc(var(--spacing) * 3);
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 2);
+}
+
+.core-map__tool-group {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.core-map__tool {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.core-map__tool + .core-map__tool {
+  border-top: 1px solid var(--color-border);
+}
+
+.core-map__tool:hover {
+  background: var(--color-surface-hover);
+}
+
+.core-map__tool:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.core-map__tool.is-active {
+  background: var(--color-primary-subtle);
+  color: var(--color-primary);
+}
+
+.core-map__layers {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 2);
+  padding: calc(var(--spacing) * 1);
+}
+
+.core-map__layers-title {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-subtle);
+  text-transform: uppercase;
+}
+
+.core-map__layers-title:not(:first-child) {
+  margin-top: calc(var(--spacing) * 2);
+}
+
+.core-map__bases {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(var(--spacing) * 1.5);
+}
+
+.core-map__base {
+  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.core-map__base:hover {
+  background: var(--color-surface-hover);
+}
+
+.core-map__base:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.core-map__base.is-active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-subtle);
+  color: var(--color-primary);
+  font-weight: var(--font-weight-medium);
+}
+
+.core-map__layer {
+  font-size: var(--text-sm);
+}
+
+.core-map__swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: calc(var(--spacing) * 1.5);
+  border-radius: var(--radius-full);
+  vertical-align: baseline;
 }
 
 .core-map__detail {
@@ -402,11 +783,41 @@ watch(palette, draw)
   bottom: calc(var(--spacing) * 3);
   left: calc(var(--spacing) * 3);
   z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 2);
   max-width: calc(100% - var(--spacing) * 6);
-  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 3);
+  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--color-surface) 92%, transparent);
   box-shadow: var(--shadow-sm);
+}
+
+.core-map__scale {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 150px;
+}
+
+.core-map__scale-label {
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text);
+}
+
+.core-map__scale-bar {
+  height: 8px;
+  border-radius: var(--radius-full);
+}
+
+.core-map__scale-ends {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(var(--spacing) * 3);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .core-map :deep(.leaflet-container) {
@@ -437,6 +848,19 @@ watch(palette, draw)
   border-top-color: var(--color-inverse);
 }
 
+.core-map :deep(.leaflet-tooltip.core-map__label) {
+  padding: 1px calc(var(--spacing) * 1.5);
+  background: color-mix(in srgb, var(--color-surface) 90%, transparent);
+  box-shadow: none;
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text);
+}
+
+.core-map :deep(.leaflet-tooltip.core-map__label::before) {
+  display: none;
+}
+
 .core-map :deep(.core-map__tooltip) {
   display: flex;
   flex-direction: column;
@@ -449,8 +873,8 @@ watch(palette, draw)
 </style>
 
 <style>
-/* Dark mode: the light tiles, turned dark without changing the hues of land and water. */
-body[data-theme='dark'] .core-map .leaflet-tile-pane {
+/* Dark mode: light tiles, turned dark without changing the hues of land and water. */
+body[data-theme='dark'] .core-map:not(.has-dark-tiles) .leaflet-tile-pane {
   filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.85);
 }
 </style>
