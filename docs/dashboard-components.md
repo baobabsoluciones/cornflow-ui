@@ -7,8 +7,8 @@ draw it in the app's colours, follow the dark mode, and look the same in every a
 
 In an application this guide ships with the package, at
 `node_modules/@cornflow-ui/core/docs/dashboard-components.md`. Every piece is in the component
-catalog (`npm run catalog` in core, sections "Dashboards", "Charts and KPIs", "Maps and filters"
-and "Calendar and Gantt"), with its variants and states.
+catalog (`npm run catalog` in core, sections "Dashboards", "Charts and KPIs", "Maps and filters",
+"Map layers" and "Calendar and Gantt"), with its variants and states.
 
 ## The pieces
 
@@ -26,7 +26,8 @@ All of them live in `@cornflow-ui/core/components/core/` (`CoreCard`, `CoreStat`
 | `CoreHeatmap` | A value per row and column, shaded by size, on one scale or around a midpoint |
 | `CoreSparkline` | The trend of a figure in a small line with no axes |
 | `CoreFigureGrid` | A table of figures by row and column, with a detail for the one picked |
-| `CoreMap` | Places and routes on a map, one of them picked, with its detail |
+| `CoreMap` | A map of layers: places, routes, areas coloured by a figure and heat, with one item picked and its detail |
+| `CoreMapPoints`, `CoreMapRoutes`, `CoreMapAreas`, `CoreMapHeat` | The layers of a map |
 | `CoreCalendar` | What happens on which day, by month or by week |
 | `CoreGantt` | Rows on a timeline with their bars: jobs by machine, trips by vehicle, shifts by person |
 | `CoreDatePicker`, `CoreCalendarMonth` | A field to pick a day or a period; the month calendar it opens |
@@ -131,8 +132,9 @@ const rows = computed(() => filterRows(allRows.value))
 
 ## Maps
 
-`CoreMap` draws places (`points`: `{ id, lat, lng, label?, detail?, tone?, color?, size? }`) and
-`routes` (`{ id, path: [lat, lng][], label?, tone?, color?, dashed? }`) on OpenStreetMap tiles:
+`CoreMap` is a map made of layers. Its simplest form takes `points`
+(`{ id, lat, lng, label?, detail?, tone?, color?, size?, icon? }`) and `routes`
+(`{ id, path: [lat, lng][], label?, tone?, color?, dashed? }`):
 
 ```vue
 <CoreMap v-model:selected="depot" :points="depots" :routes="routes" :legend="legend" :height="420">
@@ -142,16 +144,83 @@ const rows = computed(() => filterRows(allRows.value))
 </CoreMap>
 ```
 
-- A click picks a point or a route (`v-model:selected`, its id); a second click or Escape lets it
-  go. The `detail` slot opens over the map for the item picked. Share the pick with a table or a
-  chart beside the map, so they move together.
-- The view fits what is drawn whenever it changes. With nothing drawn it shows `bounds`
-  (`[[south, west], [north, east]]`), or the whole world. `focus(id)`, through a template ref,
-  centres it on one item.
+A richer map puts layers inside. They are drawn from the bottom up as areas, heat, routes and
+points, whatever their order, and each one is optional:
+
+```vue
+<CoreMap
+  v-model:selected="picked"
+  :base-maps="[CORE_MAP_TILES.light, CORE_MAP_TILES.satellite]"
+  :controls="['layers', 'fullscreen', 'area']"
+  @select-area="filterByArea"
+>
+  <CoreMapAreas label="Zones" :geojson="zones" :values="demandByZone" scale-label="Demand" />
+  <CoreMapHeat label="Orders" :points="orders" :visible="false" />
+  <CoreMapRoutes label="Trips" :routes="trips" arrows />
+  <CoreMapPoints label="Clients" :points="clients" cluster />
+  <CoreMapPoints label="Depots" :points="depots" labels />
+  <template #detail="{ point, route, area }">…</template>
+</CoreMap>
+```
+
+| Layer | What it draws |
+| --- | --- |
+| `CoreMapPoints` | Circles, or pins with an `icon` (`mdi-…`); `labels` keeps their names written beside them; `cluster` gathers close points in a bubble with how many they are, until `cluster-until` zoom |
+| `CoreMapRoutes` | Lines; `arrows` shows which way they go, `animated` makes dashes flow along them; a route with `progress` (0–1) draws the part travelled and the vehicle where it is (`icon`) |
+| `CoreMapAreas` | Polygons, circles of a `radius` in metres around a `center`, or the regions of a GeoJSON (`geojson`, with `id-key`, `label-key` and `values` by id or `value-key`); with figures they are coloured on a scale shown in the legend, around `midpoint` when it has one |
+| `CoreMapHeat` | Where points gather (`{ lat, lng, weight? }`), from the primary to the danger tone; `radius`, `blur` and `max` shape it |
+
+- Every layer takes a `label`, its name in the layer switch, and `visible`, whether it starts
+  shown.
+- A click picks an item of any layer (`v-model:selected`, its id); a second click or Escape lets
+  it go. The `detail` slot opens over the map for it, with `{ point, route, area, item, kind }`.
+  Share the pick with a table or a chart beside the map, so they move together.
+- The tools on the left zoom and show everything. `controls` adds the layer switch (`layers`:
+  base maps and the named layers), `fullscreen`, and `area`: the user drags a rectangle and
+  `select-area` gives its bounds and the ids of the points and areas inside (`null` when cleared),
+  to filter the rest of the page.
+- The view fits what the shown layers draw whenever their data changes. With nothing drawn it
+  shows `bounds` (`[[south, west], [north, east]]`), or the whole world. `focus(id)`, through a
+  template ref, centres it on one item.
+- `base-maps` lists the tile servers to choose from; `CORE_MAP_TILES` has streets, light, dark and
+  satellite ready. `tiles` sets the one server when there is no choice. Each server has its terms
+  of use: keep its credit and stay within its limits. In dark mode light tiles are darkened and
+  dark or satellite ones are left as they are.
+- The legend in the corner holds `legend` (entries as `CoreChartLegend` takes them), the colour
+  scales of the layers and the `legend` slot.
 - The wheel scrolls the page; `scroll-zoom` lets it zoom the map instead.
-- `tiles` takes another tile server (`{ url, attribution, maxZoom }`), as the terms of use of the
-  application ask. In dark mode the tiles are darkened.
 - The hover texts are written as text, so a label never runs as HTML.
+
+### A layer of your own
+
+A layer is a component inside `CoreMap`. `useMapLayer` (from
+`@cornflow-ui/core/components/core/dashboard/mapModel`) joins it to the map: it gives a Leaflet
+layer group that is on the map while the layer is shown, and takes what the map asks of it (the
+places to fit, the item with an id, the items inside an area, and how it shows in the switch and
+the legend):
+
+```ts
+const props = defineProps<{ stops: Stop[]; label?: string }>()
+const { context, group } = useMapLayer(
+  'stops',
+  {
+    view: () => ({ label: props.label }),
+    places: () => props.stops.map((stop) => [stop.lat, stop.lng]),
+  },
+  () => true,
+)
+watch(
+  [() => props.stops, context.palette],
+  () => {
+    group.clearLayers()
+    for (const stop of props.stops) L.marker([stop.lat, stop.lng]).addTo(group)
+  },
+  { immediate: true },
+)
+```
+
+`useCoreMap()` gives the same map without joining it, and the `ready` event or `getMap()` give
+the Leaflet map itself, for anything the layers do not cover.
 
 ## Days and periods
 
