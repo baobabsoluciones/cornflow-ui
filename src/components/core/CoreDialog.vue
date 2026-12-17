@@ -61,9 +61,14 @@ import {
   DialogRoot,
   DialogTitle,
 } from 'reka-ui'
+import { provide } from 'vue'
 import CoreIcon from '@cornflow-ui/core/components/core/CoreIcon.vue'
+import { IN_DIALOG } from '@cornflow-ui/core/composables/overlayLayer'
 
 defineOptions({ name: 'CoreDialog', inheritAttrs: false })
+
+// The popovers, menus and hover cards it holds open over it
+provide(IN_DIALOG, true)
 
 withDefaults(
   defineProps<{
