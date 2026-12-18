@@ -241,6 +241,8 @@ const emit = defineEmits<{
   filesSelected: [files: File[]]
   instanceSelected: [instance: Instance]
   externalEtlData: [rawData: Record<string, any>]
+  /** Tables the ETL loaded from the database; empty for loads without that metadata. */
+  etlTablesFromDb: [tables: string[]]
 }>()
 
 // State
@@ -573,7 +575,11 @@ const processFiles = async () => {
     )
 
     if (result.success && result.instance) {
-      handleProcessingSuccess(result.instance, result.warning)
+      handleProcessingSuccess(
+        result.instance,
+        result.warning,
+        result.etlTablesFromDb,
+      )
       if (result.rawData) {
         emit('externalEtlData', result.rawData)
       }
@@ -596,7 +602,11 @@ const processFromDb = async () => {
     )
 
     if (result.success && result.instance) {
-      handleProcessingSuccess(result.instance, result.warning)
+      handleProcessingSuccess(
+        result.instance,
+        result.warning,
+        result.etlTablesFromDb,
+      )
       if (result.rawData) {
         emit('externalEtlData', result.rawData)
       }
@@ -631,7 +641,11 @@ const processParameters = async () => {
     )
 
     if (result.success && result.instance) {
-      handleProcessingSuccess(result.instance, result.warning)
+      handleProcessingSuccess(
+        result.instance,
+        result.warning,
+        result.etlTablesFromDb,
+      )
       if (result.rawData) {
         emit('externalEtlData', result.rawData)
       }
@@ -648,8 +662,10 @@ const processParameters = async () => {
 const handleProcessingSuccess = (
   instance: Instance,
   warning: string | null | undefined = null,
+  etlTablesFromDb: string[] = [],
 ) => {
   loadedPreEtlValues.value = currentPreEtlValues.value
+  emit('etlTablesFromDb', etlTablesFromDb)
   emit('instanceSelected', instance)
   warningMessage.value = warning ?? null
 
