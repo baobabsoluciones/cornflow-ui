@@ -989,6 +989,34 @@ describe('CreateExecutionLoadInstance', () => {
       expect(wrapper.emitted('externalEtlData')).toBeTruthy()
     })
 
+    test('processFromDb success emits the tables loaded from the database', async () => {
+      mockInstanceProcessing.processFromDb.mockResolvedValueOnce({
+        success: true,
+        instance: mockInstance,
+        etlTablesFromDb: ['table_a'],
+      })
+      wrapper = createWrapper()
+      await wrapper.vm.processFromDb()
+      await nextTick()
+      expect(wrapper.emitted('etlTablesFromDb')).toEqual([[['table_a']]])
+      expect(wrapper.emitted('externalEtlData')).toBeFalsy()
+    })
+
+    test('a load without ETL metadata emits an empty list of tables from the database', async () => {
+      mockInstanceProcessing.processFiles.mockResolvedValueOnce({
+        success: true,
+        instance: mockInstance,
+      })
+      wrapper = createWrapper()
+      wrapper.vm.selectedFiles = [
+        new File(['{}'], 'test.json', { type: 'application/json' }),
+      ]
+      await wrapper.vm.processFiles()
+      await nextTick()
+      expect(wrapper.emitted('etlTablesFromDb')).toEqual([[[]]])
+      expect(wrapper.emitted('instanceSelected')).toBeTruthy()
+    })
+
     test('processFromDb failure surfaces errors', async () => {
       mockInstanceProcessing.processFromDb.mockResolvedValueOnce({
         success: false,

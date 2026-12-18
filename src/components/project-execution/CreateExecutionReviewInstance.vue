@@ -181,6 +181,11 @@ interface Props {
   instanceErrors?: string | null
   isEditMode?: boolean
   externalEtlFlow?: ExternalEtlFlowState | null
+  /**
+   * Tables the ETL loaded from the database (`__metadata__.tables_from_db`). Their master
+   * table comparison runs against the rows the ETL returned, not the full master table.
+   */
+  etlTablesFromDb?: string[]
   /** When true, we are on the review-instance step (used to clear stale force-retry dialog when entering the step). */
   isStepActive?: boolean
 }
@@ -189,6 +194,7 @@ const props = withDefaults(defineProps<Props>(), {
   instanceErrors: null,
   isEditMode: false,
   externalEtlFlow: null,
+  etlTablesFromDb: () => [],
   isStepActive: false,
 })
 
@@ -345,8 +351,8 @@ watch(
   { immediate: true },
 )
 
-// Detect master table matches when the instance is replaced, ETL metadata
-// changes, or the automation catalog (re)loads.
+// Detect master table matches when the instance is replaced, a new ETL load
+// arrives, or the automation catalog (re)loads.
 //
 // Reactivity contract: this flow never mutates `instance.data` rows in place
 // — every edit goes through `useTableChanges` (a separate reactive map) and
@@ -363,25 +369,31 @@ const runMasterTableMatchDetection = async () => {
   const newData = props.newExecution.instance?.data
   if (newData && typeof newData === 'object') {
     await masterTableMatch.detectMatches(newData as Record<string, any>, {
-      etlTablesFromDb: props.externalEtlFlow?.metadata?.tables_from_db,
+      etlTablesFromDb: props.etlTablesFromDb,
     })
   } else {
     masterTableMatch.reset()
   }
 }
 
-watch(() => props.newExecution.instance?.data, runMasterTableMatchDetection, {
-  immediate: true,
-})
+// The load step hands over a new `etlTablesFromDb` array on every load, while
+// saving review edits only replaces the instance. A new load therefore drops the
+// ETL baselines snapshotted from the previous one; a save keeps them, so edits
+// are still compared against the rows the ETL returned. One watcher for both
+// sources keeps the reset and the detection in a single run.
+watch(
+  [() => props.newExecution.instance?.data, () => props.etlTablesFromDb],
+  ([, tablesFromDb], previous) => {
+    if (previous && tablesFromDb !== previous[1]) masterTableMatch.reset()
+    return runMasterTableMatchDetection()
+  },
+  { immediate: true },
+)
 watch(
   () =>
     generalStore.rawConfigurations?.masterData
       ? Object.keys(generalStore.rawConfigurations.masterData).length
       : 0,
-  runMasterTableMatchDetection,
-)
-watch(
-  () => props.externalEtlFlow?.metadata?.tables_from_db?.length ?? 0,
   runMasterTableMatchDetection,
 )
 

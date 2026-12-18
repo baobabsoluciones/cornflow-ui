@@ -886,6 +886,7 @@ describe('ProjectExecutionView', () => {
         configurable: true,
       })
       wrapper.vm.newExecution.instance = { data: { t: [] } }
+      wrapper.vm.etlTablesFromDb = ['t']
       wrapper.vm.externalEtlFlow.submitUpdate = vi
         .fn()
         .mockResolvedValue({ data: { t: [1] }, warning: null })
@@ -897,6 +898,7 @@ describe('ProjectExecutionView', () => {
       expect(wrapper.vm.externalEtlFlow.submitUpdate).toHaveBeenCalled()
       expect(resetSpy).toHaveBeenCalled()
       expect(wrapper.vm.newExecution.instance.data).toEqual({ t: [1] })
+      expect(wrapper.vm.etlTablesFromDb).toEqual([])
     })
 
     test('submitExternalEtlUpdate shows a warning snackbar when one is returned', async () => {

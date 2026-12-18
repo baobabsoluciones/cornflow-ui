@@ -585,6 +585,59 @@ describe('CreateExecutionReviewInstance', () => {
       expect(mtm.detectMatches).toHaveBeenCalled()
     })
 
+    test('passes the tables the ETL loaded from the database to the detection', () => {
+      wrapper = createWrapper({ etlTablesFromDb: ['orders'] })
+      expect(mtm.detectMatches).toHaveBeenCalledWith(
+        { test: 'data' },
+        { etlTablesFromDb: ['orders'] },
+      )
+    })
+
+    test('a new load resets the comparison before detecting again', async () => {
+      wrapper = createWrapper({ etlTablesFromDb: ['orders'] })
+      await flushPromises()
+      mtm.reset.mockClear()
+      mtm.detectMatches.mockClear()
+
+      await wrapper.setProps({
+        newExecution: {
+          ...wrapper.props('newExecution'),
+          instance: { id: 'instance-456', data: { orders: [] } },
+        },
+        etlTablesFromDb: ['orders'],
+      })
+      await flushPromises()
+
+      expect(mtm.reset).toHaveBeenCalledTimes(1)
+      expect(mtm.detectMatches).toHaveBeenCalledTimes(1)
+      expect(mtm.detectMatches).toHaveBeenCalledWith(
+        { orders: [] },
+        { etlTablesFromDb: ['orders'] },
+      )
+    })
+
+    test('saving edits keeps the comparison baseline of the current load', async () => {
+      const etlTablesFromDb = ['orders']
+      wrapper = createWrapper({ etlTablesFromDb })
+      await flushPromises()
+      mtm.reset.mockClear()
+      mtm.detectMatches.mockClear()
+
+      await wrapper.setProps({
+        newExecution: {
+          ...wrapper.props('newExecution'),
+          instance: { id: 'instance-123', data: { orders: [{ id: 1 }] } },
+        },
+      })
+      await flushPromises()
+
+      expect(mtm.reset).not.toHaveBeenCalled()
+      expect(mtm.detectMatches).toHaveBeenCalledWith(
+        { orders: [{ id: 1 }] },
+        { etlTablesFromDb },
+      )
+    })
+
     test('masterTableMatchesWithCanReplace augments matches with replace flags', async () => {
       mtm.matches.value = [
         { tableKey: 'orders', masterTableTitle: 'Orders', masterData: [] },

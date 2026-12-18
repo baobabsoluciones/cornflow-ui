@@ -38,6 +38,7 @@
             @filesSelected="handleFilesSelected"
             @instanceSelected="handleInstanceSelected"
             @externalEtlData="handleExternalEtlData"
+            @etlTablesFromDb="etlTablesFromDb = $event"
             @update:existingInstanceErrors="existingInstanceErrors = $event"
             @update:config="newExecution.config = $event"
             class="mt-4"
@@ -53,6 +54,7 @@
             :instanceErrors="existingInstanceErrors"
             :isEditMode="isEditMode"
             :externalEtlFlow="externalEtlFlow.isActive ? externalEtlFlow.state : null"
+            :etlTablesFromDb="etlTablesFromDb"
             :is-step-active="currentStep === reviewInstanceStepIndex"
             @update:instance="handleInstanceSelected"
             @update:instanceErrors="existingInstanceErrors = $event"
@@ -193,6 +195,8 @@ export default {
       formStepsKey: 0,
       tableChanges: useTableChanges(),
       externalEtlFlow: useEtlFlowController(),
+      // Tables the last ETL load reported as coming from the database
+      etlTablesFromDb: [],
     }
   },
   created() {
@@ -323,6 +327,7 @@ export default {
           )
           this.newExecution.instance = updatedInstance
           this.externalEtlFlow.reset()
+          this.etlTablesFromDb = []
           if (warning && this.showSnackbar) {
             this.showSnackbar(warning, 'warning', { persistent: true })
           }

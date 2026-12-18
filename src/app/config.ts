@@ -214,6 +214,7 @@ const createAppConfig = () => ({
        * - sendInstanceFilesAsZip: zip all files before sending to the ETL endpoint.
        * - enableEtlMetadataAndReview: expect __metadata__ in the ETL response, show the
        *   review step with table/parameter switches, and call POST /etl/update/ on advance.
+       *   `__metadata__.tables_from_db` sets the master table comparison baseline either way.
        * - sendSchema: include the schema name (from config.schema) as a query param (?schema=).
        * - enableLoadFromDb: show “Obtener todos los datos de base de datos” button alongside
        *   “Cargar archivos”. Clicking it calls POST /etl/ with no files (just schema if sendSchema).

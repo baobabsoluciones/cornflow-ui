@@ -39,6 +39,12 @@ export interface ProcessingResult {
   rawErrors: ErrorObject[] | null
   success: boolean
   rawData?: Record<string, any> | null
+  /**
+   * Tables the ETL reports as loaded from the database (`__metadata__.tables_from_db`).
+   * Set on every ETL result (empty when the response has no metadata); the master table
+   * comparison uses them as its baseline instead of the full master table.
+   */
+  etlTablesFromDb?: string[]
   /** Optional non-blocking message returned by the ETL backend; resolved to current locale. */
   warning?: string | null
 }
@@ -299,14 +305,16 @@ export function useInstanceProcessing() {
 
   /**
    * Builds an Instance from a raw ETL backend response: unwraps it, strips `__metadata__`
-   * (returning it as `rawData` only when `enableEtlMetadataAndReview` is on), and constructs
-   * the Instance from the configured schemas. Shared by processWithEtlBackend and processFromDb.
+   * (returning it as `rawData` only when `enableEtlMetadataAndReview` is on), reads
+   * `__metadata__.tables_from_db` whatever that flag says, and constructs the Instance from
+   * the configured schemas. Shared by processWithEtlBackend and processFromDb.
    */
   const buildInstanceFromEtlResponse = (
     rawResponse: any,
   ): {
     instance: Instance
     rawData: Record<string, any> | null
+    etlTablesFromDb: string[]
     warning: string | null
   } => {
     const { data: responseData, warning } = unwrapEtlResponse(
@@ -328,6 +336,11 @@ export function useInstanceProcessing() {
       delete instanceData.__metadata__
     }
 
+    const tablesFromDb = responseData.__metadata__?.tables_from_db
+    const etlTablesFromDb: string[] = Array.isArray(tablesFromDb)
+      ? tablesFromDb.filter((name: unknown) => typeof name === 'string')
+      : []
+
     const schemas = store.getSchemaConfig
     const instance = new Instance(
       null,
@@ -337,7 +350,7 @@ export function useInstanceProcessing() {
       store.getSchemaName,
     )
 
-    return { instance, rawData, warning }
+    return { instance, rawData, etlTablesFromDb, warning }
   }
 
   /**
@@ -376,7 +389,7 @@ export function useInstanceProcessing() {
         filesToSend,
         preEtlParamsFrom(executionConfig),
       )
-      const { instance, rawData, warning } =
+      const { instance, rawData, etlTablesFromDb, warning } =
         buildInstanceFromEtlResponse(rawResponse)
 
       const validationResult = await validateInstance(
@@ -393,6 +406,7 @@ export function useInstanceProcessing() {
         rawErrors: null,
         success: true,
         ...(rawData ? { rawData } : {}),
+        etlTablesFromDb,
         ...(warning ? { warning } : {}),
       }
     } catch (error: any) {
@@ -423,7 +437,7 @@ export function useInstanceProcessing() {
       const rawResponse = await etlBackend.useEtlBackendFromDb(
         preEtlParamsFrom(executionConfig),
       )
-      const { instance, rawData, warning } =
+      const { instance, rawData, etlTablesFromDb, warning } =
         buildInstanceFromEtlResponse(rawResponse)
 
       const validationResult = await validateInstance(instance, 'ETL DB instance')
@@ -437,6 +451,7 @@ export function useInstanceProcessing() {
         rawErrors: null,
         success: true,
         ...(rawData ? { rawData } : {}),
+        etlTablesFromDb,
         ...(warning ? { warning } : {}),
       }
     } catch (error: any) {

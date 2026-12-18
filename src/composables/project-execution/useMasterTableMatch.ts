@@ -79,8 +79,8 @@ export interface RowDiff {
 export interface DetectMasterTableMatchesOptions {
   /**
    * Table names reported as loaded from DB in `__metadata__.tables_from_db`.
-   * When `enableEtlMetadataAndReview` is true, those tables are often a backend-prefiltered
-   * subset; we compare against a snapshot of that payload instead of full `get_list` master data.
+   * Those tables are often a backend-prefiltered subset (e.g. filtered by date), so they are
+   * compared against a snapshot of that payload instead of full `get_list` master data.
    */
   etlTablesFromDb?: string[]
 }
@@ -193,7 +193,6 @@ function shouldUseEtlPrefilteredMasterBaseline(
   instanceKey: string,
   etlTablesFromDb: string[] | undefined,
 ): boolean {
-  if (!appConfig.getCore().parameters.etl.enableEtlMetadataAndReview) return false
   if (!etlTablesFromDb?.length) return false
   const collapsedInstance = collapseTableNameForMatch(instanceKey)
   return etlTablesFromDb.some(

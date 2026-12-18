@@ -81,6 +81,12 @@ Users can open a detailed comparison view showing:
 - **Side by side tab**: Both datasets displayed in parallel
 - **Changes tab**: Detailed list of all differences with field-level comparison
 
+#### Tables loaded from the database by the ETL
+
+When the instance is loaded through the ETL backend (`etl.useEtlBackend`), its response may carry `__metadata__.tables_from_db` with the names of the tables it read from the database. The ETL often filters those tables (for example by date), so comparing them with the full master table would flag rows that were left out on purpose. For those tables the comparison baseline is the set of rows the ETL returned: they start as identical, and only the edits made in the review step show up as differences. Loading the instance again takes a new baseline.
+
+This needs no configuration and does not depend on `etl.enableEtlMetadataAndReview`, which only adds the review switches and the `POST /etl/update/` call.
+
 #### Configuration
 
 Enable or disable the feature in `src/app/config.ts`:
