@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- **Popovers, menus and hover cards open over the dialog they are in**  
+  - A `CoreMultiSelect`, `CoreMenu`, `CorePopover` or `CoreHoverCard` inside a `CoreDialog` opened behind the dialog's overlay; it now opens on `--z-dialog-popover`, over the dialog and below the toasts. Outside a dialog they stay on `--z-popover`
+  *Contributors:* [@HelenaCA](#)  
+
 ## [4.3.8] - 16-12-2026
 
 ### Fixed

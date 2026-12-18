@@ -1912,7 +1912,8 @@ Tones (`neutral`, `primary`, `info`, `success`, `warning`, `danger`) have four t
 `core-tone--<tone>` (`tone.css`, imported by `main.css`) gives an element and what it holds the
 tone's colours as `--tone`, `--tone-soft`, `--tone-strong` and `--tone-border`; `CoreAlert`,
 `CoreBadge`, `CoreButton`, `CoreProgressBar` and `CoreTimeline` paint with them. Overlays sit
-above Vuetify's with `--z-popover`, `--z-dialog` and `--z-toast`.
+above Vuetify's with `--z-popover`, `--z-dialog` and `--z-toast`. A popover, menu or hover card
+opened from inside a `CoreDialog` goes over it, on `--z-dialog-popover` (`composables/overlayLayer.ts`).
 The execution tab bar at the foot of the window is `--bottom-bar-height` tall, as is the side
 menu's user row beside it; an app view that fills the window leaves it free:
 `height: calc(100vh - var(--bottom-bar-height))`.
