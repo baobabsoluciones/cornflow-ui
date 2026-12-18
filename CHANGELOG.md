@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [4.3.9] - 18-12-2026
 
 ### Fixed
 - **Popovers, menus and hover cards open over the dialog they are in**  
