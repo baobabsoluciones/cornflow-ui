@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.5.7] - 18-12-2026
+
+### Fixed
+- **Master table comparison of the tables the ETL loads from the database**  
+  - The tables listed in `__metadata__.tables_from_db` of the ETL response are compared against the rows the ETL returned, not against the full master table, whatever `etl.enableEtlMetadataAndReview` says. Rows the ETL leaves out on purpose (e.g. filtered by date) no longer show up as differences
+  - `etl.enableEtlMetadataAndReview` only adds the review switches and the `POST /etl/update/` call, so an ETL without that endpoint can send the metadata on its own
+  - Loading the instance again takes a new baseline; saving edits in the review step keeps it
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #347
+
 ## [3.5.6] - 11-12-2026
 
 ### Added
