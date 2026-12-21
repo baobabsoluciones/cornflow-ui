@@ -109,7 +109,7 @@
       />
 
       <div class="review-step__content">
-        <header v-if="current" class="review-step__table-head" data-testid="review-table-head">
+        <header v-if="current" class="review-step__table-head" data-testid="review-shown-table">
           <div class="review-step__table-text">
             <h3 ref="tableHeading" class="review-step__table-title" tabindex="-1">{{ current.label }}</h3>
             <p v-if="current.description" class="review-step__table-about">{{ current.description }}</p>
@@ -130,6 +130,7 @@
             ref="review"
             :show-toolbar="false"
             :show-tabs="false"
+            sentence-case-names
             :table-key="selectedKey"
             :new-execution="draft.execution"
             :instance-errors="draft.dataErrors"
@@ -222,6 +223,7 @@ import {
   buildHeatmap,
   readableName,
   schemaText,
+  sentenceCase,
   warnOnce,
   type HeatmapModel,
   type ShownView,
@@ -414,31 +416,32 @@ function onReveal(key: string) {
 
 /** The tables of one record as they were uploaded, to tell and undo what changed since. */
 const uploaded = shallowRef<Record<string, Record<string, unknown>>>({})
-/** The data is being replaced by itself with the pending edits applied. */
-let applyingEdits = false
 
+/** New data came in: what it holds is "the uploaded value" from now on. */
+function rememberUploaded() {
+  const data = ((props.draft.execution.instance as any)?.data ?? {}) as Record<string, unknown>
+  uploaded.value = Object.fromEntries(
+    Object.entries(data)
+      .filter(([, value]) => value && typeof value === 'object' && !Array.isArray(value))
+      .map(([key, value]) => [key, { ...(value as Record<string, unknown>) }]),
+  )
+  for (const key of Object.keys(asTable)) delete asTable[key]
+}
+
+// A load brings new data (files read, the database, a copy of an execution); the data checks and
+// the edits applied change the instance too, but what was uploaded stays the same.
 watch(
-  () => props.draft.execution.instance,
-  (instance) => {
-    if (applyingEdits) return
-    const data = ((instance as any)?.data ?? {}) as Record<string, unknown>
-    uploaded.value = Object.fromEntries(
-      Object.entries(data)
-        .filter(([, value]) => value && typeof value === 'object' && !Array.isArray(value))
-        .map(([key, value]) => [key, { ...(value as Record<string, unknown>) }]),
-    )
-    for (const key of Object.keys(asTable)) delete asTable[key]
+  () => [props.draft.loadStatus, props.draft.reading, props.draft.fromExecution] as const,
+  ([status]) => {
+    if (status === 'loaded') rememberUploaded()
   },
-  { immediate: true, flush: 'sync' },
+  { immediate: true },
 )
 
+/** The tables give a new instance: the edits applied, or a workbook that overwrites the data. */
 function onInstance(instance: unknown, edited?: boolean) {
-  applyingEdits = edited === true
-  try {
-    props.draft.setInstance(instance)
-  } finally {
-    applyingEdits = false
-  }
+  props.draft.setInstance(instance)
+  if (edited !== true) rememberUploaded()
 }
 
 const sameValue = (one: unknown, other: unknown) =>
@@ -459,7 +462,7 @@ function settingRows(scope: SettingsScope): SettingRow[] {
     const schema = properties[row.id]
     return {
       id: row.id,
-      label: readableName(schema?.title ?? row.label, row.id, locale.value),
+      label: schema ? readableName(schema.title, row.id, locale.value) : sentenceCase(row.label),
       description: text(schema?.description),
       unit: text(schema?.unit) || row.unit,
       column: row.column,

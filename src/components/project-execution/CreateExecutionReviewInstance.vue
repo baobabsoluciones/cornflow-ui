@@ -40,6 +40,7 @@
       :external-etl-flow="externalEtlFlow"
       :table-key="tableKey"
       :show-tabs="showTabs"
+      :sentence-case-names="sentenceCaseNames"
       @save-changes="handleSaveChanges"
       @master-table-action="handleMasterTableChoice"
       @show-comparison="handleShowComparison"
@@ -129,6 +130,8 @@ interface Props {
    */
   tableKey?: string | null
   showTabs?: boolean
+  /** Column and setting names in sentence case. */
+  sentenceCaseNames?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -137,6 +140,7 @@ const props = withDefaults(defineProps<Props>(), {
   showToolbar: true,
   tableKey: undefined,
   showTabs: true,
+  sentenceCaseNames: false,
 })
 
 const emit = defineEmits<{

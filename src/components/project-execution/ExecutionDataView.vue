@@ -104,6 +104,7 @@
 
 <script setup lang="ts">
 import { ref, computed, nextTick, reactive, watch } from 'vue'
+import { sentenceCase } from '@cornflow-ui/core/utils/tablePresentation'
 import { useI18n } from 'vue-i18n'
 import { useGeneralStore } from '@cornflow-ui/core/stores/general'
 import CoreEmptyState from '@cornflow-ui/core/components/core/CoreEmptyState.vue'
@@ -188,6 +189,8 @@ interface Props {
   tableKey?: string | null
   /** The tabs of the tables. A screen with its own list of tables turns them off. */
   showTabs?: boolean
+  /** Column and setting names in sentence case ("FULL NAME" reads "Full name"). */
+  sentenceCaseNames?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -198,6 +201,7 @@ const props = withDefaults(defineProps<Props>(), {
   masterTableLoading: false,
   tableKey: undefined,
   showTabs: true,
+  sentenceCaseNames: false,
 })
 
 /** The switches of the ETL flow, while it is active. */
@@ -1195,7 +1199,15 @@ const isEditableTable = computed(
   () => props.enableExcelMode && !props.readOnly,
 )
 
-const currentColumns = computed<DataColumn[]>(() => columnsFromHeaders(currentTable.value.headers ?? []))
+/** A name as the screen shows it: as it comes, or in sentence case where the screen asks. */
+const shownName = (name: string) => (props.sentenceCaseNames ? sentenceCase(name) : name)
+
+const currentColumns = computed<DataColumn[]>(() =>
+  columnsFromHeaders(currentTable.value.headers ?? []).map((column) => ({
+    ...column,
+    title: shownName(column.title),
+  })),
+)
 
 /** A cell's value: the pending one when it was edited. */
 const cellValue = (row: DataRow, key: string): unknown => {
@@ -1445,7 +1457,7 @@ const parameterRows = computed<ParameterRow[]>(() => {
     const reuploaded = currentTableSwitchState.value?.variant === 'reuploaded'
     return (table.items ?? []).map((row: any) => ({
       id: cellText(row.id),
-      label: cellText(row.parameterTitle),
+      label: shownName(cellText(row.parameterTitle)),
       column: parameterColumn('value', cellText(row.parameterTitle), itemSchema?.properties?.[row.parameter]),
       value: cellValue(row, 'value'),
       modified: isCellModified(row.id, 'value'),
@@ -1465,7 +1477,7 @@ const parameterRows = computed<ParameterRow[]>(() => {
     .filter((header: any) => header.key !== 'selection')
     .map((header: any) => ({
       id: header.key,
-      label: cellText(header.title) || formatTitle(header.key),
+      label: shownName(cellText(header.title) || formatTitle(header.key)),
       column: columnsFromHeaders([header])[0] ?? parameterColumn(header.key, header.title, null),
       value: single ? cellValue(single, header.key) : undefined,
       modified: single ? isCellModified(single.id, header.key) : false,
