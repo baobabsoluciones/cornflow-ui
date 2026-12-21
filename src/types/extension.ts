@@ -177,6 +177,14 @@ export type PremiumLocaleMessages = Record<string /* lang */, Record<string, unk
  *   "delete";
  * - `detail-main-actions`: after the main actions of the selected execution (load, Excel, mark as
  *   current plan), as buttons with text.
+ *
+ * `create-execution-review` (the review of a new execution) has these, each rendered with the
+ * draft of the execution as the `draft` prop (`ExecutionDraftController`):
+ * - `finding-actions`: after the action of each finding of the data checks; also gets the finding
+ *   as `finding` (`CheckFinding`: the check's key, title, whether it is a warning, the table it
+ *   is about and the key values of its rows);
+ * - `header-actions`: in the header of the review, before its own actions; also gets the current
+ *   findings as `findings` (`CheckFinding[]`, empty while the checks run or are out of date).
  */
 export type PremiumView =
   | 'section-view'

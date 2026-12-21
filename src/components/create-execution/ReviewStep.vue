@@ -4,8 +4,14 @@
 
   - On the left, the tables in their groups, with a search (`ReviewTableList`); in a narrow place
     the list folds above the data.
-  - It opens on the overview: the tables and rows read, and the tables by group
-    (`ReviewOverview`).
+  - It opens on the overview: what the data checks found (`ReviewFindings`), the tables and rows
+    read, and the tables by group (`ReviewOverview`).
+  - The header says where the data checks stand, with "Check again". A table where they found
+    something is marked in the list. "Show the rows" of a finding opens its table with only those
+    rows, marked, under a bar that says how many they are and shows every row again; a finding
+    about a setting opens the settings with that setting marked.
+  - An app adds actions to a finding and to the header through the zones `finding-actions` and
+    `header-actions` of the view `create-execution-review` (docs/create-execution-flows.md).
   - A table opens in the view that suits it: a settings list for a table of one record
     (`SettingsList`, as a compact table when it has many keys), a heatmap where the schema
     declares one (`TableHeatmap`), the table otherwise. Any of them can be seen as the table
@@ -27,9 +33,34 @@
           {{ $t('createExecution.steps.review') }}
         </h2>
         <span class="review-step__meta" data-testid="review-step-meta">{{ meta }}</span>
+        <span
+          v-if="draft.hasChecks"
+          class="review-step__checks"
+          :class="`is-${checksView.tone}`"
+          data-testid="review-checks-status"
+          :data-status="draft.checks.status"
+        >
+          <CoreSpinner v-if="checksView.busy" :size="14" />
+          <CoreIcon v-else :name="checksView.icon" :size="16" />
+          <span>{{ $t('createExecution.checks.label') }}: {{ checksView.title }}</span>
+          <CoreButton
+            v-if="!checksView.busy && draft.checks.status !== 'none'"
+            variant="text"
+            size="small"
+            icon="mdi-refresh"
+            :text="$t('createExecution.checks.runAgain')"
+            data-testid="review-checks-run"
+            @click="draft.runChecks()"
+          />
+        </span>
       </div>
       <span class="review-step__spacer" />
       <div class="review-step__actions" data-tour="create-data-actions">
+        <PremiumViewZone
+          view="create-execution-review"
+          zone="header-actions"
+          :props="{ draft, findings: currentFindings }"
+        />
         <span v-if="draft.filtersChanged" class="review-step__stale">
           <CoreIcon name="mdi-alert" :size="16" />
           {{ $t('createExecution.data.filtersChanged') }}
@@ -125,6 +156,28 @@
           />
         </header>
 
+        <div
+          v-if="markedHere"
+          class="review-step__finding-bar"
+          :class="`is-${markedHere.kind}`"
+          role="status"
+          data-testid="review-finding-bar"
+        >
+          <CoreIcon :name="markedHere.kind === 'error' ? 'mdi-alert-circle' : 'mdi-alert'" :size="16" />
+          <span class="review-step__finding-text">
+            <strong>{{ markedText }}</strong>
+            {{ markedHere.title }}
+          </span>
+          <CoreButton
+            variant="text"
+            size="small"
+            icon="mdi-close"
+            :text="markedHere.target?.properties.length ? $t('createExecution.findings.clearSetting') : $t('createExecution.findings.clearRows')"
+            data-testid="review-finding-clear"
+            @click="shownFinding = null"
+          />
+        </div>
+
         <div class="review-step__tables" data-table-bounds>
           <CreateExecutionReviewInstance
             ref="review"
@@ -135,6 +188,7 @@
             :new-execution="draft.execution"
             :instance-errors="draft.dataErrors"
             :external-etl-flow="draft.etlReviewFlow"
+            :row-mark="rowMark"
             @update:instance="onInstance"
             @update:instance-errors="draft.setDataErrors"
             @update:table-key="selectedKey = $event"
@@ -142,13 +196,31 @@
           >
             <template v-if="shown !== 'table'" #view="scope">
               <div class="review-step__view" :data-view="shown" data-testid="review-view">
-                <ReviewOverview
-                  v-if="shown === 'overview'"
-                  :tables="draft.dataSize.tables"
-                  :rows="draft.dataSize.rows"
-                  :groups="groups"
-                  @open="openTable"
-                />
+                <template v-if="shown === 'overview'">
+                  <ReviewFindings
+                    v-if="draft.hasChecks"
+                    ref="findingsList"
+                    :findings="findings"
+                    :status="draft.checks.status"
+                    :failure="draft.checks.failure"
+                    @show="showFinding"
+                    @run="draft.runChecks()"
+                  >
+                    <template #actions="{ finding }">
+                      <PremiumViewZone
+                        view="create-execution-review"
+                        zone="finding-actions"
+                        :props="{ finding, draft }"
+                      />
+                    </template>
+                  </ReviewFindings>
+                  <ReviewOverview
+                    :tables="draft.dataSize.tables"
+                    :rows="draft.dataSize.rows"
+                    :groups="groups"
+                    @open="openTable"
+                  />
+                </template>
                 <template v-else-if="current && scope.table.key === current.key">
                   <SettingsList
                     v-if="shown === 'settings' || shown === 'compact'"
@@ -199,6 +271,9 @@ import { useI18n } from 'vue-i18n'
 import CoreButton from '@cornflow-ui/core/components/core/CoreButton.vue'
 import CoreIcon from '@cornflow-ui/core/components/core/CoreIcon.vue'
 import CorePopover from '@cornflow-ui/core/components/core/CorePopover.vue'
+import CoreSpinner from '@cornflow-ui/core/components/core/CoreSpinner.vue'
+import PremiumViewZone from '@cornflow-ui/core/components/PremiumViewZone.vue'
+import ReviewFindings from '@cornflow-ui/core/components/create-execution/ReviewFindings.vue'
 import LoadFiltersForm from '@cornflow-ui/core/components/create-execution/LoadFiltersForm.vue'
 import ReviewOverview from '@cornflow-ui/core/components/create-execution/ReviewOverview.vue'
 import ReviewTableList from '@cornflow-ui/core/components/create-execution/ReviewTableList.vue'
@@ -208,6 +283,14 @@ import SettingsList, {
 import TableHeatmap from '@cornflow-ui/core/components/create-execution/TableHeatmap.vue'
 import CreateExecutionReviewInstance from '@cornflow-ui/core/components/project-execution/CreateExecutionReviewInstance.vue'
 import { isEmptyConfigValue } from '@cornflow-ui/core/composables/create-execution/configFieldValues'
+import {
+  findingRowMatcher,
+  type CheckFinding,
+} from '@cornflow-ui/core/composables/create-execution/checkResults'
+import {
+  checksAreCurrent,
+  checksStatusText,
+} from '@cornflow-ui/core/composables/create-execution/checksStatusText'
 import {
   describeReviewTables,
   groupReviewTables,
@@ -327,7 +410,7 @@ const tables = computed<ReviewTable[]>(() =>
     tableOverrides.value,
     locale.value,
     text,
-  ),
+  ).map((table) => ({ ...table, finding: tableFindings.value[table.key] ?? null })),
 )
 const groups = computed(() => groupReviewTables(tables.value))
 
@@ -406,6 +489,101 @@ async function openTable(key: string) {
   tableHeading.value?.focus()
 }
 
+// ── What the data checks found ──────────────────────────────────────────────
+
+const checksView = computed(() =>
+  checksStatusText(props.draft.checks.status, props.draft.checks.results, t),
+)
+
+/** The keys of the tables there are, to tell a finding whose table is not in the data. */
+const tableKeys = computed(
+  () => new Set((((review.value as any)?.tables ?? []) as ReviewTableSource[]).map((table) => table.key)),
+)
+
+/** The findings as the review lists them: one whose table is not in the data opens none. */
+const findings = computed<CheckFinding[]>(() =>
+  props.draft.checks.results.map((finding: CheckFinding) =>
+    finding.target && !tableKeys.value.has(finding.target.table) ? { ...finding, target: null } : finding,
+  ),
+)
+
+/** The findings that describe the data on screen; none while the checks run or are out of date. */
+const currentFindings = computed<CheckFinding[]>(() =>
+  checksAreCurrent(props.draft.checks.status) ? findings.value : [],
+)
+
+/** What the checks found in each table: the worst kind, and how many rows or settings. */
+const tableFindings = computed(() => {
+  const found: Record<string, { kind: 'error' | 'warning'; count: number }> = {}
+  for (const finding of currentFindings.value) {
+    if (!finding.target) continue
+    const entry = (found[finding.target.table] ??= { kind: 'warning', count: 0 })
+    if (finding.kind === 'error') entry.kind = 'error'
+    entry.count += finding.target.properties.length || finding.records.length
+  }
+  return found
+})
+
+/** The finding whose rows (or setting) are being shown in their table. */
+const shownFinding = ref<CheckFinding | null>(null)
+const findingsList = ref<{ $el?: HTMLElement } | null>(null)
+
+/** "Show the rows": the table of the finding, with only its rows, or its setting marked. */
+async function showFinding(finding: CheckFinding) {
+  if (!finding.target) return
+  const key = finding.target.table
+  shownFinding.value = finding
+  // Rows are told apart in the grid; a setting, in the settings list
+  asTable[key] = finding.target.properties.length === 0
+  await openTable(key)
+}
+
+/** The finding being shown, while its table is the one on screen. */
+const markedHere = computed(() => {
+  const finding = shownFinding.value
+  return finding?.target && finding.target.table === selectedKey.value ? finding : null
+})
+
+/** The rows of the grid that are the finding's; null when it is about settings. */
+const rowMark = computed(() => {
+  const finding = markedHere.value
+  if (!finding?.target || finding.target.rowKeys.length === 0) return null
+  return { tableKey: finding.target.table, level: finding.kind, matches: findingRowMatcher(finding.target) }
+})
+
+const markedText = computed(() => {
+  const finding = markedHere.value
+  if (!finding?.target) return ''
+  if (finding.target.properties.length > 0) {
+    const count = finding.target.properties.length
+    return t('createExecution.findings.settingsWith', { count }, count)
+  }
+  const data = (props.draft.execution.instance as any)?.data?.[finding.target.table]
+  const count = Array.isArray(data) && rowMark.value ? data.filter(rowMark.value.matches).length : 0
+  return t('createExecution.findings.rowsWith', { count: new Intl.NumberFormat(locale.value).format(count) }, count)
+})
+
+// Another table, or other results: the rows of the finding are no longer the ones on screen
+watch(selectedKey, (key) => {
+  if (shownFinding.value && shownFinding.value.target?.table !== key) shownFinding.value = null
+})
+watch(
+  () => props.draft.checks.results,
+  () => {
+    const key = shownFinding.value?.key
+    if (key) shownFinding.value = findings.value.find((finding) => finding.key === key && finding.target) ?? null
+  },
+)
+
+/** Opens the overview with the findings in sight (the launch panel's "See the findings"). */
+async function showFindings() {
+  selectedKey.value = null
+  await nextTick()
+  const element = findingsList.value?.$el
+  element?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+  element?.querySelector?.<HTMLElement>('h3')?.focus?.()
+}
+
 /** A pending change is being shown in its table: the grid has to be on screen. */
 function onReveal(key: string) {
   selectedKey.value = key
@@ -428,8 +606,8 @@ function rememberUploaded() {
   for (const key of Object.keys(asTable)) delete asTable[key]
 }
 
-// A load brings new data (files read, the database, a copy of an execution); the data checks and
-// the edits applied change the instance too, but what was uploaded stays the same.
+// A load brings new data (files read, the database, a copy of an execution); the edits applied
+// change the instance too, but what was uploaded stays the same.
 watch(
   () => [props.draft.loadStatus, props.draft.reading, props.draft.fromExecution] as const,
   ([status]) => {
@@ -458,6 +636,7 @@ interface SettingsScope {
 function settingRows(scope: SettingsScope): SettingRow[] {
   const properties = schemaTables.value[scope.table.key]?.properties ?? {}
   const before = uploaded.value[scope.table.key]
+  const marked = markedHere.value
   return scope.parameters.map((row) => {
     const schema = properties[row.id]
     return {
@@ -469,6 +648,7 @@ function settingRows(scope: SettingsScope): SettingRow[] {
       value: row.value,
       changed: before ? !sameValue(row.value, before[row.id]) : !!row.modified,
       uploaded: before ? before[row.id] : undefined,
+      finding: marked?.target?.properties.includes(row.id) ? { kind: marked.kind, title: marked.title } : null,
     }
   })
 }
@@ -503,21 +683,30 @@ const heatmapTitles = computed(() => {
   }
 })
 
-// The launch applies the pending edits ("Apply changes and resolve") through the review.
+// The launch applies the pending edits ("Apply changes and resolve") through the review, and the
+// data checks look at the data with them in.
 watch(
   review,
   (component) => {
     props.draft.registerPendingChangesApplier(
       component ? () => component.applyPendingChanges() : null,
     )
+    props.draft.registerPendingChangesPreview(
+      component ? () => component.dataWithPendingChanges() : null,
+    )
   },
   { immediate: true },
 )
-onBeforeUnmount(() => props.draft.registerPendingChangesApplier(null))
+onBeforeUnmount(() => {
+  props.draft.registerPendingChangesApplier(null)
+  props.draft.registerPendingChangesPreview(null)
+})
 
 defineExpose({
   /** Moves the focus to the heading of the step. */
   focus: () => heading.value?.focus(),
+  /** Opens the overview with what the data checks found in sight. */
+  showFindings,
 })
 </script>
 
@@ -565,6 +754,59 @@ defineExpose({
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   color: var(--color-text-muted);
+}
+
+.review-step__checks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--spacing) * 1.5);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-muted);
+}
+
+.review-step__checks.is-primary {
+  color: var(--color-primary);
+}
+
+.review-step__checks.is-success {
+  color: var(--color-success-strong);
+}
+
+.review-step__checks.is-warning {
+  color: var(--color-warning-strong);
+}
+
+.review-step__checks.is-danger {
+  color: var(--color-danger-strong);
+}
+
+.review-step__finding-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  margin: calc(var(--spacing) * 2) calc(var(--spacing) * 4) 0;
+  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 3);
+  border: 1px solid var(--color-warning-border, var(--color-border));
+  border-radius: var(--radius-md);
+  background: var(--color-warning-soft);
+  font-size: var(--text-md);
+  color: var(--color-warning-strong);
+}
+
+.review-step__finding-bar.is-error {
+  border-color: var(--color-danger-border, var(--color-border));
+  background: var(--color-danger-soft);
+  color: var(--color-danger-strong);
+}
+
+.review-step__finding-text {
+  flex: 1 1 200px;
+  min-width: 0;
+  color: var(--color-text);
 }
 
 .review-step__spacer {

@@ -31,6 +31,8 @@ export interface ReviewTable extends ReviewTableSource {
   view: ShownView
   /** The declared view, when it is the one in use. */
   declared: TableView | null
+  /** What the data checks found in it: the worst kind, and how many rows (or settings). */
+  finding?: { kind: 'error' | 'warning'; count: number } | null
 }
 
 export interface ReviewTableGroup {

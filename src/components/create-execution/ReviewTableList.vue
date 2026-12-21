@@ -2,7 +2,8 @@
   ReviewTableList: the tables of the data to pick one, in their groups, with a search.
 
   - "Overview" first, then every table with how many rows (or settings) it has. A table with
-    changes not applied yet says so with an icon and a text.
+    changes not applied yet says so with an icon and a text, and so does one where the data checks
+    found something (how many rows, as an error or as worth a look).
   - The names of the groups show when there is more than one group.
   - The search narrows the list by name; when nothing matches, it says so.
   - `collapsed` (a narrow place) folds the list under a button that names the table on screen.
@@ -67,6 +68,17 @@
             >
               <CoreIcon :name="ICONS[table.view]" :size="16" class="review-tables__icon" />
               <span class="review-tables__name">{{ table.label }}</span>
+              <span
+                v-if="table.finding"
+                class="review-tables__finding"
+                :class="`is-${table.finding.kind}`"
+                :title="findingText(table)"
+                :data-testid="`review-table-${table.key}-finding`"
+              >
+                <CoreIcon :name="table.finding.kind === 'error' ? 'mdi-alert-circle' : 'mdi-alert'" :size="14" />
+                <span aria-hidden="true">{{ formatCount(table.finding.count) }}</span>
+                <span class="review-tables__sr">{{ findingText(table) }}</span>
+              </span>
               <span v-if="table.pending > 0" class="review-tables__pending" :title="pendingText(table.pending)">
                 <CoreIcon name="mdi-pencil" :size="12" />
                 <span class="review-tables__sr">{{ pendingText(table.pending) }}</span>
@@ -163,6 +175,17 @@ const sizeText = (table: ReviewTable) =>
     { n: formatCount(table.rows) },
     table.rows,
   )
+
+const findingText = (table: ReviewTable) =>
+  table.finding
+    ? t(
+        table.finding.kind === 'error'
+          ? 'createExecution.findings.tableErrors'
+          : 'createExecution.findings.tableWarnings',
+        { count: formatCount(table.finding.count) },
+        table.finding.count,
+      )
+    : ''
 
 const pendingText = (count: number) => t('createExecution.review.pending', { n: count }, count)
 
@@ -326,6 +349,24 @@ function pick(key: string | null) {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   padding-top: calc(var(--spacing) * 2);
+}
+
+.review-tables__finding {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.review-tables__finding.is-error {
+  color: var(--color-danger-strong);
+}
+
+.review-tables__finding.is-warning {
+  color: var(--color-warning-strong);
 }
 
 .review-tables__sr {

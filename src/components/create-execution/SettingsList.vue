@@ -4,6 +4,7 @@
 
   - A changed setting says so with an icon and a text, shows the value that was uploaded and
     offers to go back to it (`revert`).
+  - A setting the data checks found something about says so with an icon and a text (`finding`).
   - Numbers are typed with the language's separators and checked when the field is left or Enter
     is pressed; a wrong one keeps what was typed and says why below.
   - `dense` lays the same settings out as a compact table (Setting, Value, What it does), for a
@@ -29,7 +30,7 @@
         v-for="row in rows"
         :key="row.id"
         class="settings-list__row"
-        :class="{ 'is-changed': row.changed }"
+        :class="{ 'is-changed': row.changed, [`is-${row.finding?.kind}`]: !!row.finding }"
         :data-testid="`setting-${row.id}`"
       >
         <label :for="`${uid}-${row.id}`" class="settings-list__name">{{ row.label }}</label>
@@ -79,6 +80,19 @@
               {{ $t(errors[row.id]) }}
             </span>
           </template>
+
+          <span
+            v-if="row.finding"
+            class="settings-list__finding"
+            :class="`is-${row.finding.kind}`"
+            :data-testid="`setting-${row.id}-finding`"
+          >
+            <CoreIcon :name="row.finding.kind === 'error' ? 'mdi-alert-circle' : 'mdi-alert'" :size="14" />
+            <span>
+              {{ row.finding.kind === 'error' ? $t('createExecution.findings.error') : $t('createExecution.findings.warning') }}:
+              {{ row.finding.title }}
+            </span>
+          </span>
 
           <span v-if="row.changed" class="settings-list__changed" :data-testid="`setting-${row.id}-changed`">
             <CoreIcon name="mdi-pencil" :size="14" />
@@ -138,6 +152,8 @@ export interface SettingRow {
   changed?: boolean
   /** The value that was uploaded, shown when it changed. */
   uploaded?: unknown
+  /** What a data check found about it: an error or something worth a look, and the check's title. */
+  finding?: { kind: 'error' | 'warning'; title: string } | null
 }
 
 withDefaults(
@@ -296,6 +312,23 @@ function revert(row: SettingRow) {
 .settings-list__error {
   font-size: var(--text-sm);
   color: var(--color-danger-strong);
+}
+
+.settings-list__finding {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--spacing) * 1.5);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+  text-wrap: pretty;
+}
+
+.settings-list__finding.is-error {
+  color: var(--color-danger-strong);
+}
+
+.settings-list__finding.is-warning {
+  color: var(--color-warning-strong);
 }
 
 .settings-list__changed {

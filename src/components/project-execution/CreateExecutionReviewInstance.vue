@@ -41,6 +41,7 @@
       :table-key="tableKey"
       :show-tabs="showTabs"
       :sentence-case-names="sentenceCaseNames"
+      :row-mark="rowMark"
       @save-changes="handleSaveChanges"
       @master-table-action="handleMasterTableChoice"
       @show-comparison="handleShowComparison"
@@ -89,7 +90,9 @@
 <script setup lang="ts">
 import { computed, ref, inject, watch, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import ExecutionDataView from '@cornflow-ui/core/components/project-execution/ExecutionDataView.vue'
+import ExecutionDataView, {
+  type ExecutionRowMark,
+} from '@cornflow-ui/core/components/project-execution/ExecutionDataView.vue'
 import CoreAlert from '@cornflow-ui/core/components/core/CoreAlert.vue'
 import CoreButton from '@cornflow-ui/core/components/core/CoreButton.vue'
 import DataComparisonDialog from '@cornflow-ui/core/components/core/data-table/DataComparisonDialog.vue'
@@ -132,6 +135,8 @@ interface Props {
   showTabs?: boolean
   /** Column and setting names in sentence case. */
   sentenceCaseNames?: boolean
+  /** Rows of one table to show marked, and nothing but them (see `ExecutionDataView`). */
+  rowMark?: ExecutionRowMark | null
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -141,6 +146,7 @@ const props = withDefaults(defineProps<Props>(), {
   tableKey: undefined,
   showTabs: true,
   sentenceCaseNames: false,
+  rowMark: null,
 })
 
 const emit = defineEmits<{
@@ -724,6 +730,9 @@ defineExpose({
   hasPendingChanges,
   clearPendingChanges: tableChanges.clearAllChanges,
   applyPendingChanges,
+  /** The data as applying the pending changes would leave it, without applying them. */
+  dataWithPendingChanges: (): Record<string, any> | null =>
+    executionDataViewRef.value?.dataWithPendingChanges() ?? null,
   downloadExcel,
   uploadExcel,
   toggleMaximize,

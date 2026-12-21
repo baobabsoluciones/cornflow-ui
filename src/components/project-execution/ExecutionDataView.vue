@@ -30,6 +30,7 @@
         :can-bulk-edit="isEditableTable && !currentTable.isObjectTable"
         :stages-changes="enableExcelMode"
         :row-state="rowState"
+        :row-level="rowLevel"
         :cell-modified="(row, key) => isCellModified(row.id, key)"
         :cell-disabled="cellDisabled"
         :row-pinned="rowPinned"
@@ -191,6 +192,19 @@ interface Props {
   showTabs?: boolean
   /** Column and setting names in sentence case ("FULL NAME" reads "Full name"). */
   sentenceCaseNames?: boolean
+  /**
+   * Rows of one table to tell apart (the rows a data check found): that table shows only the rows
+   * `matches` says, each marked as an error or a warning with an icon and a text. Null shows
+   * every row again.
+   */
+  rowMark?: ExecutionRowMark | null
+}
+
+/** The rows of a table to show marked, and nothing but them. */
+export interface ExecutionRowMark {
+  tableKey: string
+  level: 'error' | 'warning'
+  matches: (row: Record<string, unknown>) => boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -202,6 +216,7 @@ const props = withDefaults(defineProps<Props>(), {
   tableKey: undefined,
   showTabs: true,
   sentenceCaseNames: false,
+  rowMark: null,
 })
 
 /** The switches of the ETL flow, while it is active. */
@@ -272,8 +287,9 @@ const getTableState = (tableKey: string) => {
 // Use utility function for filtering and searching
 const applyFiltersAndSearch = (items: any[], tableKey: string): any[] => {
   const state = getTableState(tableKey)
+  const mark = props.rowMark
   return applyFiltersAndSearchUtil(
-    items,
+    mark && mark.tableKey === tableKey ? items.filter((row) => mark.matches(row)) : items,
     state.debouncedSearchValue,
     state.activeFilters,
   )
@@ -989,6 +1005,40 @@ function applyEtlParameterSwitchesAfterSave(
   }
 }
 
+/**
+ * The data with the pending changes in (cell edits, then deletes, then new rows), as applying
+ * them would leave it. Nothing is applied: the instance and the pending changes stay as they are.
+ * Null without data.
+ */
+const dataWithPendingChanges = (): Record<string, any> | null => {
+  const data = props.execution?.instance?.data
+  if (!data) return null
+  const updatedData = JSON.parse(JSON.stringify(data))
+
+  const allTableKeys = new Set([
+    ...Object.keys(updatedData),
+    ...tableChanges.modifiedTableKeys.value,
+  ])
+
+  // Apply changes for array-type tables
+  allTableKeys.forEach((tableKey) => applyArrayTableChanges(updatedData, tableKey))
+
+  // Apply edits for object-type keys (parameters, requirements, penalties, etc.)
+  allTableKeys.forEach((tableKey) => applyObjectTableChanges(updatedData, tableKey))
+
+  const instanceSchemaForStrip = generalStore.schemaConfig?.instanceSchema
+  return instanceSchemaForStrip
+    ? stripInvisibleParameterPropertiesFromInstanceData(updatedData, instanceSchemaForStrip)
+    : updatedData
+}
+
+/** The rows a data check found read as errors or warnings; the rest of the tables are not marked. */
+const rowLevel = (row: Record<string, unknown>) => {
+  const mark = props.rowMark
+  if (!mark || mark.tableKey !== cellText(currentTable.value?.key)) return undefined
+  return mark.matches(row) ? mark.level : undefined
+}
+
 // Handle save all changes from modal (apply edits + creates + deletes to JSON only; no API).
 // Resolves whether the changes were applied: a schema error keeps them pending.
 const handleSaveAllChanges = async (): Promise<boolean> => {
@@ -1004,28 +1054,7 @@ const handleSaveAllChanges = async (): Promise<boolean> => {
   try {
     const instance = props.execution.instance
     const previousData = JSON.parse(JSON.stringify(instance.data))
-
-    // Build updated data: apply cell edits, then remove deletes, then add creates (JSON only)
-    const updatedData = JSON.parse(JSON.stringify(instance.data))
-
-    const allTableKeys = new Set([
-      ...Object.keys(updatedData),
-      ...tableChanges.modifiedTableKeys.value,
-    ])
-
-    // Apply changes for array-type tables
-    allTableKeys.forEach((tableKey) => applyArrayTableChanges(updatedData, tableKey))
-
-    // Apply edits for object-type keys (parameters, requirements, penalties, etc.)
-    allTableKeys.forEach((tableKey) => applyObjectTableChanges(updatedData, tableKey))
-
-    const instanceSchemaForStrip = generalStore.schemaConfig?.instanceSchema
-    const dataAfterSave = instanceSchemaForStrip
-      ? stripInvisibleParameterPropertiesFromInstanceData(
-          updatedData,
-          instanceSchemaForStrip,
-        )
-      : updatedData
+    const dataAfterSave = dataWithPendingChanges()
 
     // Replace instance.data so the object reference changes; shallow watch on instance.data
     // (e.g. master table re-match) will run after save. In-place mutation would skip it.
@@ -1624,6 +1653,8 @@ defineExpose({
   pendingChangesCount,
   openPendingChangesModal,
   saveAllChanges: handleSaveAllChanges,
+  /** The data as applying the pending changes would leave it, without applying them. */
+  dataWithPendingChanges,
   clearAllChanges: tableChanges.clearAllChanges,
 })
 </script>
