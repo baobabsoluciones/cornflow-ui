@@ -2,6 +2,10 @@
  * The create-execution page of core, step by step as a user goes through it: bring the data in,
  * name the execution, run the data checks, set its parameters and launch it. An app may replace
  * the page with its own flow (`createExecution.component`); `openCreateExecution` tells.
+ *
+ * The page has two layouts (`newExecutionLayout`): one page, with the launch panel next to the
+ * data, or the steps Data, Review and Launch. The helpers here open the step they need, so a spec
+ * reads the same in both.
  */
 import { expect, test, type Page } from '@playwright/test'
 import { ExecutionState, isExecutionActive } from './cornflowApi'
@@ -35,8 +39,31 @@ export async function openCreateExecution(page: Page): Promise<boolean> {
   await page.waitForLoadState('networkidle')
   return (
     (await page.getByTestId('data-card').count()) > 0 &&
-    (await page.getByTestId('launch-panel').count()) > 0
+    (await page
+      .getByTestId('launch-panel')
+      .or(page.getByTestId('execution-steps'))
+      .count()) > 0
   )
+}
+
+/**
+ * Shows the tables of the data loaded: the Review step, or, on one page, past what the data step
+ * says about the files ("Continue to review"). Does nothing when they are on screen.
+ */
+export async function openReview(page: Page): Promise<void> {
+  if (await page.getByTestId('review-step').isVisible()) return
+  const step = page.getByTestId('execution-step-review')
+  await (
+    (await step.count()) ? step : page.getByTestId('create-execution-next')
+  ).click()
+  await expect(page.getByTestId('review-step')).toBeVisible()
+}
+
+/** Shows the launch panel: the Launch step, where the page goes by steps. */
+export async function openLaunch(page: Page): Promise<void> {
+  if (await page.getByTestId('launch-panel').isVisible()) return
+  await page.getByTestId('execution-step-launch').click()
+  await expect(page.getByTestId('launch-panel')).toBeVisible()
 }
 
 /**
@@ -69,24 +96,44 @@ export async function loadsJsonFiles(page: Page): Promise<boolean> {
 }
 
 /**
- * The button that loads the data picked: in the card's header, or, where the data may also come
- * from the database (premium ETL), the one in its middle until there is data.
+ * The button that loads the data where it may also come from the database (premium ETL): files
+ * picked there wait for it. Files alone are read as soon as they are picked.
  */
-export const loadButton = (page: Page) =>
-  page.getByTestId('data-card-load').or(page.getByTestId('data-card-get-data'))
+export const loadButton = (page: Page) => page.getByTestId('data-card-get-data')
+
+/**
+ * Picks data files, which are read at once (or loaded with the button, see `loadButton`), and
+ * waits for what the page makes of them: loaded, with the tables on screen, or not, when a file
+ * could not be read, the data does not follow the schema or something needs the user (a table
+ * that is missing or under another name).
+ */
+async function pickAndLoad(
+  page: Page,
+  files: string | string[],
+): Promise<'loaded' | 'error'> {
+  await page.getByTestId('data-card-file-input').setInputFiles(files)
+  if (await loadButton(page).isVisible()) await loadButton(page).click()
+  const card = page.getByTestId('data-card')
+  const understood = page.getByTestId('data-step-list')
+  await expect(async () => {
+    const status = await card.getAttribute('data-load-status')
+    expect(
+      status === 'loaded' ||
+        status === 'error' ||
+        (await understood.isVisible()),
+    ).toBe(true)
+  }).toPass({ timeout: 60_000 })
+  if ((await card.getAttribute('data-load-status')) !== 'loaded') return 'error'
+  await openReview(page)
+  return 'loaded'
+}
 
 /** Picks a data file and loads it. Returns whether it ended loaded or with errors. */
 export async function loadDataFile(
   page: Page,
   file: string,
 ): Promise<'loaded' | 'error'> {
-  await page.getByTestId('data-card-file-input').setInputFiles(file)
-  await loadButton(page).click()
-  const card = page.getByTestId('data-card')
-  await expect(card).toHaveAttribute('data-load-status', /^(loaded|error)$/, {
-    timeout: 60_000,
-  })
-  return (await card.getAttribute('data-load-status')) as 'loaded' | 'error'
+  return pickAndLoad(page, file)
 }
 
 const DATASET_NAMES: Record<DatasetKind, string> = {
@@ -120,17 +167,20 @@ export async function loadDataset(
 
 /** Gives the execution its name: the one the suite gives it, so the clean-up finds it. */
 export async function nameExecution(page: Page, name: string): Promise<void> {
+  await openLaunch(page)
   await page.getByTestId('launch-panel-name').fill(name)
 }
 
 /** Whether the page offers the data checks (the DAG has instance checks). */
 export async function hasDataChecks(page: Page): Promise<boolean> {
+  await openLaunch(page)
   return (await page.getByTestId('checks-run').count()) > 0
 }
 
 /** Runs the data checks and waits for how they end. */
 export async function runDataChecks(page: Page): Promise<ChecksOutcome> {
   allowFor(CHECKS_TIMEOUT)
+  await openLaunch(page)
   await page.getByTestId('checks-run').click()
   const status = page.getByTestId('checks-status')
   await expect(status).toHaveAttribute(
@@ -170,6 +220,7 @@ export async function setParameter(
   key: string,
   value: unknown,
 ): Promise<boolean> {
+  await openLaunch(page)
   const field = parametersForm(page).getByTestId(`parameter-${key}`)
   if (!(await field.count())) await openAdvancedParameters(page)
   if (!(await field.count())) return false
@@ -207,6 +258,7 @@ export async function launchAndWait(
   timeoutMs: number,
 ): Promise<number> {
   allowFor(LAUNCH_TIMEOUT + timeoutMs)
+  await openLaunch(page)
   await resolveButton(page).click()
   const result = page.getByTestId('launch-result')
   const refused = page.getByTestId('launch-panel-error')
@@ -241,6 +293,7 @@ export async function openResult(page: Page): Promise<void> {
 
 /** Rows the data tables on screen show, counting only those done loading. */
 export async function shownRows(page: Page): Promise<number> {
+  await openReview(page)
   const rows = await page
     .locator('[data-testid="data-table"][data-status="ready"]:visible')
     .evaluateAll((tables) =>
@@ -267,13 +320,7 @@ export async function loadDataFiles(
   page: Page,
   files: string[],
 ): Promise<'loaded' | 'error'> {
-  await page.getByTestId('data-card-file-input').setInputFiles(files)
-  await loadButton(page).click()
-  const card = page.getByTestId('data-card')
-  await expect(card).toHaveAttribute('data-load-status', /^(loaded|error)$/, {
-    timeout: 60_000,
-  })
-  return (await card.getAttribute('data-load-status')) as 'loaded' | 'error'
+  return pickAndLoad(page, files)
 }
 
 /**
@@ -281,6 +328,7 @@ export async function loadDataFiles(
  * output. Returns where it went.
  */
 export async function downloadDataExcel(page: Page): Promise<string> {
+  await openReview(page)
   await page.getByTestId('data-card-excel').click()
   const [downloaded] = await Promise.all([
     page.waitForEvent('download'),
@@ -296,6 +344,7 @@ export async function overwriteWithExcel(
   page: Page,
   file: string,
 ): Promise<void> {
+  await openReview(page)
   await page.getByTestId('data-card-excel').click()
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'),
@@ -312,6 +361,7 @@ export async function pickSolution(
   page: Page,
   file: string,
 ): Promise<'taken' | 'refused'> {
+  await openLaunch(page)
   if (!(await page.getByTestId('launch-panel-solution').count())) {
     await page.getByTestId('launch-panel-more').click()
     await page.getByTestId('launch-panel-solution-mode').click()

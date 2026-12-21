@@ -14,7 +14,6 @@ import { test, expect } from '../../harness/fixtures'
 import { simulatedFailure } from '../../harness/appErrors'
 import { asUser } from '../../harness/contextChecks'
 import {
-  loadButton,
   loadDataset,
   openCreateExecution,
 } from '../../harness/createExecution'
@@ -191,7 +190,7 @@ test.describe('AI assistant', () => {
       await expect(shown).toHaveCount(0)
 
       // The data loaded again: the same kind of page, they stay closed.
-      await loadButton(page).click()
+      await loadDataset(page, uat, schema, 'valid')
       await expect(page.getByTestId('data-card')).toHaveAttribute(
         'data-load-status',
         'loaded',
