@@ -405,6 +405,18 @@ const createAppConfig = () => ({
       enableBlockAdvanceOnCheckErrors: false,
 
       /**
+       * How the new-execution screen is laid out: `'panel'`, one page with the launch panel on
+       * the right, or `'steps'`, Data, Review and Launch as steps with a bar at the top.
+       */
+      newExecutionLayout: 'panel',
+
+      /**
+       * When true, the new-execution screen has a control in its header to change between the
+       * two layouts on the spot. The choice is remembered in the browser.
+       */
+      enableNewExecutionLayoutSwitch: false,
+
+      /**
        * Master table matching: optional per-table business keys (`matchFields`) and
        * dictionary-based display normalization before diff (see `applyMasterTableDisplayNormalization` in schemaUtils).
        */

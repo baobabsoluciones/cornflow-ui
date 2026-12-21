@@ -12,6 +12,7 @@ const { draft, route, router, guard, store, snackbar, landing } = vi.hoisted(() 
   store: {
     selectedExecution: null as any,
     setSelectedExecution: vi.fn(),
+    appConfig: { parameters: {} as Record<string, any> },
   },
   snackbar: vi.fn(),
   landing: { openSelectedExecution: vi.fn(async () => true) },
@@ -42,6 +43,17 @@ function resetDraft(overrides: Record<string, any> = {}) {
     draft,
     reactive({
       loadStatus: 'empty',
+      step: 'data',
+      isLoaded: false,
+      dataSourceMode: 'files',
+      acceptedExtensions: ['json'],
+      dataSize: { tables: 0, rows: 0 },
+      readingBlockerCount: 0,
+      loadErrors: null,
+      dataErrors: false,
+      execution: {},
+      goToStep: vi.fn(),
+      readFiles: vi.fn(async () => {}),
       files: [],
       isLaunched: false,
       fromExecution: null,
@@ -66,7 +78,8 @@ const stubs = {
     template:
       '<div data-testid="draft-banner"><button data-testid="resume" @click="$emit(\'resume\')" /><button data-testid="discard" @click="$emit(\'discard\')" /></div>',
   },
-  ExecutionDataCard: { name: 'ExecutionDataCard', props: ['draft', 'highlight'], template: '<section />' },
+  DataStep: { name: 'DataStep', props: ['draft'], template: '<section />' },
+  ReviewStep: { name: 'ReviewStep', props: ['draft'], template: '<section />' },
   LaunchPanel: {
     name: 'LaunchPanel',
     props: ['draft', 'collapsed'],
@@ -91,6 +104,7 @@ const mountView = async () => {
 
 const panel = (wrapper: any) => wrapper.findComponent({ name: 'LaunchPanel' })
 const exitDialog = (wrapper: any) => wrapper.findComponent({ name: 'ExitCreateExecutionDialog' })
+const stage = (wrapper: any) => wrapper.find('[data-testid="data-card"]')
 const layoutColumns = (wrapper: any) =>
   (wrapper.find('.create-execution-layout').element as HTMLElement).style.gridTemplateColumns
 
@@ -113,6 +127,7 @@ describe('CreateExecutionView', () => {
     resetDraft()
     route.query = {}
     store.selectedExecution = null
+    store.appConfig.parameters = {}
     guard.leave = null
   })
 
@@ -196,7 +211,7 @@ describe('CreateExecutionView', () => {
   })
 
   describe('the launch panel', () => {
-    test('"what is missing" highlights the data card for a moment and scrolls to it', async () => {
+    test('"what is missing" highlights the data for a moment and scrolls to it', async () => {
       vi.useFakeTimers()
       const wrapper = await mountView()
       const scrollTo = vi.fn()
@@ -205,12 +220,12 @@ describe('CreateExecutionView', () => {
       panel(wrapper).vm.$emit('go')
       await nextTick()
 
-      expect(wrapper.findComponent({ name: 'ExecutionDataCard' }).props('highlight')).toBe(true)
+      expect(stage(wrapper).classes()).toContain('is-highlighted')
       expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
 
       vi.advanceTimersByTime(1800)
       await nextTick()
-      expect(wrapper.findComponent({ name: 'ExecutionDataCard' }).props('highlight')).toBe(false)
+      expect(stage(wrapper).classes()).not.toContain('is-highlighted')
     })
 
     test('collapsed, it leaves the data card the width', async () => {
