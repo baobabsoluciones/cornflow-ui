@@ -36,8 +36,10 @@ of three pieces, which are also blocks for an app's own flow:
   - a file that could not be read, with the reason. The other files are kept; the file has to be
     removed or replaced;
   - data that does not follow the schema, with what is wrong and where.
-- **Review** (`ReviewStep`). The tables, to look at and edit. Optional.
-- **Launch panel** (`LaunchPanel`). Name, checks, parameters, what is missing, Resolve.
+- **Review** (`ReviewStep`). The tables, to look at and edit, and what the data checks found.
+  Optional.
+- **Launch panel** (`LaunchPanel`). Name, checks, parameters, what is missing, a summary of what
+  is about to be solved, Resolve.
 
 Data that matches the tables, with no table repeated, needs nothing from the user: the page goes
 to the review, moves the focus to its heading and says what was read ("17 tables, 714 rows read")
@@ -121,6 +123,105 @@ are in `src/utils/tablePresentation.ts` and `src/composables/create-execution/re
 
 A table with tens of thousands of rows scrolls without holding the page: only the rows in the
 window are drawn.
+
+### The data checks: findings
+
+A DAG whose checks schema has checks gets them run by themselves: as soon as the data is complete
+and the review shows, with no click, and again about 2 seconds (`CHECKS_RERUN_DELAY_MS`) after the
+last change (an edit, even one not applied yet, or files added or removed). "Check again" runs
+them at once. The tables can be opened and edited meanwhile. A DAG with no checks shows no status
+and no findings.
+
+One status is always in sight, in the header of the review and in the launch panel, with an icon
+and a text, and is announced politely when it changes:
+
+| Status (`draft.checks.status`) | It says | When |
+| --- | --- | --- |
+| `queued` | Checks queued | The run was asked for and has not started. |
+| `running` | Checking the data… | The run started. |
+| `errors` | 2 errors (· 1 warning worth a look) | A check that is not a warning found something. |
+| `warnings` | 1 warning worth a look | Only checks that are warnings found something. |
+| `ok` | No issues | Nothing found. |
+| `stale` | Out of date | The data changed since the last run; it runs again by itself. |
+| `failed` | The checks could not run | The run failed, or the backend refused the data (it says why when the backend does). |
+| `timeout` | The checks are taking too long | No answer in 90 seconds (`CHECKS_TIME_LIMIT_MS`). |
+| `none` | Not checked | Before the first run (a flow of its own that runs them by hand). |
+
+After `failed` and `timeout` the status offers to run them again, and the rest of the page keeps
+working. Only the result of the latest run is shown: what an earlier run answers late is ignored,
+so a result is never shown for data it was not computed on.
+
+What they found is listed at the top of the overview, errors first. A finding says whether it is
+an **error** or only **worth a look** (the check's `is_warning`, true unless the schema says
+false) with an icon and a text, the check's `title` and `description` from the checks schema, and
+how many rows it found. A check that returns one value instead of rows is a finding with that
+value ("Value: 45"). Findings of the data before the last change stay listed, dimmed, and say so.
+
+A check says where its finding is in the data with `target`, on its property of the checks schema:
+
+| `target` | The finding is | "Show the rows" |
+| --- | --- | --- |
+| `{ "table": "demand", "keys": { "day": "date", "hour": "slot" } }` | The rows of `demand` whose `day` and `hour` are the `date` and `slot` of a row the check returned (`keys`: column of the table → column of the check) | Opens the table with only those rows, each marked, under a bar "2 rows with this finding: …" with "Show every row". |
+| `{ "table": "parameters", "property": "horizon" }` | The setting `horizon` of a table of one record | Opens the table as a settings list with that setting marked ("Show the setting"). |
+| `{ "table": "penalties", "property_from": "name" }` | The settings named by the column `name` of the rows the check returned | The same, for each of them. |
+| none, or a table the data does not have | Nowhere in particular | No table opens: "See what it found" shows the check's own rows in place. |
+
+A table with a current finding is marked in the list of tables with an icon, the count and a text
+("2 rows with errors").
+
+The checks run on a **temporary instance** of the draft: created with the first run
+(`POST /instance/`), updated with the next ones (`PUT /instance/<id>/`), never one per run. It is
+deleted when the data is replaced or started over, when the draft is discarded, when the page is
+left without launching, and after a launch that did not use it. A launch whose data is the one
+the checks saw creates the execution on that instance, which then stays. Closing the browser tab
+leaves it behind.
+
+An app adds actions to a finding and to the header of the review with `viewSlots` on the view
+`create-execution-review`:
+
+| Zone | Where | Props of each component |
+| --- | --- | --- |
+| `finding-actions` | Each finding, after its own action | `finding` (`CheckFinding`), `draft` (`ExecutionDraftController`) |
+| `header-actions` | The header of the review, before its own actions | `findings` (`CheckFinding[]`, the current ones: empty while the checks run or are out of date), `draft` |
+
+```ts
+const myModule: PremiumModule = {
+  id: 'my-module',
+  viewSlots: [
+    { view: 'create-execution-review', zone: 'finding-actions', component: AskAboutFinding },
+    { view: 'create-execution-review', zone: 'header-actions', component: AskAboutData },
+  ],
+}
+```
+
+A `CheckFinding` (`src/composables/create-execution/checkResults.ts`) is
+`{ key, title, description, kind: 'error' | 'warning', isWarning, columns: { key, title }[], records, value?, target }`:
+`key` is the check's key in the checks schema, `records` the rows it returned (one `{ value }` for
+a check of one value, which also sets `value`), and `target` is `null` or
+`{ table, rowKeys, properties }`, with `rowKeys` the key values of its rows in the table
+(`[{ day: 'Wed', hour: 12 }]`) and `properties` the settings it is about. `findingRowMatcher(target)`
+gives the function that says whether a row of the table is one of them. With no module filling a
+zone nothing is rendered.
+
+### The launch panel
+
+- **Name.** Proposed from the file (see [The proposed name](#the-proposed-name)); it can be changed.
+- **Settings.** A setting is named by the app's translation (`configParams.<key>`) when there is
+  one, else by the `title` of the config schema, else by its key in words (`rel_gap` reads "Rel
+  gap"); the schema's `description` is its help text. The settings with a default, and the solver,
+  are folded under "Advanced".
+- **The last launch.** The settings start from the user's last launch of that DAG in this browser
+  and say so ("From your last launch"), with "Back to the defaults". They are kept in
+  `localStorage`, one entry per DAG and user, deleted on sign-out and not used after
+  `LAUNCH_SETTINGS_MAX_AGE_DAYS` (30). Values read from the data, or filled by a load filter, are
+  not remembered.
+- **Summary.** Above the button: the data (tables, rows), the checks (their status) and the solver
+  (name, time limit).
+- **What stops the launch.** With `enableBlockAdvanceOnCheckErrors`, an error of the checks for
+  the data on screen turns Resolve off; the reason is listed next to it and opens the findings.
+  Checks that are queued, running, out of date, failed or too slow never stop it: a note says the
+  solve starts without waiting for them. Warnings never stop it.
+- **After Resolve.** The panel follows the execution and says it goes on in the history.
 
 ## Picking a flow
 
@@ -284,7 +385,8 @@ reactive object (read `draft.isLoaded`, not `draft.isLoaded.value`).
 | `fromExecution` | Name of the execution the data was copied from (relaunch), or null. |
 | `nameProposed` | The name was proposed, not typed. |
 | `fromDataKeys` | Parameters whose value was read from the loaded data. |
-| `checks` | `{ status, results, checkedAt }`; `status` is `'none' \| 'running' \| 'ok' \| 'warnings' \| 'errors' \| 'stale'`, `results` one entry per check table that found rows, errors first (`{ key, title, description, kind: 'error' \| 'warning', columns: { key, title }[], records }`). |
+| `checks` | `{ status, results, checkedAt, failure, instanceId }`; `status` is `'none' \| 'queued' \| 'running' \| 'ok' \| 'warnings' \| 'errors' \| 'stale' \| 'failed' \| 'timeout'` (see [The data checks](#the-data-checks-findings)), `results` one finding per check that found something, errors first (`{ key, title, description, kind: 'error' \| 'warning', isWarning, columns: { key, title }[], records, value?, target }`), `failure` why the last run could not be done when the backend said, `instanceId` the temporary instance they run on. |
+| `settingsFromLastLaunch` | The parameters started from the user's last launch of the DAG, not from the defaults. |
 | `launch` | `{ running, step, executionId, error }`; `step` is `'sync' \| 'execution' \| 'solution'` while it runs; `error` says why the last launch failed, in the backend's words (e.g. the orchestrator is down), until the next attempt. |
 | `step` | `'data' \| 'review' \| 'launch'`: the piece of core's page on screen. |
 | `reading` | What was understood from the files read in the browser, or null: `{ sources, missing, conflicts, unreadable }`. Each source says its file, its name, its rows, its columns and its `status` (`'matched' \| 'matched-by-user' \| 'unmatched' \| 'left-out'`), with the `table` it became or the `suggestion` for it. |
@@ -328,13 +430,15 @@ reactive object (read `draft.isLoaded`, not `draft.isLoaded.value`).
 | `setFilter(key, value)` | Set a load filter (and, with `inConfig`, that key of `execution.config`). |
 | `load()` | Bring the data in: the picked files (read in the browser, or sent to the ETL with the load filters), or the database when there are none. Proposes a name and takes the parameter values the data has. |
 | `setInstance(instance)`, `setDataErrors(html)` | The review replaced the data / found schema errors in an edit; the checks become out of date. |
-| `registerPendingChangesApplier(fn)`, `applyPendingChanges()` | Whatever shows the tables registers how to apply the pending edits; checks and launch apply them first. |
+| `registerPendingChangesApplier(fn)`, `applyPendingChanges()` | Whatever shows the tables registers how to apply the pending edits; the launch applies them first. |
+| `registerPendingChangesPreview(fn)` | Whatever shows the tables registers how the data reads with the pending edits on it, so the checks see them without applying them. Without it, `runChecks()` applies them first. |
 | `markEtlChanged()` | An origin switch of the ETL review changed (also detected on its own). |
 | `setParameter(key, value)`, `setName(name)`, `setDescription(text)` | Edit the execution. |
-| `runChecks()` | Apply pending edits, sync the ETL review, store the instance and run the data checks. |
+| `runChecks()` | Run the data checks now on the data on screen ("Check again"), after syncing the ETL review. They also run by themselves once the review shows (`step` is not `'data'`) and after each change; a flow that stays on the data step runs them with this. |
+| `resetSettingsToDefaults()` | "Back to the defaults": the remembered settings give way to the defaults of the fields. |
 | `setSolutionMode(on)`, `setSolutionFile(file)` | Developer mode: create with an uploaded solution. |
 | `launchExecution()` | Apply pending edits, sync the ETL review, create the execution (or create it without running and upload the solution) and start following it. Resolves whether it was created; when not, `launch.error` says why. |
-| `reset()` | Back to an empty execution ("Launch another"). |
+| `reset()` | Back to an empty execution ("Launch another"). Deletes the temporary instance of the checks. |
 | `startFrom(loadedExecution)` | An editable copy of a loaded execution: its data, parameters, description and name ("relaunch"). |
 | `saveDraft()`, `readDraft()`, `discardDraft()`, `resumeDraft(draft)` | Keep the unfinished execution in the browser (IndexedDB, one per DAG and user): data, unapplied edits and the ETL review not yet sent. |
 
@@ -365,17 +469,18 @@ plain props, so they also fit a flow that keeps its own state.
 | --- | --- | --- |
 | `ExecutionSteps` | `steps` (`{ key, title, hint, done, disabled }[]`), `current`; emits `go` | A bar of steps for a flow that goes by steps: buttons, the current one marked with `aria-current="step"`, the done ones with a check. Core's page does not use it. |
 | `DataStep` | `draft`, `dragging`; emits `browse`, `files` | All of it is the drop target (`dragging` lights it up while files are dragged over the page that holds it): the prompt with "Browse", then what was understood from the files and what needs the user (see [Core's page](#cores-page)); with a database, the load filters and "Get data". `browse` asks the flow to open its file picker, `files` hands it the files dropped. |
-| `ReviewStep` | `draft`; exposes `focus()` | The review: the overview, the list of tables in their groups and each table in its view (see [The review](#the-review-groups-and-views-of-the-tables)), with "Load filters", the Excel menu and "Maximize". Keep it mounted once shown: it applies the pending edits when launching. |
-| `ReviewTableList` | `v-model` (the table's key, or null for the overview), `groups`, `collapsed` | The tables in their groups, with a search that says when nothing matches. `collapsed` folds it into a button. |
+| `ReviewStep` | `draft`; exposes `focus()`, `showFindings()` | The review: the status of the checks, the overview with what they found, the list of tables in their groups and each table in its view (see [The review](#the-review-groups-and-views-of-the-tables)), with "Load filters", the Excel menu and "Maximize". Keep it mounted once shown: it applies the pending edits when launching. `showFindings()` opens the overview on the findings. |
+| `ReviewFindings` | `findings`, `status`, `failure`; emits `show` (a finding with a `target`), `run`; slot `actions` (`{ finding }`) | What the checks found (see [The data checks](#the-data-checks-findings)). |
+| `ReviewTableList` | `v-model` (the table's key, or null for the overview), `groups`, `collapsed` | The tables in their groups, with a search that says when nothing matches; a table says what the checks found in it (`finding: { kind, count }` of a table of `groups`). `collapsed` folds it into a button. |
 | `ReviewOverview` | `tables`, `rows`, `groups`; emits `open` | What was read, and the tables by group with their sizes; a table opens from it. |
-| `SettingsList` | `rows` (`{ id, label, description, unit, column, value, changed, uploaded }[]`), `dense`, `readOnly`, `ariaLabel`; emits `update:value`, `revert` | A table of one record as settings; `dense` for the compact table. |
+| `SettingsList` | `rows` (`{ id, label, description, unit, column, value, changed, uploaded, finding? }[]`, `finding` being `{ kind, title }` of a check about that setting), `dense`, `readOnly`, `ariaLabel`; emits `update:value`, `revert` | A table of one record as settings; `dense` for the compact table. |
 | `TableHeatmap` | `model` (from `buildHeatmap`), `rowTitle`, `columnTitle`, `valueTitle`, `ariaLabel`, `formatRow`, `formatColumn`, `formatValue` | The read-only grid tinted by value, moved through with the arrow keys. |
 | `ExecutionDataCard` | `draft`, `highlight` | The data in one card, as core's page had it before the steps, with a "Load" button. Where the data comes from (files, or the database with or without load filters), the load errors and warning, and once loaded the tables to review and edit (`CreateExecutionReviewInstance`), with "Load filters", the Excel menu (download the data, or overwrite it with a workbook), "Reload" and "Maximize". The table fills the card: the card's table area is marked `data-table-bounds`, so the table takes its height from it instead of from the window. |
-| `LaunchPanel` | `draft`, `v-model:collapsed`, `collapsible` (default true); emits `go`, `view`, `history` | Name, checks, parameters, what is missing, the note about unapplied edits or unchecked data, why the last launch failed, the developer menu, Resolve; folded, a strip; launched, `LaunchResult`. |
+| `LaunchPanel` | `draft`, `v-model:collapsed`, `collapsible` (default true), `findingsInReview`; emits `go`, `view`, `history` | Name, checks, parameters, what is missing, the summary (data, checks, solver), the note about unapplied edits or checks not done, why the last launch failed, the developer menu, Resolve; folded, a strip; launched, `LaunchResult`. With `findings-in-review` (the screen lists the findings, as `ReviewStep` does) it shows the status of the checks with "See the findings" and emits `go` with `'checks'` instead of listing them. |
 | `LoadFiltersForm` | `fields`, `values`, `showErrors`; emits `change` | The load filters in a grid. |
-| `ChecksStatus` | `status`, `results`, `checkedAt`, `blocking`, `disabled`, `highlight`; emits `run` | Where the checks stand and what they found: one line per check with its count, errors first; any of them opens `ChecksDetailDialog`. |
+| `ChecksStatus` | `status`, `results`, `checkedAt`, `failure`, `blocking`, `disabled`, `highlight`, `linkToFindings`; emits `run`, `findings` | Where the checks stand (a live region) and what they found: one line per check with its count, errors first; any of them opens `ChecksDetailDialog`. With `link-to-findings`, the status and a link (`findings`) only. |
 | `ChecksDetailDialog` | `v-model`, `results`, `initialKey` | Every check as a table with the columns of the checks schema, with a search over its rows. |
-| `ExecutionParametersForm` | `fields`, `values`, `solvers`, `defaultSolver`, `fromData`, `highlight`, `showErrors`; emits `change` | Parameters to decide on first, the ones with a default under "Advanced". |
+| `ExecutionParametersForm` | `fields`, `values`, `solvers`, `defaultSolver`, `fromData`, `highlight`, `showErrors`; emits `change` | Parameters to decide on first, the ones with a default under "Advanced". Each is named by the app's translation, else the config schema's `title`, else its key in words, with the schema's `description` as help. |
 | `ParameterInput` | `field`, `value`, `invalid`; emits `change` | One parameter's control. |
 | `LaunchResult` | `name`, `execution`; emits `view`, `another`, `history` | The launched execution followed live. |
 | `DraftBanner` | `draft`; emits `resume`, `discard` | A saved draft to pick up. |

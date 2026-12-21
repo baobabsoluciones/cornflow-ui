@@ -104,7 +104,7 @@
 
     <CatalogBlock
       name="ChecksStatus"
-      api="status · results · checkedAt · blocking · disabled · highlight → run"
+      api="status · results · checkedAt · failure · blocking · disabled · highlight · linkToFindings → run, findings"
       column
     >
       <div class="grid">
@@ -120,6 +120,15 @@
           </div>
         </div>
       </div>
+    </CatalogBlock>
+
+    <CatalogBlock
+      name="ReviewFindings"
+      api="findings · status · failure → show, run · slot actions"
+      note="What the checks found, at the top of the review: a finding with a target shows its rows in their table, one without shows them in place, and a check of one value shows the value."
+      column
+    >
+      <ReviewFindings :findings="findings" status="errors" />
     </CatalogBlock>
 
     <CatalogBlock
@@ -201,6 +210,7 @@ import ExecutionSteps from '@cornflow-ui/core/components/create-execution/Execut
 import ExecutionParametersForm from '@cornflow-ui/core/components/create-execution/ExecutionParametersForm.vue'
 import ExitCreateExecutionDialog from '@cornflow-ui/core/components/create-execution/ExitCreateExecutionDialog.vue'
 import LaunchPanel from '@cornflow-ui/core/components/create-execution/LaunchPanel.vue'
+import ReviewFindings from '@cornflow-ui/core/components/create-execution/ReviewFindings.vue'
 import LaunchResult from '@cornflow-ui/core/components/create-execution/LaunchResult.vue'
 import LoadFiltersForm from '@cornflow-ui/core/components/create-execution/LoadFiltersForm.vue'
 import ReviewOverview from '@cornflow-ui/core/components/create-execution/ReviewOverview.vue'
@@ -237,7 +247,8 @@ function sampleDraft(overrides: Record<string, any> = {}) {
     nameProposed: false,
     fromDataKeys: [],
     dataErrors: null,
-    checks: { status: 'none', results: [], checkedAt: null },
+    checks: { status: 'none', results: [], checkedAt: null, failure: null, instanceId: null },
+    settingsFromLastLaunch: false,
     launch: { running: false, step: null, executionId: null },
     solution: { enabled: false, file: null, data: null, errors: null },
     etlReviewState: null,
@@ -280,6 +291,8 @@ function sampleDraft(overrides: Record<string, any> = {}) {
     setInstance: noop,
     setDataErrors: noop,
     registerPendingChangesApplier: noop,
+    registerPendingChangesPreview: noop,
+    resetSettingsToDefaults: noop,
     setParameter: noop,
     setName: noop,
     setDescription: noop,
@@ -454,6 +467,8 @@ const warning: CheckResult = {
   title: 'Tight capacity',
   description: 'Lines used above 95 % of their capacity',
   kind: 'warning',
+  isWarning: true,
+  target: null,
   columns: [{ key: 'line', title: 'Line' }, { key: 'use', title: 'Use (%)' }, { key: 'week', title: 'Week' }],
   records: [{ line: 'L2', use: 97.5, week: 43 }],
 }
@@ -462,6 +477,8 @@ const error: CheckResult = {
   title: 'Products not defined',
   description: '',
   kind: 'error',
+  isWarning: false,
+  target: { table: 'orders', rowKeys: [{ product: 'P-199' }, { product: 'P-207' }, { product: 'P-212' }, { product: 'P-230' }], properties: [] },
   columns: [{ key: 'product', title: 'Product' }, { key: 'week', title: 'Week' }],
   records: [
     { product: 'P-199', week: 43 },
@@ -470,15 +487,30 @@ const error: CheckResult = {
     { product: 'P-230', week: 45 },
   ],
 }
+const single: CheckResult = {
+  key: 'horizon',
+  title: 'Long horizon',
+  description: 'More than five weeks take long to solve',
+  kind: 'warning',
+  isWarning: true,
+  target: { table: 'parameters', rowKeys: [], properties: ['horizon'] },
+  columns: [{ key: 'value', title: 'Value' }],
+  records: [{ value: 8 }],
+  value: 8,
+}
+const findings = [error, warning, single]
 const checksDetailOpen = ref(false)
 
 const checkSamples: { status: Status; results: CheckResult[] }[] = [
   { status: 'none', results: [] },
+  { status: 'queued', results: [] },
   { status: 'running', results: [] },
   { status: 'ok', results: [] },
   { status: 'warnings', results: [warning] },
   { status: 'errors', results: [error, warning] },
   { status: 'stale', results: [warning] },
+  { status: 'failed', results: [] },
+  { status: 'timeout', results: [] },
 ]
 
 const parameterFields = [

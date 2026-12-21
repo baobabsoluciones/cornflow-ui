@@ -299,6 +299,11 @@ const myModule: PremiumModule = {
 The zones are rendered by `components/PremiumViewZone.vue`, which any core view can use for zones
 of its own; `getPremiumViewSlots(view, zone)` (`plugins/extensions.ts`) lists what fills one.
 
+The review of a new execution has zones too, on the view `create-execution-review`:
+`finding-actions` (an action on each finding of the data checks; props `finding` and `draft`) and
+`header-actions` (an action in the header of the review; props `findings` and `draft`). See
+[docs/create-execution-flows.md](docs/create-execution-flows.md#the-data-checks-findings).
+
 ### Execution history filters (optional)
 
 Chips of the history filter bar (e.g. plant, program). They decide which executions the history
