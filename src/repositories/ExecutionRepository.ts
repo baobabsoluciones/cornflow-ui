@@ -514,6 +514,16 @@ export default class ExecutionRepository {
     }
   }
 
+  /**
+   * Where an execution stands (`GET /execution/<id>/status/`, which asks the orchestrator while it
+   * is queued or running): its state, or null when the backend could not say.
+   */
+  async getExecutionStatus(executionId: string): Promise<number | null> {
+    const response = await client.get(`/execution/${executionId}/status/`)
+    const state = response.status === 200 ? response.content?.state : null
+    return typeof state === 'number' ? state : null
+  }
+
   async uploadSolutionData(executionId: string, solutionData: any) {
     return this.updateExecution(executionId, { data: solutionData })
   }

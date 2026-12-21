@@ -37,6 +37,8 @@ vi.mock('@cornflow-ui/core/plugins/extensions', () => ({
   getPremiumExternalEtlFlow: () => extensions.etlFlow,
 }))
 vi.mock('@cornflow-ui/core/services/SnackbarService', () => ({ showSnackbar: snackbar }))
+// The data checks go to the backend through the repositories: the HTTP layer is a stand-in
+vi.mock('@cornflow-ui/core/api/Api', async () => (await import('../../mocks/checksBackend')).apiModule)
 vi.mock('@cornflow-ui/core/services/AuthService', () => ({ default: { getUserId: () => '1' } }))
 vi.mock('@cornflow-ui/core/composables/create-execution/executionDraftStore', () => ({
   draftKey: (schema: string, user: string) => `${schema}:${user}`,
@@ -57,6 +59,7 @@ import { useActiveExecutionDraft } from '@cornflow-ui/core/composables/create-ex
 import { useTableChanges } from '@cornflow-ui/core/composables/useTableChanges'
 import config from '@cornflow-ui/core/config'
 import { parseSolutionFile } from '@cornflow-ui/core/composables/create-execution/solutionFile'
+import { backend } from '../../mocks/checksBackend'
 
 const configFields = [
   { key: 'timeLimit', title: 'f.time', type: 'number', default: 300, required: true },
@@ -125,8 +128,6 @@ function resetStore() {
     getExecutionSolvers: ['mip', 'heuristic'],
     rawConfigurations: { masterData: {} },
     loadedExecutions: [] as any[],
-    createInstance: vi.fn(async () => ({ id: 'i1', schema: 'instance_dag' })),
-    getInstanceDataChecksById: vi.fn(),
     createExecution: vi.fn(async () => ({ id: 'e1' })),
     uploadSolutionData: vi.fn(async () => true),
     fetchLoadedExecution: vi.fn(async (id: string) => {
@@ -169,6 +170,7 @@ describe('useExecutionDraft', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resetStore()
+    backend.reset()
     extensions.etlBackend = null
     extensions.etlFlow = null
     drafts.clear()
@@ -273,7 +275,6 @@ describe('useExecutionDraft', () => {
       { key: 'region', title: '', label: 'Region', type: 'select', default: 'north', inConfig: 'region_code', options: [] },
     ]
     processing.processFromDb.mockResolvedValue(loadedOk())
-    store.getInstanceDataChecksById.mockResolvedValue(new FakeInstance('i1', {}))
     const draft = setup()
     expect(draft.execution.config.region_code).toBe('north')
     // The filter asks it: the parameters do not ask it again.
@@ -284,11 +285,10 @@ describe('useExecutionDraft', () => {
     await draft.load()
     expect(processing.processFromDb).toHaveBeenCalledWith({ region: 'south' })
     await draft.runChecks()
-    expect(store.getInstanceDataChecksById).toHaveBeenCalledWith(
-      'i1',
-      'instance_dag',
-      expect.objectContaining({ region_code: 'south' }),
-    )
+    expect(backend.calls.find((call) => call.url === '/data-check/instance/i1/')?.body).toEqual({
+      schema: 'dag',
+      config: expect.objectContaining({ region_code: 'south' }),
+    })
 
     draft.setFilter('region', null)
     expect(draft.execution.config).not.toHaveProperty('region_code')
@@ -401,24 +401,14 @@ describe('useExecutionDraft', () => {
 
   test('the checks run on a stored instance and say what they found', async () => {
     processing.processFiles.mockResolvedValue(loadedOk())
-    store.getInstanceDataChecksById.mockResolvedValue(
-      new FakeInstance('i1', {}, null, null, null, {
-        missing: [{ product: 'P-1', week: 43 }],
-        tight: [],
-      }),
-    )
+    backend.find = () => ({ missing: [{ product: 'P-1', week: 43 }], tight: [] })
     const draft = setup()
     draft.addFiles([file('a.json')])
     await draft.load()
     await draft.runChecks()
 
-    expect(store.createInstance).toHaveBeenCalled()
-    // The checks run under the DAG of the instance just created, not the active one.
-    expect(store.getInstanceDataChecksById).toHaveBeenCalledWith(
-      'i1',
-      'instance_dag',
-      expect.any(Object),
-    )
+    expect(backend.made('POST')).toEqual(['POST /instance/', 'POST /data-check/instance/i1/'])
+    expect(backend.instances.get('i1')?.data).toEqual({ lines: [], parameters: { start: '2026-10-26' } })
     expect(draft.checks.status).toBe('errors')
     expect(draft.checks.results).toEqual([
       {
@@ -426,11 +416,12 @@ describe('useExecutionDraft', () => {
         title: 'Missing',
         description: '',
         kind: 'error',
+        isWarning: false,
         columns: [{ key: 'product', title: 'Product' }, { key: 'week', title: 'Week' }],
         records: [{ product: 'P-1', week: 43 }],
+        target: null,
       },
     ])
-    expect(draft.execution.instance.id).toBe('i1')
     expect(draft.missing.map((m) => m.key)).not.toContain('checks')
 
     draft.setInstance(new FakeInstance(null, {}))
@@ -440,9 +431,7 @@ describe('useExecutionDraft', () => {
   test('check errors stop the launch when the app blocks on them', async () => {
     store.appConfig.parameters.enableBlockAdvanceOnCheckErrors = true
     processing.processFiles.mockResolvedValue(loadedOk())
-    store.getInstanceDataChecksById.mockResolvedValue(
-      new FakeInstance('i1', {}, null, null, null, { missing: [{ product: 'P-1' }] }),
-    )
+    backend.find = () => ({ missing: [{ product: 'P-1' }] })
     const draft = setup()
     draft.addFiles([file('a.json')])
     await draft.load()
@@ -562,7 +551,6 @@ describe('useExecutionDraft', () => {
   test('the ETL review is sent to the backend before the checks, and its result is what runs', async () => {
     extensions.etlFlow = fakeEtlFlow()
     processing.processFiles.mockResolvedValue(etlLoaded())
-    store.getInstanceDataChecksById.mockResolvedValue(new FakeInstance('i1', { lines: [], synced: true }))
     const draft = setup()
     draft.addFiles([file('a.xlsx')])
     await draft.load()
@@ -571,9 +559,7 @@ describe('useExecutionDraft', () => {
 
     await draft.runChecks()
     expect(extensions.etlFlow.submitUpdate).toHaveBeenCalledWith({ lines: [] })
-    expect(store.createInstance).toHaveBeenCalledWith(
-      expect.objectContaining({ instance: expect.objectContaining({ data: { lines: [], synced: true } }) }),
-    )
+    expect(backend.instances.get('i1')?.data).toEqual({ lines: [], synced: true })
     expect(draft.etlNeedsSync).toBe(false)
 
     draft.setParameter('objective', 'cost')
@@ -624,7 +610,7 @@ describe('useExecutionDraft', () => {
 
     await draft.runChecks()
 
-    expect(store.createInstance).not.toHaveBeenCalled()
+    expect(backend.calls).toEqual([])
     expect(snackbar).toHaveBeenCalledWith('createExecution.snackbar.syncError', 'error')
   })
 
@@ -649,22 +635,20 @@ describe('useExecutionDraft', () => {
     expect(extensions.etlFlow.submitUpdate).toHaveBeenCalledWith({ lines: [] })
   })
 
-  test('the launch waits while the checks run', async () => {
+  test('the launch does not wait for the checks', async () => {
     processing.processFiles.mockResolvedValue(loadedOk())
-    let finish: (value: any) => void = () => {}
-    store.getInstanceDataChecksById.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    backend.hold()
     const draft = setup()
     draft.addFiles([file('a.json')])
     await draft.load()
     draft.setParameter('objective', 'cost')
 
-    const running = draft.runChecks()
+    void draft.runChecks()
     await flushPromises()
-    expect(draft.missing.map((m) => m.key)).toContain('checks')
-    expect(draft.canLaunch).toBe(false)
-    finish(new FakeInstance('i1', {}))
-    await running
+    expect(draft.checks.status).toBe('queued')
+    expect(draft.missing.map((m) => m.key)).not.toContain('checks')
     expect(draft.canLaunch).toBe(true)
+    draft.reset()
   })
 
   test('a relaunch runs with the default solver when the app does not let the user pick one', () => {
@@ -725,14 +709,12 @@ describe('useExecutionDraft', () => {
 
     test('only warnings leave the data good to launch, and no findings is ok', async () => {
       const draft = await loaded()
-      store.getInstanceDataChecksById.mockResolvedValueOnce(
-        new FakeInstance('i1', {}, null, null, null, { tight: [{ line: 'L1' }, { line: 'L2' }] }),
-      )
+      backend.find = () => ({ tight: [{ line: 'L1' }, { line: 'L2' }] })
       await draft.runChecks()
       expect(draft.checks.status).toBe('warnings')
       expect(draft.checks.results.map((r) => [r.key, r.kind])).toEqual([['tight', 'warning']])
 
-      store.getInstanceDataChecksById.mockResolvedValueOnce(new FakeInstance('i1', {}))
+      backend.find = () => ({})
       await draft.runChecks()
       expect(draft.checks.status).toBe('ok')
       expect(draft.checks.results).toEqual([])
@@ -740,33 +722,32 @@ describe('useExecutionDraft', () => {
 
     test('errors come first, then the checks that found the most', async () => {
       const draft = await loaded()
-      store.getInstanceDataChecksById.mockResolvedValueOnce(
-        new FakeInstance('i1', {}, null, null, null, {
-          tight: [{ line: 'L1' }, { line: 'L2' }],
-          missing: [{ product: 'P-1' }],
-        }),
-      )
+      backend.find = () => ({
+        tight: [{ line: 'L1' }, { line: 'L2' }],
+        missing: [{ product: 'P-1' }],
+      })
       await draft.runChecks()
       expect(draft.checks.results.map((r) => r.key)).toEqual(['missing', 'tight'])
     })
 
     test.each([
-      ['the instance cannot be stored', () => store.createInstance.mockResolvedValueOnce(null), 'projectExecution.snackbar.instanceCreationError'],
-      ['the checks do not come back', () => store.getInstanceDataChecksById.mockResolvedValueOnce(null), 'projectExecution.snackbar.instanceDataChecksError'],
-    ])('when %s, nothing is checked and it says so', async (_, fail, message) => {
+      ['the instance cannot be stored', () => (backend.createStatus = 400)],
+      ['the checks cannot be started', () => (backend.startStatus = 500)],
+      ['the checks end in an error', () => (backend.endState = -1)],
+    ])('when %s, the status says they could not run and nothing is found', async (_, fail) => {
       const draft = await loaded()
       fail()
       await draft.runChecks()
 
-      expect(draft.checks.status).toBe('none')
+      expect(draft.checks.status).toBe('failed')
+      expect(draft.checks.results).toEqual([])
       expect(draft.checks.checkedAt).toBeNull()
-      expect(snackbar).toHaveBeenCalledWith(message, 'error')
     })
 
     test('do not run before there is data', async () => {
       const draft = setup()
       await draft.runChecks()
-      expect(store.createInstance).not.toHaveBeenCalled()
+      expect(backend.calls).toEqual([])
     })
   })
 

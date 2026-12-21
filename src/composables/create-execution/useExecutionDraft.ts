@@ -2,7 +2,8 @@
  * useExecutionDraft — everything a "create execution" flow does, without any UI.
  *
  * It holds the execution being prepared (data, parameters, name), brings the data in (files, or
- * the database through the ETL), runs the data checks, syncs the ETL review,
+ * the database through the ETL), runs the data checks (by themselves once the review shows, on one
+ * temporary instance that is updated on every run and deleted with the draft), syncs the ETL review,
  * launches the execution (or creates it with an uploaded solution) and says what is still missing
  * to launch. Core's flows are built on it, and so can an app's own flow in its `src/app`
  * (see docs/create-execution-flows.md): the screen is theirs, the calls to the backend stay here.
@@ -23,7 +24,9 @@ import {
 import { useI18n } from 'vue-i18n'
 import type { ErrorObject } from 'ajv'
 import config from '@cornflow-ui/core/config'
-import { isExecutionActive } from '@cornflow-ui/core/utils/executionStates'
+import { ExecutionState, FAILED_STATES, isExecutionActive } from '@cornflow-ui/core/utils/executionStates'
+import ExecutionRepository from '@cornflow-ui/core/repositories/ExecutionRepository'
+import InstanceRepository from '@cornflow-ui/core/repositories/InstanceRepository'
 import { useGeneralStore } from '@cornflow-ui/core/stores/general'
 import {
   useInstanceProcessing,
@@ -66,6 +69,11 @@ import {
   withdrawActiveExecutionDraft,
 } from './activeDraft'
 import {
+  launchSettingsKey,
+  readLaunchSettings,
+  writeLaunchSettings,
+} from './launchSettingsStore'
+import {
   deleteExecutionDraft,
   draftKey,
   readExecutionDraft,
@@ -74,7 +82,27 @@ import {
 } from './executionDraftStore'
 
 export type LoadStatus = 'empty' | 'loading' | 'loaded' | 'error'
-export type ChecksStatus = 'none' | 'running' | 'ok' | 'warnings' | 'errors' | 'stale'
+/**
+ * Where the data checks stand: not run, waiting for their turn, running, done (`ok`, `warnings`,
+ * `errors`), out of date (`stale`: the data changed since), or not done (`failed`, `timeout`).
+ */
+export type ChecksStatus =
+  | 'none'
+  | 'queued'
+  | 'running'
+  | 'ok'
+  | 'warnings'
+  | 'errors'
+  | 'stale'
+  | 'failed'
+  | 'timeout'
+
+/** Past this, a run of the checks is given up: the screen says so and offers to run them again. */
+export const CHECKS_TIME_LIMIT_MS = 90_000
+/** How long after the last change of the data the checks run again by themselves. */
+export const CHECKS_RERUN_DELAY_MS = 2_000
+/** How often a run of the checks is asked whether it finished. */
+export const CHECKS_POLL_MS = 1_500
 export type LaunchStep = 'sync' | 'execution' | 'solution'
 /** The steps of the guided flow. */
 export type FlowStep = 'data' | 'review' | 'launch'
@@ -142,9 +170,16 @@ export function useExecutionDraft() {
 
   const checks = reactive({
     status: 'none' as ChecksStatus,
+    /** What the last finished run found. While `status` is not a finished one, it is of older data. */
     results: [] as CheckResult[],
     checkedAt: null as Date | null,
+    /** Why the last run could not be done, in the backend's words, or null. */
+    failure: null as string | null,
+    /** Id of the temporary instance the checks run on, or null before the first run. */
+    instanceId: null as string | null,
   })
+  /** The settings on screen are the ones of the user's last launch of this DAG. */
+  const settingsFromLastLaunch = ref(false)
 
   const launch = reactive({
     running: false,
@@ -170,6 +205,8 @@ export function useExecutionDraft() {
   const etlNeedsSync = ref(false)
   /** Applies the edits pending in the review; set by whatever shows the tables. */
   let pendingChangesApplier: (() => Promise<boolean>) | null = null
+  /** The data with the edits pending in the review in; set by whatever shows the tables. */
+  let pendingChangesPreview: (() => Record<string, any> | null) | null = null
 
   // ── Configuration ──────────────────────────────────────────────────────────
 
@@ -364,9 +401,6 @@ export function useExecutionDraft() {
     } else if (dataErrors.value) {
       items.push({ key: 'data', text: t('createExecution.missing.fixData'), target: 'data' })
     }
-    if (checks.status === 'running') {
-      items.push({ key: 'checks', text: t('createExecution.missing.checksRunning'), target: 'checks' })
-    }
     if (blockOnCheckErrors.value && checks.status === 'errors') {
       items.push({
         key: 'checks',
@@ -417,9 +451,64 @@ export function useExecutionDraft() {
 
   // ── Parameters ─────────────────────────────────────────────────────────────
 
+  const settingsKey = computed(() => launchSettingsKey(store.getSchemaName, session.getUserId()))
+
+  /** The settings the last launch is remembered by: the parameters the user sets, not read from the data. */
+  const rememberedFields = computed(() => parameterFields.value.filter((field) => !field.source))
+
+  /** The settings of the last launch that still apply: known parameters, and a solver there is. */
+  function lastLaunchSettings(): Record<string, unknown> {
+    const stored = readLaunchSettings(settingsKey.value)
+    if (!stored) return {}
+    const kept: Record<string, unknown> = {}
+    for (const field of rememberedFields.value) {
+      if (stored[field.key] !== undefined) kept[field.key] = stored[field.key]
+    }
+    if (showSolver.value && solvers.value.includes(stored.solver as string)) kept.solver = stored.solver
+    return kept
+  }
+
+  const sameSetting = (one: unknown, other: unknown) =>
+    JSON.stringify(one ?? null) === JSON.stringify(other ?? null)
+
+  /** The settings a new execution starts with: the ones of the last launch over the defaults. */
   function seedDefaults() {
-    execution.config = seedConfigFieldDefaults(allConfigFields.value, execution.config)
-    if (!execution.config.solver) execution.config.solver = defaultSolver.value
+    const defaults = seedConfigFieldDefaults(allConfigFields.value, {})
+    const seeded = seedConfigFieldDefaults(allConfigFields.value, execution.config)
+    if (!seeded.solver) seeded.solver = defaultSolver.value
+    const last = lastLaunchSettings()
+    let applied = false
+    for (const [key, value] of Object.entries(last)) {
+      // Only over a value nobody set: the default, or nothing
+      const fallback = key === 'solver' ? defaultSolver.value : defaults[key]
+      if (!sameSetting(seeded[key], fallback) || sameSetting(value, fallback)) continue
+      seeded[key] = value
+      applied = true
+    }
+    execution.config = seeded
+    if (applied) settingsFromLastLaunch.value = true
+  }
+
+  /** "Back to the defaults": the remembered settings give way to the defaults of the fields. */
+  function resetSettingsToDefaults() {
+    const next = { ...execution.config }
+    for (const field of rememberedFields.value) {
+      if (field.default === undefined) delete next[field.key]
+      else next[field.key] = field.default
+    }
+    if (showSolver.value) next.solver = defaultSolver.value
+    execution.config = next
+    settingsFromLastLaunch.value = false
+  }
+
+  function rememberLaunchSettings() {
+    const values: Record<string, unknown> = {}
+    for (const field of rememberedFields.value) {
+      const value = execution.config[field.key]
+      if (!isEmptyConfigValue(field, value)) values[field.key] = value
+    }
+    if (showSolver.value && execution.config.solver) values.solver = execution.config.solver
+    writeLaunchSettings(settingsKey.value, values)
   }
 
   /** Writes the value of a filter with `inConfig` to the execution config; empty, it leaves it out. */
@@ -749,6 +838,14 @@ export function useExecutionDraft() {
     pendingChangesApplier = apply
   }
 
+  /**
+   * Whatever shows the tables registers how the data reads with the edits not applied yet in, so
+   * the checks look at what is on screen without applying anything.
+   */
+  function registerPendingChangesPreview(preview: (() => Record<string, any> | null) | null) {
+    pendingChangesPreview = preview
+  }
+
   async function applyPendingChanges(): Promise<boolean> {
     if (!tableChanges.hasChanges.value) return true
     if (!pendingChangesApplier) return false
@@ -790,56 +887,251 @@ export function useExecutionDraft() {
   }
 
   // ── Checks ─────────────────────────────────────────────────────────────────
+  //
+  // The checks run in the backend, on an instance. The draft keeps one temporary instance for
+  // them: created by the first run, updated by the next ones, deleted with the data it holds.
+  // Every run has a number; only the answer of the latest one is shown, so what the screen says is
+  // never about data that is no longer there.
 
+  const instances = new InstanceRepository()
+  const executions = new ExecutionRepository()
+
+  /** Number of the latest run; any change of the data moves it on, which drops the run in flight. */
+  let checksRun = 0
+  /** The temporary instance: its DAG, and the data it holds as it was sent (JSON). */
+  let checkInstance: { id: string; schema: string; sent: string } | null = null
+  /** Moves on when the temporary instance is let go, so one still being created is deleted. */
+  let checkInstanceEpoch = 0
+  /** The calls that write the temporary instance, one after the other. */
+  let storing: Promise<unknown> = Promise.resolve()
+  let rerunTimer: ReturnType<typeof setTimeout> | null = null
+  let limitTimer: ReturnType<typeof setTimeout> | null = null
+
+  /** The checks run by themselves: there is data to look at on screen and nothing to do first. */
+  const autoChecks = computed(
+    () =>
+      hasChecks.value &&
+      isLoaded.value &&
+      step.value !== 'data' &&
+      !etlNeedsSync.value &&
+      !launch.running &&
+      !isLaunched.value,
+  )
+
+  /** The data as the screen shows it: with the edits not applied yet in. */
+  function currentData(): Record<string, any> | null {
+    const data = execution.instance?.data
+    if (!data) return null
+    return (tableChanges.hasChanges.value && pendingChangesPreview?.()) || data
+  }
+
+  /** The data as the backend gets it, as JSON; null without data. */
+  function dataBody(): string | null {
+    const data = currentData()
+    return data ? JSON.stringify(instances.dataForBackend(data)) : null
+  }
+
+  function cancelRerun() {
+    if (rerunTimer !== null) clearTimeout(rerunTimer)
+    rerunTimer = null
+  }
+
+  function clearLimit() {
+    if (limitTimer !== null) clearTimeout(limitTimer)
+    limitTimer = null
+  }
+
+  function scheduleRerun() {
+    cancelRerun()
+    if (!autoChecks.value) return
+    rerunTimer = setTimeout(() => {
+      rerunTimer = null
+      if (autoChecks.value && checks.status === 'stale') void startChecks()
+    }, CHECKS_RERUN_DELAY_MS)
+  }
+
+  /** Lets the temporary instance go without deleting it: an execution took it. */
+  function adoptCheckInstance() {
+    checkInstanceEpoch++
+    checkInstance = null
+    checks.instanceId = null
+  }
+
+  /** Deletes the temporary instance, once whatever is writing it has finished. */
+  function deleteCheckInstance() {
+    const gone = checkInstance
+    adoptCheckInstance()
+    if (!gone) return
+    storing = storing
+      .then(() => instances.deleteInstance(gone.id))
+      .catch(() => undefined)
+  }
+
+  /**
+   * Puts the data in the temporary instance (created the first time, updated after) and resolves
+   * its id; null when the run was dropped meanwhile. Throws why the backend did not take the data.
+   */
+  function storeCheckData(body: string, isCurrent: () => boolean): Promise<string | null> {
+    const stored = storing.then(async () => {
+      if (!isCurrent()) return null
+      const data = JSON.parse(body)
+      if (checkInstance) {
+        if (checkInstance.sent === body) return checkInstance.id
+        const status = await instances.updateInstance(checkInstance.id, {
+          data,
+          ...(execution.name ? { name: execution.name } : {}),
+        })
+        if (status === 200) {
+          if (checkInstance) checkInstance.sent = body
+          return checkInstance?.id ?? null
+        }
+        if (status !== 404) throw new Error(t('projectExecution.snackbar.instanceCreationError'))
+        // Somebody deleted it: a new one takes its place
+        adoptCheckInstance()
+      }
+      const epoch = checkInstanceEpoch
+      const created = await instances.createInstance({
+        instance: { data },
+        name:
+          execution.name ||
+          `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5)}_check`,
+      })
+      if (!created?.id) throw new Error(t('projectExecution.snackbar.instanceCreationError'))
+      if (epoch !== checkInstanceEpoch) {
+        // The data it was for is gone while it was being created
+        void instances.deleteInstance(created.id).catch(() => undefined)
+        return null
+      }
+      checkInstance = { id: created.id, schema: created.schema ?? store.getSchemaName, sent: body }
+      checks.instanceId = created.id
+      return created.id as string
+    })
+    storing = stored.catch(() => undefined)
+    return stored
+  }
+
+  const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+  /** Runs the checks on the data on screen. Only the latest run says how it ended. */
+  async function startChecks(): Promise<void> {
+    const body = dataBody()
+    if (body === null) return
+    const run = ++checksRun
+    const isCurrent = () => run === checksRun
+    cancelRerun()
+    clearLimit()
+    checks.status = 'queued'
+    checks.failure = null
+    limitTimer = setTimeout(() => {
+      limitTimer = null
+      if (!isCurrent()) return
+      // Whatever answers after this is not waited for
+      checksRun++
+      checks.status = 'timeout'
+    }, CHECKS_TIME_LIMIT_MS)
+
+    try {
+      const instanceId = await storeCheckData(body, isCurrent)
+      if (!isCurrent() || !instanceId) return
+      // The checks run under the DAG of the instance, which the backend says when it creates it
+      const started = await instances.launchInstanceDataChecks(
+        instanceId,
+        checkInstance?.schema ?? store.getSchemaName,
+        execution.config,
+      )
+      if (!isCurrent()) return
+      if (!started?.id) throw new Error(t('projectExecution.snackbar.instanceDataChecksError'))
+
+      let state: number | null = null
+      for (;;) {
+        // The backend may not know for a moment (it asks the orchestrator): it is asked again
+        state = await executions.getExecutionStatus(started.id).catch(() => null)
+        if (!isCurrent()) return
+        if (state !== null && !isExecutionActive(state)) break
+        if (state === ExecutionState.Running) checks.status = 'running'
+        await wait(CHECKS_POLL_MS)
+        if (!isCurrent()) return
+      }
+      if (FAILED_STATES.includes(state)) throw new Error('')
+
+      const found = await instances.getInstanceChecks(instanceId)
+      if (!isCurrent()) return
+      checks.results = checkResultsOf(
+        store.schemaConfig?.instanceChecksSchema?.properties ?? {},
+        found,
+        t('createExecution.checks.value'),
+      )
+      checks.checkedAt = new Date()
+      checks.status = errorCount.value > 0 ? 'errors' : warningCount.value > 0 ? 'warnings' : 'ok'
+      clearLimit()
+    } catch (error) {
+      if (!isCurrent()) return
+      clearLimit()
+      checks.status = 'failed'
+      checks.failure = error instanceof Error && error.message ? error.message : null
+    }
+  }
+
+  /** The data is another one: nothing is known about it, and the temporary instance goes. */
   function resetChecks() {
+    checksRun++
+    cancelRerun()
+    clearLimit()
     checks.status = 'none'
     checks.results = []
     checks.checkedAt = null
+    checks.failure = null
+    deleteCheckInstance()
   }
 
+  /**
+   * The data changed: what the checks said is about the data before. The run in flight is dropped
+   * and, where the checks run by themselves, they run again after a moment without changes.
+   */
   function markChecksStale() {
-    if (['ok', 'warnings', 'errors'].includes(checks.status)) checks.status = 'stale'
+    if (checks.status === 'none') return
+    checksRun++
+    clearLimit()
+    checks.status = 'stale'
+    scheduleRerun()
   }
 
+  /**
+   * "Check" / "Check again": runs the checks now. Where the tables give no preview of the edits
+   * not applied yet, they are applied first; an ETL review is sent to the backend first.
+   */
   async function runChecks() {
-    if (!isLoaded.value || checks.status === 'running') return
-    if (!(await applyPendingChanges())) return
+    if (!isLoaded.value || checks.status === 'queued' || checks.status === 'running') return
+    if (!pendingChangesPreview && !(await applyPendingChanges())) return
     try {
       await syncEtl()
     } catch (error) {
       showSnackbar((error as Error).message, 'error')
       return
     }
-
-    checks.status = 'running'
-    try {
-      const created = await store.createInstance({
-        ...execution,
-        name: execution.name || `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5)}_check`,
-      })
-      if (!created) throw new Error(t('projectExecution.snackbar.instanceCreationError'))
-      const checked = await store.getInstanceDataChecksById(
-        created.id,
-        created.schema,
-        execution.config,
-      )
-      if (!checked) throw new Error(t('projectExecution.snackbar.instanceDataChecksError'))
-
-      execution.instance = checked
-      checks.results = checkResultsOf(
-        store.schemaConfig?.instanceChecksSchema?.properties ?? {},
-        checked.dataChecks ?? {},
-      )
-      checks.checkedAt = new Date()
-      checks.status = errorCount.value > 0 ? 'errors' : warningCount.value > 0 ? 'warnings' : 'ok'
-    } catch (error) {
-      resetChecks()
-      showSnackbar(
-        error instanceof Error ? error.message : t('projectExecution.snackbar.instanceDataChecksError'),
-        'error',
-      )
-    }
+    await startChecks()
   }
+
+  // They start by themselves when the review shows, and again after the data changed
+  watch(
+    () => [autoChecks.value, checks.status] as const,
+    ([auto, status]) => {
+      if (!auto) {
+        cancelRerun()
+        return
+      }
+      if (status === 'none') void startChecks()
+      else if (status === 'stale' && rerunTimer === null) scheduleRerun()
+    },
+    { immediate: true },
+  )
+
+  // An edit waiting to be applied changes the data on screen all the same
+  watch(
+    () => [tableChanges.pendingChanges.value, tableChanges.pendingCreates.value, tableChanges.pendingDeletes.value],
+    () => markChecksStale(),
+    { deep: true },
+  )
 
   // ── Launch ─────────────────────────────────────────────────────────────────
 
@@ -855,8 +1147,10 @@ export function useExecutionDraft() {
         await syncEtl()
       }
       launch.step = solution.enabled ? 'solution' : 'execution'
+      // The temporary instance of the checks holds this very data: the execution takes it
+      const reused = !execution.instance?.id && checkInstance !== null && checkInstance.sent === dataBody()
       const created = await store.createExecution(
-        execution as any,
+        (reused ? { ...execution, instance: { id: checkInstance!.id } } : execution) as any,
         solution.enabled ? '?run=0' : '',
       )
       if (!created) throw new Error(t('projectExecution.snackbar.errorCreate'))
@@ -866,6 +1160,12 @@ export function useExecutionDraft() {
       }
       await store.fetchLoadedExecution(created.id)
       launch.executionId = created.id
+      // Nothing waits for the checks any more; their instance goes unless the execution took it
+      checksRun++
+      cancelRerun()
+      if (reused) adoptCheckInstance()
+      else deleteCheckInstance()
+      rememberLaunchSettings()
       await discardDraft()
       return true
     } catch (error) {
@@ -913,6 +1213,7 @@ export function useExecutionDraft() {
     launch.error = null
     solution.enabled = false
     void setSolutionFile(null)
+    settingsFromLastLaunch.value = false
     seedDefaults()
     seedFilters()
   }
@@ -926,6 +1227,7 @@ export function useExecutionDraft() {
     execution.instance = instance
     execution.description = loaded.description ?? ''
     execution.config = { ...execution.config, ...(loaded.config ?? {}) }
+    settingsFromLastLaunch.value = false
     // Without a solver to pick, the execution runs with the app's default one.
     if (!parameters.value.solverConfig?.showSolverStep) execution.config.solver = defaultSolver.value
     loadStatus.value = 'loaded'
@@ -984,6 +1286,7 @@ export function useExecutionDraft() {
     execution.name = draft.name
     execution.description = draft.description
     execution.config = { ...execution.config, ...draft.config }
+    settingsFromLastLaunch.value = false
     filters.value = { ...filters.value, ...(draft.filters ?? {}) }
     files.value = draft.files ?? []
     fromExecution.value = draft.fromExecution
@@ -1053,6 +1356,7 @@ export function useExecutionDraft() {
     fromDataKeys,
     dataErrors,
     checks,
+    settingsFromLastLaunch,
     launch,
     solution,
     step,
@@ -1106,11 +1410,13 @@ export function useExecutionDraft() {
     setInstance,
     setDataErrors,
     registerPendingChangesApplier,
+    registerPendingChangesPreview,
     applyPendingChanges,
     markEtlChanged,
     setParameter,
     setName,
     setDescription,
+    resetSettingsToDefaults,
     runChecks,
     setSolutionMode,
     setSolutionFile,
@@ -1125,7 +1431,15 @@ export function useExecutionDraft() {
 
   // Anything outside the flow (an assistant) finds the draft on screen through this.
   publishActiveExecutionDraft(controller)
-  if (getCurrentScope()) onScopeDispose(() => withdrawActiveExecutionDraft(controller))
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      withdrawActiveExecutionDraft(controller)
+      // The flow is gone: nobody waits for the checks, and their instance goes with it
+      checksRun++
+      cancelRerun()
+      deleteCheckInstance()
+    })
+  }
 
   return controller
 }

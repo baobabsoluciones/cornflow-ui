@@ -26,16 +26,20 @@ const results = computed<CheckResult[]>(() => [
     title: t('onboarding.createExecution.checksExample.example.error'),
     description: '',
     kind: 'error',
+    isWarning: false,
     columns: [],
     records: rows(3),
+    target: null,
   },
   {
     key: 'warning',
     title: t('onboarding.createExecution.checksExample.example.warning'),
     description: '',
     kind: 'warning',
+    isWarning: true,
     columns: [],
     records: rows(12),
+    target: null,
   },
 ])
 </script>
