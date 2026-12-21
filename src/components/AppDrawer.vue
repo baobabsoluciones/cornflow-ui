@@ -298,6 +298,7 @@ import { useGeneralStore } from '@cornflow-ui/core/stores/general'
 import { onTourReveal } from '@cornflow-ui/core/composables/onboarding/useTour'
 import getAuthService from '@cornflow-ui/core/services/AuthServiceFactory'
 import { showSnackbar } from '@cornflow-ui/core/services/SnackbarService'
+import { clearExecutionDrafts } from '@cornflow-ui/core/composables/create-execution/executionDraftStore'
 import config from '@cornflow-ui/core/config'
 import { mainLogo, fullLogo } from '@cornflow-ui/core/utils/assets'
 import { getAppParameters } from '@cornflow-ui/core/utils/appParameters'
@@ -536,6 +537,8 @@ async function signOut() {
     const auth = await getAuthService()
     await auth.logout()
     await router.push('/sign-in')
+    // The unfinished executions kept in this browser go with the session
+    await clearExecutionDrafts()
     showSnackbar(t('logOut.snackbar_message_success'), 'success')
   } catch (error) {
     console.error('Logout error:', error)

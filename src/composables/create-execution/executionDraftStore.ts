@@ -11,6 +11,10 @@ const DB_NAME = 'cornflow-ui'
 const STORE = 'execution-drafts'
 const VERSION = 1
 
+/** A draft older than this is not offered any more: it is deleted when it is read. */
+export const EXECUTION_DRAFT_MAX_AGE_DAYS = 7
+const DAY_MS = 24 * 60 * 60 * 1000
+
 export interface ExecutionDraft {
   savedAt: string
   name: string
@@ -25,6 +29,12 @@ export interface ExecutionDraft {
   loadedFileNames: string[]
   loadedFilters: Record<string, unknown> | null
   fromExecution: string | null
+  /** The step of the guided flow the user was on. */
+  step?: 'data' | 'review' | 'launch'
+  /** What the user decided for the sources that matched no table, by source id. */
+  sourceChoices?: Record<string, string | null>
+  /** What the user decided for the tables that came from several sources, by table. */
+  tableChoices?: Record<string, string>
   /** Unapplied table edits (`useTableChanges().snapshotState()`). */
   pendingChanges: unknown
   pendingChangesCount: number
@@ -80,8 +90,16 @@ export function draftKey(schema: string, userId: string | null | undefined) {
   return `${schema}:${userId ?? ''}`
 }
 
-export function readExecutionDraft(key: string): Promise<ExecutionDraft | null> {
-  return run<ExecutionDraft>('readonly', (store) => store.get(key))
+/** The saved draft, or null when there is none or it is older than the maximum age. */
+export async function readExecutionDraft(key: string): Promise<ExecutionDraft | null> {
+  const draft = await run<ExecutionDraft>('readonly', (store) => store.get(key))
+  if (!draft) return null
+  const age = Date.now() - new Date(draft.savedAt).getTime()
+  if (age > EXECUTION_DRAFT_MAX_AGE_DAYS * DAY_MS) {
+    await deleteExecutionDraft(key)
+    return null
+  }
+  return draft
 }
 
 /** Resolves false when the draft could not be stored. */
@@ -106,4 +124,9 @@ export async function writeExecutionDraft(
 
 export function deleteExecutionDraft(key: string): Promise<unknown> {
   return run('readwrite', (store) => store.delete(key))
+}
+
+/** Deletes every draft kept in this browser (the user logged out). */
+export function clearExecutionDrafts(): Promise<unknown> {
+  return run('readwrite', (store) => store.clear())
 }

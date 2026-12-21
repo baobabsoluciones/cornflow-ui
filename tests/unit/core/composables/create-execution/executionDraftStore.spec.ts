@@ -4,6 +4,8 @@ import {
   readExecutionDraft,
   writeExecutionDraft,
   deleteExecutionDraft,
+  clearExecutionDrafts,
+  EXECUTION_DRAFT_MAX_AGE_DAYS,
   type ExecutionDraft,
 } from '@cornflow-ui/core/composables/create-execution/executionDraftStore'
 
@@ -34,6 +36,11 @@ function fakeIndexedDb() {
         get: (key: string) =>
           request((req) => {
             req.result = structuredClone(data.get(key))
+            req.onsuccess?.()
+          }),
+        clear: () =>
+          request((req) => {
+            data.clear()
             req.onsuccess?.()
           }),
         delete: (key: string) =>
@@ -89,10 +96,36 @@ describe('executionDraftStore', () => {
   beforeEach(() => {
     fake = fakeIndexedDb()
     vi.stubGlobal('indexedDB', fake.indexedDB)
+    today('2026-10-30T12:00:00.000Z')
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+
+  /** Sets today's date; the timers the fake IndexedDB settles with keep running. */
+  const today = (date: string) => vi.useFakeTimers({ now: new Date(date), toFake: ['Date'] })
+
+  test('a draft is offered until it is too old, and then it is deleted', async () => {
+    await writeExecutionDraft('planning:u1', draft('Week 44'))
+
+    today(`2026-11-0${EXECUTION_DRAFT_MAX_AGE_DAYS - 2}T09:00:00.000Z`)
+    expect(await readExecutionDraft('planning:u1')).toEqual(draft('Week 44'))
+
+    today(`2026-11-0${EXECUTION_DRAFT_MAX_AGE_DAYS}T09:00:00.000Z`)
+    expect(await readExecutionDraft('planning:u1')).toBeNull()
+    expect(fake.stores.get('execution-drafts')!.has('planning:u1')).toBe(false)
+  })
+
+  test('logging out deletes the drafts of every DAG and user in the browser', async () => {
+    await writeExecutionDraft('planning:u1', draft('Week 44'))
+    await writeExecutionDraft('routing:u2', draft('Routes'))
+
+    await clearExecutionDrafts()
+
+    expect(await readExecutionDraft('planning:u1')).toBeNull()
+    expect(await readExecutionDraft('routing:u2')).toBeNull()
   })
 
   test('a draft is kept per DAG and user', () => {
