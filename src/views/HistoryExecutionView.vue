@@ -191,6 +191,7 @@
               :loading="loadingExecutions.has(selectedExecution.id)"
               :downloading="downloadingExecutions.has(selectedExecution.id)"
               :deleting="deletingExecutions.has(selectedExecution.id)"
+              :can-delete="canEditExecutions"
               :show-back="narrow"
               @load="loadExecution(selectedExecution)"
               @excel="downloadExcel(selectedExecution)"
@@ -299,6 +300,7 @@ import {
 } from '@cornflow-ui/core/composables/project-execution/useExecutionDetails'
 import { isExecutionActive } from '@cornflow-ui/core/utils/executionStates'
 import { useLatestPlanController } from '@cornflow-ui/core/composables/project-execution/useLatestPlanController'
+import { useCanEditExecutions } from '@cornflow-ui/core/composables/useExecutionPermissions'
 import { useExecutionLanding } from '@cornflow-ui/core/composables/navigation/useExecutionLanding'
 import { EXECUTIONS_LIST_LIMIT } from '@cornflow-ui/core/repositories/ExecutionRepository'
 import { onTourReveal } from '@cornflow-ui/core/composables/onboarding/useTour'
@@ -380,6 +382,8 @@ const historyFilters = useExecutionHistoryFilters()
 const executionDetails = useExecutionDetails()
 // latest-plan controller injected by the premium module; inert when the module is absent.
 const latestPlan = useLatestPlanController()
+// Deleting an execution and marking it as the current plan, on the DAGs the user doesn't only read.
+const canEditExecutions = useCanEditExecutions()
 const { openSelectedExecution } = useExecutionLanding()
 const showSnackbar = inject<(message: string, type?: string) => void>('showSnackbar')!
 
@@ -657,6 +661,7 @@ function isLatestPlan(id: string) {
 
 function canSetCurrentPlan(execution: HistoryExecution) {
   return (
+    canEditExecutions.value &&
     latestPlan.isSetLatestPlanAvailable() &&
     latestPlan.canSetAsLatestPlan(execution.state) &&
     !latestPlan.isLatestPlan(execution.id)

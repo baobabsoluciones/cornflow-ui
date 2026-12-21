@@ -22,11 +22,16 @@ vi.mock('@/app/config', () => ({
   },
 }))
 
-/** The viewer role may not open master data and lands on its own default view. */
+/**
+ * The viewer role may not open master data and lands on its own default view; the analyst only
+ * reads the executions of planning_dag.
+ */
 const rolesConfig = vi.hoisted(() => ({
   viewer: { forbidden_views: ['configuration'], defaultView: 'history-execution' },
+  analyst: { read_only_schemas: ['planning_dag'] },
 }))
 vi.mock('@/app/rolesConfig', () => ({
+  default: rolesConfig,
   isViewAllowed: (roles: string[], view: string) => coreIsViewAllowed(roles, view, rolesConfig),
   getRoleDefaultView: (roles: string[]) => coreGetRoleDefaultView(roles, rolesConfig),
 }))
@@ -53,6 +58,7 @@ for (const view of [
   'LoginView',
   'ResetPasswordView',
   'CreateExecutionView',
+  'CreateExecutionFlowView',
   'HistoryExecutionView',
   'DashboardView',
   'UserSettingsView',
@@ -77,6 +83,7 @@ describe('default view inside a frontend-automation section', () => {
   beforeEach(() => {
     sessionStorage.clear()
     mockStore.getUser = { roles: [{ name: 'planner' }] }
+    mockStore.getSchemaName = 'planning_dag'
   })
 
   test('the app opens on the view of the section', async () => {
@@ -91,5 +98,23 @@ describe('default view inside a frontend-automation section', () => {
     const route = await navigate('/')
 
     expect(route.path).toBe('/history-execution')
+  })
+
+  test('a role that only reads the active DAG may not open the creation of executions', async () => {
+    mockStore.getUser = { roles: [{ name: 'analyst' }] }
+
+    const route = await navigate('/project-execution')
+
+    expect(route.path).toBe('/not-found')
+    expect(route.query.reason).toBe('forbidden')
+  })
+
+  test('the same role creates executions on the DAGs it doesn\'t only read', async () => {
+    mockStore.getUser = { roles: [{ name: 'analyst' }] }
+    mockStore.getSchemaName = 'other_dag'
+
+    const route = await navigate('/project-execution')
+
+    expect(route.path).toBe('/project-execution')
   })
 })

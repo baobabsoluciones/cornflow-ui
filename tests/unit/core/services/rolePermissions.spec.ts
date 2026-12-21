@@ -3,6 +3,7 @@ import {
   isViewAllowed,
   getRoleDefaultView,
   isEndpointAllowed,
+  canEditSchema,
   type RolesConfig,
 } from '@cornflow-ui/core/services/rolePermissions'
 
@@ -13,6 +14,8 @@ const config: RolesConfig = {
     defaultView: 'configuration',
   },
   admin: {},
+  analyst: { read_only_schemas: ['dag_a'] },
+  auditor: { read_only_schemas: ['*'] },
 }
 
 describe('rolePermissions.isViewAllowed', () => {
@@ -56,5 +59,24 @@ describe('rolePermissions.isEndpointAllowed', () => {
 
   test('no roles → always allowed', () => {
     expect(isEndpointAllowed([], 'POST', '/execution/', config)).toBe(true)
+  })
+})
+
+describe('rolePermissions.canEditSchema', () => {
+  test('a role only reads the DAGs it lists, or every DAG with *', () => {
+    expect(canEditSchema(['analyst'], 'dag_a', config)).toBe(false)
+    expect(canEditSchema(['analyst'], 'dag_b', config)).toBe(true)
+    expect(canEditSchema(['auditor'], 'dag_b', config)).toBe(false)
+  })
+
+  test('no roles, or a role without read-only DAGs → editable', () => {
+    expect(canEditSchema([], 'dag_a', config)).toBe(true)
+    expect(canEditSchema(['admin'], 'dag_a', config)).toBe(true)
+    expect(canEditSchema(['ghost'], 'dag_a', config)).toBe(true)
+  })
+
+  test('permissive union: one role that edits the DAG is enough', () => {
+    expect(canEditSchema(['analyst', 'auditor'], 'dag_a', config)).toBe(false)
+    expect(canEditSchema(['auditor', 'admin'], 'dag_a', config)).toBe(true)
   })
 })

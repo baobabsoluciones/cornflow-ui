@@ -10,6 +10,12 @@ import { HISTORY_TOUR } from '@cornflow-ui/core/composables/onboarding/tours'
 import { useTour } from '@cornflow-ui/core/composables/onboarding/useTour'
 import appConfig from '@/app/config'
 
+// The analyst only reads the executions of dag_read_only.
+vi.mock('@/app/rolesConfig', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  default: { analyst: { read_only_schemas: ['dag_read_only'] } },
+}))
+
 // Opening the default view after a load is useExecutionLanding's (see its spec).
 const landing = vi.hoisted(() => ({ openSelectedExecution: vi.fn(async () => true) }))
 vi.mock('@cornflow-ui/core/composables/navigation/useExecutionLanding', () => ({
@@ -1017,6 +1023,19 @@ describe('HistoryExecutionView', () => {
       dialog.vm.$emit('cancel')
       await wrapper.vm.$nextTick()
       expect(dialog.props('modelValue')).toBe(false)
+    })
+
+    test('on a DAG the user only reads, the detail offers no deleting', async () => {
+      const { wrapper, generalStore } = await loaded()
+      expect(wrapper.find('[data-testid="history-detail-delete"]').exists()).toBe(true)
+
+      generalStore.user = { roles: [{ name: 'analyst' }] }
+      generalStore.schema = 'dag_read_only'
+      await wrapper.vm.$nextTick()
+
+      expect(detail(wrapper).props('canDelete')).toBe(false)
+      expect(wrapper.find('[data-testid="history-detail-delete"]').exists()).toBe(false)
+      expect(wrapper.vm.canSetCurrentPlan(newer)).toBe(false)
     })
 
     test('confirming deletes the execution and lists the rest again', async () => {
