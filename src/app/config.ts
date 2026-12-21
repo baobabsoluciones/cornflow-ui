@@ -9,6 +9,7 @@ import type {
 import type { SchemaOverrides } from '@cornflow-ui/core/utils/schemaOverrides'
 import type { ProposeExecutionName } from '@cornflow-ui/core/composables/create-execution/executionName'
 import type { ExecutionSummaryResolver } from '@cornflow-ui/core/types/executionSummary'
+import type { TablePresentationOverride } from '@cornflow-ui/core/utils/tablePresentation'
 
 /**
  * Definition for an app-specific section (top-level or subsection).
@@ -469,10 +470,15 @@ const createAppConfig = () => ({
        *   this one; with neither, the DAG gets core's page.
        * - `proposeName`: the rule that names the execution when its data is loaded; by default the
        *   first file's name, or "Data of <date>", followed by the load filters.
+       * - `tables`: the group and the view of a table of the data in the review, by table name,
+       *   e.g. `{ demand: { group: 'Demand', view: { type: 'heatmap', rows: 'day', columns:
+       *   'hour', value: 'demand' } } }`. It wins over what the DAG's instance schema declares
+       *   (`group`, `view`); for one DAG, set it in `schemaOverrides.<dag>.parameters`.
        */
       createExecution: {
         component: null as (() => Promise<unknown>) | null,
         proposeName: null as ProposeExecutionName | null,
+        tables: {} as Record<string, TablePresentationOverride>,
       },
 
       /**
