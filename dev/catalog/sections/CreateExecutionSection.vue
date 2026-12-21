@@ -10,7 +10,7 @@
     <CatalogBlock
       name="ExecutionSteps"
       api="steps · current → go"
-      note="The steps of core's page: buttons, the current one marked, the done ones with a check. It wraps on a narrow window."
+      note="A bar of steps for a flow that goes by steps: buttons, the current one marked, the done ones with a check. It wraps on a narrow window."
     >
       <ExecutionSteps :steps="stepItems" :current="currentStep" @go="currentStep = $event" />
     </CatalogBlock>

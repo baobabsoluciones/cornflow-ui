@@ -3,9 +3,8 @@
  * name the execution, run the data checks, set its parameters and launch it. An app may replace
  * the page with its own flow (`createExecution.component`); `openCreateExecution` tells.
  *
- * The page has two layouts (`newExecutionLayout`): one page, with the launch panel next to the
- * data, or the steps Data, Review and Launch. The helpers here open the step they need, so a spec
- * reads the same in both.
+ * The page has the data on the left and the launch panel next to it. The helpers here open what
+ * they need of the data.
  */
 import { expect, test, type Page } from '@playwright/test'
 import { ExecutionState, isExecutionActive } from './cornflowApi'
@@ -39,30 +38,22 @@ export async function openCreateExecution(page: Page): Promise<boolean> {
   await page.waitForLoadState('networkidle')
   return (
     (await page.getByTestId('data-card').count()) > 0 &&
-    (await page
-      .getByTestId('launch-panel')
-      .or(page.getByTestId('execution-steps'))
-      .count()) > 0
+    (await page.getByTestId('launch-panel').count()) > 0
   )
 }
 
 /**
- * Shows the tables of the data loaded: the Review step, or, on one page, past what the data step
- * says about the files ("Continue to review"). Does nothing when they are on screen.
+ * Shows the tables of the data loaded, past what the page says about the files ("Continue to
+ * review"). Does nothing when they are on screen.
  */
 export async function openReview(page: Page): Promise<void> {
   if (await page.getByTestId('review-step').isVisible()) return
-  const step = page.getByTestId('execution-step-review')
-  await (
-    (await step.count()) ? step : page.getByTestId('create-execution-next')
-  ).click()
+  await page.getByTestId('create-execution-next').click()
   await expect(page.getByTestId('review-step')).toBeVisible()
 }
 
-/** Shows the launch panel: the Launch step, where the page goes by steps. */
+/** The launch panel is next to the data from the start. */
 export async function openLaunch(page: Page): Promise<void> {
-  if (await page.getByTestId('launch-panel').isVisible()) return
-  await page.getByTestId('execution-step-launch').click()
   await expect(page.getByTestId('launch-panel')).toBeVisible()
 }
 

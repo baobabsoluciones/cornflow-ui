@@ -5,7 +5,7 @@ application can give the whole app, or one DAG, a flow of its own without touchi
 
 | Flow | What the user sees | How to get it |
 | --- | --- | --- |
-| **Core's page** (default) | The data (what was understood from the files, then its tables to review and edit) and the launch (name, data checks, parameters, what is still missing, Resolve), on one page or as steps (see [Core's page](#cores-page)). | Nothing to set |
+| **Core's page** (default) | The data (what was understood from the files, then its tables to review and edit) and the launch (name, data checks, parameters, what is still missing, Resolve), on one page (see [Core's page](#cores-page)). | Nothing to set |
 | **The app's own** | Whatever the application needs, on every DAG. | `core.parameters.createExecution.component` |
 | **A DAG's own** | Whatever that DAG needs; the other DAGs keep theirs. | `core.schemaOverrides.<dag>.parameters.createExecution.component` |
 
@@ -37,7 +37,7 @@ of three pieces, which are also blocks for an app's own flow:
     removed or replaced;
   - data that does not follow the schema, with what is wrong and where.
 - **Review** (`ReviewStep`). The tables, to look at and edit. Optional.
-- **Launch** (`LaunchPanel`). Name, checks, parameters, what is missing, Resolve.
+- **Launch panel** (`LaunchPanel`). Name, checks, parameters, what is missing, Resolve.
 
 Data that matches the tables, with no table repeated, needs nothing from the user: the page goes
 to the review, moves the focus to its heading and says what was read ("17 tables, 714 rows read")
@@ -51,16 +51,10 @@ The unfinished execution is saved in the browser as the user works (`useDraftAut
 when the page opens again. A draft is deleted when its execution is launched, when the user says
 to leave without saving, on sign-out, and `EXECUTION_DRAFT_MAX_AGE_DAYS` (7) after it was saved.
 
-### Two layouts
+### One page
 
-| `newExecutionLayout` | What the user sees |
-| --- | --- |
-| `'panel'` (default) | One page. On the left, the data step while something needs the user and the review otherwise; on the right, the launch panel, which folds. |
-| `'steps'` | Data, Review and Launch as steps, with a bar at the top (`ExecutionSteps`) to go from one to another and "Change the files" from any of them. |
-
-With `enableNewExecutionLayoutSwitch: true` the header of the page has a control ("Steps" /
-"One page") that changes the layout on the spot, keeping the execution being prepared. The choice
-is remembered in the browser. Both are parameters of `core.parameters` in `src/app/config.ts`.
+On the left, the data while something needs the user and the review otherwise; on the right, the
+launch panel, which folds.
 
 ## Picking a flow
 
@@ -301,7 +295,7 @@ plain props, so they also fit a flow that keeps its own state.
 
 | Block | Props | What it shows |
 | --- | --- | --- |
-| `ExecutionSteps` | `steps` (`{ key, title, hint, done, disabled }[]`), `current`; emits `go` | The bar of steps: buttons, the current one marked with `aria-current="step"`, the done ones with a check. It wraps on a narrow window. |
+| `ExecutionSteps` | `steps` (`{ key, title, hint, done, disabled }[]`), `current`; emits `go` | A bar of steps for a flow that goes by steps: buttons, the current one marked with `aria-current="step"`, the done ones with a check. Core's page does not use it. |
 | `DataStep` | `draft`; emits `browse`, `files` | The drop zone, then what was understood from the files and what needs the user (see [Core's page](#cores-page)); with a database, the load filters and "Get data". `browse` asks the flow to open its file picker, `files` hands it the files dropped. |
 | `ReviewStep` | `draft`; exposes `focus()` | The tables to review and edit (`CreateExecutionReviewInstance`), with "Load filters", the Excel menu and "Maximize". Keep it mounted once shown: it applies the pending edits when launching. |
 | `ExecutionDataCard` | `draft`, `highlight` | The data in one card, as core's page had it before the steps, with a "Load" button. Where the data comes from (files, or the database with or without load filters), the load errors and warning, and once loaded the tables to review and edit (`CreateExecutionReviewInstance`), with "Load filters", the Excel menu (download the data, or overwrite it with a workbook), "Reload" and "Maximize". The table fills the card: the card's table area is marked `data-table-bounds`, so the table takes its height from it instead of from the window. |

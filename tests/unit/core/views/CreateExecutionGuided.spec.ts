@@ -1,6 +1,6 @@
 /**
  * The new-execution screen driven as a planner does: files are dropped, the screen says what it
- * understood, and the planner goes on to review and launch. The draft and the file reading are
+ * understood, and the planner reviews it next to the launch panel. The draft and the file reading are
  * the real ones; the tables of the review and the launch panel are stand-ins.
  */
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -80,7 +80,6 @@ function resetStore(parameters: Record<string, any> = {}) {
         configFieldsConfig: { showConfigFieldsStep: false, autoLoadValues: false },
         solverConfig: { showSolverStep: false, defaultSolver: 'mip' },
         etl: { useEtlBackend: false },
-        newExecutionLayout: 'steps',
         ...parameters,
       },
     },
@@ -193,22 +192,18 @@ describe('new execution, guided', () => {
       expect(announcement.text()).toBe('2 tables, 3 rows read')
     })
 
-    test('launch is one click from the review, and the steps are buttons that say where you are', async () => {
+    test('the launch panel is next to the data from the start, and stays with the review', async () => {
       await openScreen()
+
+      expect(shown('launch-panel')).toBe(true)
+      expect(step()).toBe('data')
+
       await drop(complete())
       await untilStep('review')
 
-      const current = find('execution-step-review')
-      expect(current.element.tagName).toBe('BUTTON')
-      expect(current.attributes('aria-current')).toBe('step')
-      expect(find('execution-step-launch').attributes('aria-current')).toBeUndefined()
-      expect(shown('launch-panel')).toBe(false)
-
-      await find('create-execution-next').trigger('click')
-
-      expect(step()).toBe('launch')
       expect(shown('launch-panel')).toBe(true)
-      expect(find('execution-step-launch').attributes('aria-current')).toBe('step')
+      expect(shown('review-step')).toBe(true)
+      expect(meta()).toContain('3 rows')
     })
 
     test('two files with different tables are put together without asking', async () => {
@@ -226,7 +221,7 @@ describe('new execution, guided', () => {
       await drop(complete())
       await untilStep('review')
 
-      await find('execution-step-data').trigger('click')
+      await find('create-execution-back').trigger('click')
 
       expect(find('data-step-missing-optional').text()).toContain('Holidays')
       expect(find('data-step-missing-required').exists()).toBe(false)
@@ -410,8 +405,6 @@ describe('new execution, guided', () => {
       await openScreen()
       await drop(complete())
       await untilStep('review')
-      await find('create-execution-next').trigger('click')
-      expect(step()).toBe('launch')
 
       await pick(csv('holidays.csv', 'day\n2026-12-25\n'))
       await until(() => expect(inBody('create-execution-files-add')).not.toBeNull())
@@ -440,25 +433,8 @@ describe('new execution, guided', () => {
     })
   })
 
-  describe('the two layouts', () => {
-    test('on one page, the launch panel is next to the data from the start and there are no steps', async () => {
-      resetStore({ newExecutionLayout: 'panel' })
-      await openScreen()
-
-      expect(find('execution-steps').exists()).toBe(false)
-      expect(find('create-execution-layout-switch').exists()).toBe(false)
-      expect(shown('launch-panel')).toBe(true)
-      expect(step()).toBe('data')
-
-      await drop(complete())
-      await untilStep('review')
-
-      expect(shown('launch-panel')).toBe(true)
-      expect(meta()).toContain('3 rows')
-    })
-
-    test('on one page, the data area shows what needs the planner before the tables', async () => {
-      resetStore({ newExecutionLayout: 'panel' })
+  describe('data that needs the planner', () => {
+    test('is shown where the tables will be, next to the launch panel', async () => {
       await openScreen()
 
       await drop(linesCsv())
@@ -467,45 +443,6 @@ describe('new execution, guided', () => {
       expect(step()).toBe('data')
       expect(find('data-step-missing-required').text()).toContain('Orders')
       expect(shown('launch-panel')).toBe(true)
-    })
-
-    test('one page is the layout of an app that sets none', async () => {
-      resetStore({ newExecutionLayout: undefined })
-      await openScreen()
-
-      expect(find('create-execution-view').attributes('data-layout')).toBe('panel')
-    })
-
-    test('the switch changes the layout on the spot, keeps the data and is remembered', async () => {
-      resetStore({ newExecutionLayout: 'panel', enableNewExecutionLayoutSwitch: true })
-      await openScreen()
-      await drop(complete())
-      await untilStep('review')
-
-      const option = (value: string) => find('create-execution-layout-switch').find(`[data-value="${value}"]`)
-      expect(option('steps').text()).toBe('Steps')
-      expect(option('panel').text()).toBe('One page')
-
-      await option('steps').trigger('click')
-
-      expect(find('execution-steps').exists()).toBe(true)
-      expect(step()).toBe('review')
-      expect(meta()).toContain('3 rows')
-      expect(shown('launch-panel')).toBe(false)
-
-      await find('execution-step-launch').trigger('click')
-      expect(shown('launch-panel')).toBe(true)
-
-      await option('panel').trigger('click')
-      expect(find('execution-steps').exists()).toBe(false)
-      expect(shown('launch-panel')).toBe(true)
-      expect(shown('review-step')).toBe(true)
-      expect(meta()).toContain('3 rows')
-
-      await option('steps').trigger('click')
-      wrapper.unmount()
-      await openScreen()
-      expect(find('create-execution-view').attributes('data-layout')).toBe('steps')
     })
   })
 })

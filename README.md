@@ -2564,18 +2564,15 @@ Implementation: `stores/general.ts` (`fetchFrontendConfig`, `getLoadFilterFields
 `useExecutionDraft.ts` (`loadFilterFields`, `filters`, `filtersChanged`), `ExecutionDataCard.vue`,
 `LoadFiltersForm.vue`, `useInstanceProcessing.ts`.
 
-#### Layout of the page: newExecutionLayout, enableNewExecutionLayoutSwitch
+#### Layout of the page
 
 Files are read as soon as they are dropped. The page says what it understood from them (which
 table each sheet or file became, what it left out) and what needs the user: a sheet under another
 name, a table that came from two files, a required table that is missing, a file that could not be
 read. Data that needs nothing goes straight to its tables.
 
-- `newExecutionLayout` (`'panel'` by default, or `'steps'`): with `'panel'` the data and the launch
-  panel share one page; with `'steps'` the page goes through Data, Review and Launch, with a bar of
-  steps at the top.
-- `enableNewExecutionLayoutSwitch` (boolean, false by default): shows a control in the header of the
-  page to change between both on the spot. The choice is remembered in the browser.
+The data and the launch panel share one page: on the left, what was understood from the files
+while something needs the user and the tables to review otherwise; on the right, the launch panel.
 
 See [docs/create-execution-flows.md](docs/create-execution-flows.md#cores-page).
 

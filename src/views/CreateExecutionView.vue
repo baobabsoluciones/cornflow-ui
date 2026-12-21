@@ -1,59 +1,28 @@
 <!--
-  CreateExecutionView: core's "create execution" flow. The same three pieces in two layouts
-  (`newExecutionLayout` in the app's parameters):
-  - `panel`: one page. The data on the left (what was understood from the files while something
-    needs the planner, the tables to review otherwise) and the launch panel on the right.
-  - `steps`: Data, Review and Launch as steps, with a bar at the top.
-  The pieces:
+  CreateExecutionView: core's "create execution" flow, on one page. The data on the left and the
+  launch panel on the right:
   - Data: the files are read as they are dropped; it lists what was understood and what needs the
     planner. Data that matches the tables goes straight to the review.
-  - Review: the tables, to look at and edit. Optional.
-  - Launch: name, checks, parameters, what is missing and Resolve.
-  Everything it does goes through `useExecutionDraft`, which also holds the step on screen; an app
-  that wants a flow of its own builds it the same way (docs/create-execution-flows.md).
+  - Review: the tables, to look at and edit. It takes the place of the data once it is read.
+  - Launch panel: name, checks, parameters, what is missing and Resolve.
+  Everything it does goes through `useExecutionDraft`, which also holds what the left side shows;
+  an app that wants a flow of its own builds it the same way (docs/create-execution-flows.md).
 -->
 <template>
   <div
     ref="root"
     class="view-container create-execution-view"
-    :class="[`is-${layout}`, { 'is-narrow': narrow }]"
+    :class="{ 'is-narrow': narrow }"
     data-testid="create-execution-view"
-    :data-layout="layout"
     @dragover.prevent
     @drop.prevent="onDrop"
   >
     <CoreTitleView
       icon="mdi-play-circle-outline"
       :title="$t('createExecution.title')"
-      :description="
-        layout === 'steps' ? $t('createExecution.steps.description') : $t('createExecution.description')
-      "
+      :description="$t('createExecution.description')"
       class="create-execution-title"
-    >
-      <template v-if="canSwitchLayout" #actions>
-        <CoreSegmentedControl
-          size="small"
-          :model-value="layout"
-          :options="layoutOptions"
-          :aria-label="$t('createExecution.layout.label')"
-          data-testid="create-execution-layout-switch"
-          @update:model-value="setLayout($event as NewExecutionLayout)"
-        />
-      </template>
-    </CoreTitleView>
-
-    <div v-if="layout === 'steps'" class="create-execution-bar">
-      <ExecutionSteps :steps="steps" :current="shownStep" @go="goTo" />
-      <span class="create-execution-spacer" />
-      <CoreButton
-        v-if="canChangeFiles"
-        variant="text"
-        icon="mdi-file-replace-outline"
-        :text="$t('createExecution.steps.changeFiles')"
-        data-testid="create-execution-change-files"
-        @click="browse('ask')"
-      />
-    </div>
+    />
 
     <input
       ref="fileInput"
@@ -68,10 +37,7 @@
       {{ announcement }}
     </div>
 
-    <div
-      class="create-execution-layout"
-      :style="layout === 'panel' ? { gridTemplateColumns: columns } : undefined"
-    >
+    <div class="create-execution-layout" :style="{ gridTemplateColumns: columns }">
       <div ref="main" class="create-execution-main">
         <DraftBanner
           v-if="savedDraft && showDraftBanner"
@@ -96,28 +62,19 @@
             @files="takeFiles($event, 'ask')"
           />
           <ReviewStep v-if="reviewMounted" v-show="shownStep === 'review'" ref="review" :draft="draft" />
-          <LaunchPanel
-            v-if="layout === 'steps' && shownStep === 'launch'"
-            :draft="draft"
-            :collapsible="false"
-            class="create-execution-launch"
-            @go="onGo"
-            @view="viewResult"
-            @history="goToHistory"
-          />
         </section>
 
         <footer v-if="showFooter" class="create-execution-footer" data-testid="create-execution-footer">
           <CoreButton
-            v-if="shownStep !== 'data'"
+            v-if="shownStep === 'review'"
             variant="outlined"
             icon="mdi-arrow-left"
-            :text="shownStep === 'launch' ? $t('createExecution.steps.review') : $t('createExecution.steps.data')"
+            :text="$t('createExecution.steps.data')"
             data-testid="create-execution-back"
-            @click="goTo(shownStep === 'launch' ? 'review' : 'data')"
+            @click="goTo('data')"
           />
           <CoreButton
-            v-if="layout === 'panel' && canChangeFiles"
+            v-if="canChangeFiles"
             variant="text"
             icon="mdi-file-replace-outline"
             :text="$t('createExecution.steps.changeFiles')"
@@ -135,19 +92,10 @@
             data-testid="create-execution-next"
             @click="goTo('review')"
           />
-          <CoreButton
-            v-else-if="layout === 'steps' && shownStep === 'review'"
-            icon="mdi-arrow-right"
-            icon-position="after"
-            :text="$t('createExecution.steps.launch')"
-            data-testid="create-execution-next"
-            @click="goTo('launch')"
-          />
         </footer>
       </div>
 
       <LaunchPanel
-        v-if="layout === 'panel'"
         v-model:collapsed="collapsed"
         :draft="draft"
         class="create-execution-panel"
@@ -199,13 +147,9 @@ import { onBeforeRouteLeave, useRoute, useRouter, type NavigationGuardNext } fro
 import { useI18n } from 'vue-i18n'
 import CoreButton from '@cornflow-ui/core/components/core/CoreButton.vue'
 import CoreDialog from '@cornflow-ui/core/components/core/CoreDialog.vue'
-import CoreSegmentedControl from '@cornflow-ui/core/components/core/CoreSegmentedControl.vue'
 import CoreTitleView from '@cornflow-ui/core/components/core/CoreTitleView.vue'
 import DataStep from '@cornflow-ui/core/components/create-execution/DataStep.vue'
 import DraftBanner from '@cornflow-ui/core/components/create-execution/DraftBanner.vue'
-import ExecutionSteps, {
-  type ExecutionStepItem,
-} from '@cornflow-ui/core/components/create-execution/ExecutionSteps.vue'
 import ExitCreateExecutionDialog from '@cornflow-ui/core/components/create-execution/ExitCreateExecutionDialog.vue'
 import LaunchPanel from '@cornflow-ui/core/components/create-execution/LaunchPanel.vue'
 import ReviewStep from '@cornflow-ui/core/components/create-execution/ReviewStep.vue'
@@ -231,48 +175,6 @@ const { openSelectedExecution } = useExecutionLanding()
 
 // ── Layout ───────────────────────────────────────────────────────────────────
 
-type NewExecutionLayout = 'steps' | 'panel'
-
-/** Where the layout the user picked with the switch is remembered. */
-const LAYOUT_STORAGE_KEY = 'cornflow-ui:new-execution-layout'
-const isLayout = (value: unknown): value is NewExecutionLayout =>
-  value === 'steps' || value === 'panel'
-
-const parameters = computed(() => store.appConfig?.parameters as Record<string, any> | undefined)
-const canSwitchLayout = computed(() => Boolean(parameters.value?.enableNewExecutionLayoutSwitch))
-
-function rememberedLayout(): NewExecutionLayout | null {
-  try {
-    const value = localStorage.getItem(LAYOUT_STORAGE_KEY)
-    return isLayout(value) ? value : null
-  } catch {
-    return null
-  }
-}
-
-const pickedLayout = ref<NewExecutionLayout | null>(rememberedLayout())
-/** The layout the user picked, where the app lets them; the app's otherwise. */
-const layout = computed<NewExecutionLayout>(() => {
-  if (canSwitchLayout.value && pickedLayout.value) return pickedLayout.value
-  const configured = parameters.value?.newExecutionLayout
-  return isLayout(configured) ? configured : 'panel'
-})
-
-const layoutOptions = computed(() => [
-  { value: 'steps', label: t('createExecution.layout.steps') },
-  { value: 'panel', label: t('createExecution.layout.panel') },
-])
-
-function setLayout(value: NewExecutionLayout) {
-  if (!isLayout(value)) return
-  pickedLayout.value = value
-  try {
-    localStorage.setItem(LAYOUT_STORAGE_KEY, value)
-  } catch {
-    // Without storage the choice lasts while the page is open
-  }
-}
-
 const root = ref<HTMLElement | null>(null)
 const main = ref<HTMLElement | null>(null)
 const width = ref(1440)
@@ -295,47 +197,10 @@ onMounted(() => {
 })
 onBeforeUnmount(() => resizeObserver?.disconnect())
 
-// ── Steps ────────────────────────────────────────────────────────────────────
+// ── What the left side shows ─────────────────────────────────────────────────
 
-/**
- * What the data area shows. In steps, the step of the draft (once launched, the launch, which
- * follows the execution). On one page the launch has its panel, so the area shows the data step
- * while it is needed and the review otherwise.
- */
-const shownStep = computed<FlowStep>(() => {
-  if (layout.value === 'panel') return draft.step === 'data' ? 'data' : 'review'
-  return draft.isLaunched ? 'launch' : draft.step
-})
-
-const steps = computed<ExecutionStepItem[]>(() => {
-  const [first, ...others] = draft.files
-  const fileHint = first
-    ? others.length > 0
-      ? t('createExecution.steps.filesHint', { file: first.name, count: others.length })
-      : first.name
-    : ''
-  return [
-    {
-      key: 'data',
-      title: t('createExecution.steps.data'),
-      hint: fileHint || draft.fromExecution || t('createExecution.steps.dataHint'),
-      done: draft.isLoaded,
-    },
-    {
-      key: 'review',
-      title: t('createExecution.steps.review'),
-      hint: t('createExecution.steps.reviewHint'),
-      done: shownStep.value === 'launch',
-      disabled: !draft.isLoaded,
-    },
-    {
-      key: 'launch',
-      title: t('createExecution.steps.launch'),
-      hint: t('createExecution.steps.launchHint'),
-      disabled: !draft.isLoaded,
-    },
-  ]
-})
+/** The data while it needs the planner, or when they ask for it; the review otherwise. */
+const shownStep = computed<'data' | 'review'>(() => (draft.step === 'data' ? 'data' : 'review'))
 
 function goTo(step: string) {
   draft.goToStep(step as FlowStep)
@@ -356,8 +221,8 @@ function onGo() {
   flashTimer = setTimeout(() => (flashData.value = false), 1800)
 }
 
-// The review is mounted the first time it is opened and then kept, hidden in the other steps:
-// it holds the unapplied edits, which the launch applies through it.
+// The review is mounted the first time it is opened and then kept, hidden while the data is on
+// screen: it holds the unapplied edits, which the launch applies through it.
 const review = ref<InstanceType<typeof ReviewStep> | null>(null)
 const reviewMounted = ref(false)
 watch(
@@ -385,9 +250,6 @@ watch(
 )
 
 const footerNote = computed(() => {
-  if (shownStep.value === 'review') {
-    return layout.value === 'steps' ? t('createExecution.steps.reviewNote') : ''
-  }
   if (shownStep.value !== 'data' || draft.loadStatus === 'loading') return ''
   const pending = draft.readingBlockerCount + (draft.loadErrors ? 1 : 0)
   if (pending > 0) return t('createExecution.dataStep.summaryNeeds', { count: pending }, pending)
@@ -578,17 +440,12 @@ function stay() {
   flex: none;
 }
 
-.create-execution-bar,
 .create-execution-footer {
   flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
-}
-
-.create-execution-bar {
-  margin-bottom: calc(var(--spacing) * 3);
 }
 
 .create-execution-spacer {
@@ -632,22 +489,6 @@ function stay() {
 
 .create-execution-stage.is-data {
   flex-basis: auto;
-}
-
-.create-execution-stage.is-launch {
-  display: flex;
-  justify-content: center;
-  padding: calc(var(--spacing) * 4);
-  border: 0;
-  background: none;
-  box-shadow: none;
-}
-
-.create-execution-launch {
-  width: 100%;
-  max-width: 560px;
-  height: auto;
-  max-height: 100%;
 }
 
 .create-execution-panel {
