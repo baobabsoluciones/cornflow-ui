@@ -2576,6 +2576,23 @@ while something needs the user and the tables to review otherwise; on the right,
 
 See [docs/create-execution-flows.md](docs/create-execution-flows.md#cores-page).
 
+#### Groups and views of the tables: group, view, createExecution.tables
+
+Once read, the data is reviewed from an overview and a list of the tables in their groups. A table
+opens in the view that suits it: a settings list for a table of one record (a compact table when
+it has more than 8 keys), a heatmap where one is declared, the table otherwise; any of them can be
+seen as the table and back.
+
+- In the instance schema, on a table: `group` (a text, or an object by language) and `view`
+  (`"form"`, `"table"` or `{ "type": "heatmap", "rows": …, "columns": …, "value": … }`). On a
+  property of a table of one record, `title`, `description` and `unit` are the name of the setting,
+  what it does and the unit after its value.
+- `createExecution.tables` (object, empty by default): the same `group` and `view` by table name,
+  set by the app. It wins over the schema.
+
+A hint that cannot be used shows the table, with no error on screen. See
+[docs/create-execution-flows.md](docs/create-execution-flows.md#the-review-groups-and-views-of-the-tables).
+
 #### Data checks: enableBlockAdvanceOnCheckErrors
 
 The data checks run when the user asks (**Check**): the instance is stored, the checks run with the

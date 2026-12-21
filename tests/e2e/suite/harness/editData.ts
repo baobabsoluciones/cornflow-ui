@@ -1,6 +1,6 @@
 /**
  * Editing the data of an execution before it is launched, as a user does on the create-execution
- * page: the tables of the data card, a tab per table, where cells are edited, rows added, deleted
+ * page: the tables of the review, picked from its list, where cells are edited, rows added, deleted
  * and edited in bulk. The changes stay pending, counted on the table (`data-pending`), until they
  * are applied from the review of the changes or the execution is launched with them.
  *
@@ -17,27 +17,37 @@ export interface CellValue {
 
 const dataCard = (page: Page) => page.getByTestId('data-card')
 
-/** The table the data card shows: the one of the selected tab. */
+/** The table the data card shows: the one picked in the list of the review. */
 export const reviewTable = (page: Page): Locator =>
   dataCard(page).locator('[data-testid="data-table"]:visible').first()
 
-/** The tables the data card has a tab for, by key. */
+/** The tables the review lists, by key. */
 export async function reviewTableKeys(page: Page): Promise<string[]> {
-  const prefix = 'data-table-tab-'
+  const prefix = 'review-table-'
   const ids = await dataCard(page)
-    .locator(`[data-testid^="${prefix}"][role="tab"]`)
-    .evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute('data-testid')))
+    .getByTestId('review-tables-list')
+    .locator(`[data-testid^="${prefix}"]`)
+    .evaluateAll((items) => items.map((item) => item.getAttribute('data-testid')))
   return ids.map((id) => (id ?? '').slice(prefix.length))
 }
 
-/** Opens the tab of the table `key` and waits for it. Returns the table. */
+/**
+ * Opens the table `key` from the list of the review and waits for it. A table that opens in a
+ * view of its own (a settings list, a heatmap) is switched to the table, where the rows are.
+ * Returns the table.
+ */
 export async function openReviewTable(
   page: Page,
   key: string,
 ): Promise<Locator> {
-  const tab = dataCard(page).getByTestId(`data-table-tab-${key}`)
-  await tab.click()
-  await expect(tab).toHaveAttribute('aria-selected', 'true')
+  const item = dataCard(page).getByTestId(`review-table-${key}`)
+  await item.click()
+  await expect(item).toHaveAttribute('aria-current', 'true')
+  const special = dataCard(page).getByTestId('review-view')
+  if (await special.isVisible()) {
+    await dataCard(page).getByTestId('review-view-switch').click()
+    await expect(special).toBeHidden()
+  }
   const table = reviewTable(page)
   await expect(table).toHaveAttribute('data-status', 'ready')
   return table

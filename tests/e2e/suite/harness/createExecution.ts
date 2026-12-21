@@ -282,9 +282,14 @@ export async function openResult(page: Page): Promise<void> {
   await page.waitForURL((url) => !url.href.endsWith(CREATE_EXECUTION))
 }
 
-/** Rows the data tables on screen show, counting only those done loading. */
+/**
+ * Rows of the data on screen: what the overview of the review says was read, or, with a table
+ * open, the rows the tables show, counting only those done loading.
+ */
 export async function shownRows(page: Page): Promise<number> {
   await openReview(page)
+  const overview = page.getByTestId('review-overview')
+  if (await overview.isVisible()) return Number(await overview.getAttribute('data-rows'))
   const rows = await page
     .locator('[data-testid="data-table"][data-status="ready"]:visible')
     .evaluateAll((tables) =>

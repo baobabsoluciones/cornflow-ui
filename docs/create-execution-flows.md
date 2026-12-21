@@ -63,6 +63,65 @@ to leave without saving, on sign-out, and `EXECUTION_DRAFT_MAX_AGE_DAYS` (7) aft
 On the left, the data while something needs the user and the review otherwise; on the right, the
 launch panel, which folds.
 
+### The review: groups and views of the tables
+
+The review opens on an **overview**: how many tables and rows were read, and the tables by group,
+each with its size. On its left, the list of the tables in their groups, with a search; in a narrow
+place the list folds into a button above the data. Names of tables, columns and settings come from
+the schema's `title`, in the language of the screen and in sentence case ("EMPLOYEES" reads
+"Employees"); without a title, from the key in words (`min_rest` reads "Min rest").
+
+A table opens in the view that suits it:
+
+| View | When | What it shows |
+| --- | --- | --- |
+| **Settings list** | A table of one record (`type: "object"`) with up to 8 keys, or any table of one record that declares `view: "form"` | One setting per line: its name (`title`), what it does (`description`) and its value, with its unit (`unit`). A changed setting says so with an icon and a text, shows the uploaded value and can go back to it. |
+| **Compact table** | A table of one record with more than 8 keys and no `view` | The same settings as a dense table: Setting, Value, What it does. |
+| **Heatmap** | A table of rows that declares `view: { "type": "heatmap", "rows": …, "columns": …, "value": … }` | A grid with a cell per value of `rows` and of `columns`, tinted by `value` (from the surface colour to the primary one) with the number in it. Read only. The arrow keys move between the cells and each cell is read with its row, column and value; the text of a cell is dark or light as its tint needs to meet WCAG AA. |
+| **Table** | Everything else, and `view: "table"` | The editable table. |
+
+Any other view has "See it as a table", and the table "See it as a settings list" / "See it as a
+heatmap" to go back. A value is edited in the settings list or in the table, never in the heatmap;
+either way it is the same pending change, applied from the review of the changes or when
+launching, which leaves the data checks out of date.
+
+The keywords, on a table of the instance schema (`properties.<table>`):
+
+| Keyword | Value | What it does |
+| --- | --- | --- |
+| `group` | A text, or an object by language (`{ "en": "People", "es": "Personas" }`) | The group the table is listed under. Groups show in the order they first appear; tables without one go last, under "Other tables". A schema with no groups gives one list with no headings. |
+| `view` | `"form"`, `"table"`, or `{ "type": "heatmap", "rows": "<column>", "columns": "<column>", "value": "<column>" }` | The view the table opens in (see above). |
+| `title`, `description` | A text, or an object by language | The name of the table, and the line under it when it is open. On a property of a table of one record: the name of the setting and what it does. |
+| `unit` | A text, or an object by language, on a property of a table of one record | Shown after the value of the setting ("weeks"). |
+
+A hint that cannot be used never shows an error: the table is shown as a table, and the browser
+console says why once. That happens with a `view` that is not one of the above, `"form"` on a table
+of rows, a heatmap on a table of one record, and a heatmap whose table lacks one of the declared
+columns, has a value that is not a number, has two rows for the same cell, or would have more than
+2,000 cells (`HEATMAP_MAX_CELLS`).
+
+An application sets the group and the view of a table in its configuration, and that wins over the
+schema, key by key:
+
+```ts
+core: {
+  parameters: {
+    createExecution: {
+      tables: {
+        demand: { group: 'Demand', view: { type: 'heatmap', rows: 'day', columns: 'hour', value: 'demand' } },
+        penalties: { view: 'table' },
+      },
+    },
+  },
+},
+```
+
+For one DAG, set it in `core.schemaOverrides.<dag>.parameters.createExecution.tables`. The rules
+are in `src/utils/tablePresentation.ts` and `src/composables/create-execution/reviewTables.ts`.
+
+A table with tens of thousands of rows scrolls without holding the page: only the rows in the
+window are drawn.
+
 ## Picking a flow
 
 The flow on screen is the one of the active DAG, resolved in this order:
@@ -81,6 +140,8 @@ core: {
       component: null,
       // How the execution is named when its data is loaded (optional, see below).
       proposeName: null,
+      // Group and view of a table of the data in the review (optional, see above).
+      tables: {},
     },
   },
   schemaOverrides: {
@@ -304,7 +365,11 @@ plain props, so they also fit a flow that keeps its own state.
 | --- | --- | --- |
 | `ExecutionSteps` | `steps` (`{ key, title, hint, done, disabled }[]`), `current`; emits `go` | A bar of steps for a flow that goes by steps: buttons, the current one marked with `aria-current="step"`, the done ones with a check. Core's page does not use it. |
 | `DataStep` | `draft`, `dragging`; emits `browse`, `files` | All of it is the drop target (`dragging` lights it up while files are dragged over the page that holds it): the prompt with "Browse", then what was understood from the files and what needs the user (see [Core's page](#cores-page)); with a database, the load filters and "Get data". `browse` asks the flow to open its file picker, `files` hands it the files dropped. |
-| `ReviewStep` | `draft`; exposes `focus()` | The tables to review and edit (`CreateExecutionReviewInstance`), with "Load filters", the Excel menu and "Maximize". Keep it mounted once shown: it applies the pending edits when launching. |
+| `ReviewStep` | `draft`; exposes `focus()` | The review: the overview, the list of tables in their groups and each table in its view (see [The review](#the-review-groups-and-views-of-the-tables)), with "Load filters", the Excel menu and "Maximize". Keep it mounted once shown: it applies the pending edits when launching. |
+| `ReviewTableList` | `v-model` (the table's key, or null for the overview), `groups`, `collapsed` | The tables in their groups, with a search that says when nothing matches. `collapsed` folds it into a button. |
+| `ReviewOverview` | `tables`, `rows`, `groups`; emits `open` | What was read, and the tables by group with their sizes; a table opens from it. |
+| `SettingsList` | `rows` (`{ id, label, description, unit, column, value, changed, uploaded }[]`), `dense`, `readOnly`, `ariaLabel`; emits `update:value`, `revert` | A table of one record as settings; `dense` for the compact table. |
+| `TableHeatmap` | `model` (from `buildHeatmap`), `rowTitle`, `columnTitle`, `valueTitle`, `ariaLabel`, `formatRow`, `formatColumn`, `formatValue` | The read-only grid tinted by value, moved through with the arrow keys. |
 | `ExecutionDataCard` | `draft`, `highlight` | The data in one card, as core's page had it before the steps, with a "Load" button. Where the data comes from (files, or the database with or without load filters), the load errors and warning, and once loaded the tables to review and edit (`CreateExecutionReviewInstance`), with "Load filters", the Excel menu (download the data, or overwrite it with a workbook), "Reload" and "Maximize". The table fills the card: the card's table area is marked `data-table-bounds`, so the table takes its height from it instead of from the window. |
 | `LaunchPanel` | `draft`, `v-model:collapsed`, `collapsible` (default true); emits `go`, `view`, `history` | Name, checks, parameters, what is missing, the note about unapplied edits or unchecked data, why the last launch failed, the developer menu, Resolve; folded, a strip; launched, `LaunchResult`. |
 | `LoadFiltersForm` | `fields`, `values`, `showErrors`; emits `change` | The load filters in a grid. |
