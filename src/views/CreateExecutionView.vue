@@ -14,7 +14,9 @@
     class="view-container create-execution-view"
     :class="{ 'is-narrow': narrow }"
     data-testid="create-execution-view"
-    @dragover.prevent
+    @dragenter="onDragEnter"
+    @dragover="onDragOver"
+    @dragleave="onDragLeave"
     @drop.prevent="onDrop"
   >
     <CoreTitleView
@@ -58,8 +60,9 @@
           <DataStep
             v-if="shownStep === 'data'"
             :draft="draft"
+            :dragging="dragging"
             @browse="browse('add')"
-            @files="takeFiles($event, 'ask')"
+            @files="onFilesDropped"
           />
           <ReviewStep v-if="reviewMounted" v-show="shownStep === 'review'" ref="review" :draft="draft" />
         </section>
@@ -292,9 +295,45 @@ function onFilesPicked(event: Event) {
   takeFiles(files, intake)
 }
 
+/** Files are being dragged over the page: the data area shows it takes them. */
+const dragging = ref(false)
+let dragDepth = 0
+
+const carriesFiles = (event: DragEvent) =>
+  !draft.isLaunched && [...(event.dataTransfer?.types ?? [])].includes('Files')
+
+function onDragEnter(event: DragEvent) {
+  if (!carriesFiles(event)) return
+  dragDepth++
+  dragging.value = true
+}
+
+function onDragOver(event: DragEvent) {
+  // Without this the browser opens the file instead of handing it to the page
+  event.preventDefault()
+  if (carriesFiles(event)) dragging.value = true
+}
+
+function onDragLeave() {
+  dragDepth = Math.max(0, dragDepth - 1)
+  if (dragDepth === 0) dragging.value = false
+}
+
+function endDrag() {
+  dragDepth = 0
+  dragging.value = false
+}
+
 function onDrop(event: DragEvent) {
+  endDrag()
   if (draft.isLaunched) return
   takeFiles([...(event.dataTransfer?.files ?? [])], 'ask')
+}
+
+/** Dropped on the data: the step hands them over. */
+function onFilesDropped(files: File[]) {
+  endDrag()
+  takeFiles(files, 'ask')
 }
 
 /**
@@ -487,7 +526,10 @@ function stay() {
   outline-color: var(--color-danger);
 }
 
+/* The data fills the area, so all of it takes a drop. */
 .create-execution-stage.is-data {
+  display: flex;
+  flex-direction: column;
   flex-basis: auto;
 }
 

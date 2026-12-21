@@ -174,6 +174,58 @@ describe('new execution, guided', () => {
     document.body.innerHTML = ''
   })
 
+  describe('before any file', () => {
+    test('the data area is the place to drop, with the prompt and a button to browse', async () => {
+      await openScreen()
+
+      const area = find('data-card')
+      expect(area.text()).toContain('Drop one or several files here')
+      expect(area.text()).toContain('JSON')
+      expect(find('data-step-choose').text()).toBe('Browse')
+      expect(find('create-execution-footer').exists()).toBe(false)
+    })
+
+    test('dragging files over the page lights the whole area up, until they leave', async () => {
+      await openScreen()
+      expect(find('data-step').attributes('data-dragging')).toBeUndefined()
+
+      await find('create-execution-view').trigger('dragenter', { dataTransfer: { types: ['Files'] } })
+      expect(find('data-step').attributes('data-dragging')).toBe('true')
+
+      await find('create-execution-view').trigger('dragleave')
+      expect(find('data-step').attributes('data-dragging')).toBeUndefined()
+    })
+
+    test('dragging something that is not a file does not', async () => {
+      await openScreen()
+
+      await find('create-execution-view').trigger('dragenter', { dataTransfer: { types: ['text/plain'] } })
+
+      expect(find('data-step').attributes('data-dragging')).toBeUndefined()
+    })
+
+    test('a drop anywhere on the area is read', async () => {
+      await openScreen()
+
+      await find('data-card').trigger('drop', { dataTransfer: { files: [complete()] } })
+      await untilStep('review')
+
+      expect(meta()).toContain('3 rows')
+    })
+
+    test('only "Browse" opens the file dialog', async () => {
+      await openScreen()
+      const opened = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
+
+      await find('data-card').trigger('click')
+      expect(opened).not.toHaveBeenCalled()
+
+      await find('data-step-choose').trigger('click')
+      expect(opened).toHaveBeenCalledTimes(1)
+      opened.mockRestore()
+    })
+  })
+
   describe('a file that matches the tables', () => {
     test('goes to the review by itself, with the focus on its heading and what was read said aloud', async () => {
       await openScreen()
@@ -301,7 +353,10 @@ describe('new execution, guided', () => {
       expect(find('create-execution-next').attributes('disabled')).toBeDefined()
       expect(find('data-step-more').text()).toContain('missing tables')
 
-      await drop(ordersCsv())
+      await find('create-execution-view').trigger('dragenter', { dataTransfer: { types: ['Files'] } })
+      expect(find('data-step').attributes('data-dragging')).toBe('true')
+
+      await find('data-card').trigger('drop', { dataTransfer: { files: [ordersCsv()] } })
       await untilStep('review')
 
       expect(inBody('create-execution-files-add')).toBeNull()

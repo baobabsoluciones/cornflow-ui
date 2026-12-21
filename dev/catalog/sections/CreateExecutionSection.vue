@@ -18,7 +18,7 @@
     <CatalogBlock
       name="DataStep · ReviewStep"
       api="draft → browse, files · draft"
-      note="The data step: before any file, and what it understood from the files with what needs the user. ReviewStep shows the tables of a loaded draft."
+      note="The data step: before any file, when all of it is the drop zone, and what it understood from the files with what needs the user. ReviewStep shows the tables of a loaded draft."
       column
     >
       <div class="grid grid--wide">
@@ -615,6 +615,9 @@ const exitOpen = ref(false)
 }
 
 .step-frame {
+  display: flex;
+  flex-direction: column;
+  min-height: 360px;
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-lg);
 }

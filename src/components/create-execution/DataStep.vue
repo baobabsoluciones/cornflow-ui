@@ -1,6 +1,10 @@
 <!--
   DataStep: the first step of a new execution, where the data comes in.
 
+  The whole step is the drop target: before any file it is the prompt, centred, with "Browse";
+  afterwards a drop anywhere on it adds files. `dragging` lights it up while files are dragged
+  over the page that holds it.
+
   Files are read as soon as they are dropped or picked (`draft.readFiles`). The step then lists
   what was understood, one line per source (a sheet of a workbook, a CSV file, a JSON file) with
   the table it became, and what needs the planner: a source that matched no table, a table that
@@ -15,11 +19,12 @@
 <template>
   <section
     class="data-step"
-    :class="{ 'is-dragging': dragging }"
+    :class="{ 'is-dragging': dragging || over, 'is-dropzone': showDropzone && !usesDatabase }"
     :aria-label="$t('createExecution.dataStep.title')"
     data-testid="data-step"
-    @dragover.prevent="dragging = true"
-    @dragleave="dragging = false"
+    :data-dragging="dragging || over ? 'true' : undefined"
+    @dragover.prevent="over = true"
+    @dragleave="over = false"
     @drop.prevent.stop="onDrop"
   >
     <div v-if="draft.loadStatus === 'loading'" class="data-step__empty" role="status">
@@ -108,7 +113,7 @@
       <CoreButton
         variant="outlined"
         icon="mdi-paperclip"
-        :text="$t('createExecution.dataStep.chooseFiles')"
+        :text="$t('createExecution.dataStep.browse')"
         data-testid="data-step-choose"
         @click="$emit('browse')"
       />
@@ -392,7 +397,8 @@
           variant="outlined"
           size="small"
           icon="mdi-paperclip"
-          :text="$t('createExecution.dataStep.addFiles')"
+          :text="$t('createExecution.dataStep.browse')"
+          data-testid="data-step-browse"
           @click="$emit('browse')"
         />
       </div>
@@ -462,7 +468,11 @@ import { resolveTitleWithLocale } from '@cornflow-ui/core/utils/i18nUtils'
 
 defineOptions({ name: 'DataStep' })
 
-const props = defineProps<{ draft: ExecutionDraftController }>()
+const props = defineProps<{
+  draft: ExecutionDraftController
+  /** Files are being dragged over the page: the step shows it takes them. */
+  dragging?: boolean
+}>()
 
 const emit = defineEmits<{
   /** The user wants to pick files. */
@@ -475,7 +485,8 @@ const { t, locale } = useI18n()
 const store = useGeneralStore()
 const errorDownload = useErrorDownload()
 
-const dragging = ref(false)
+/** Files are being dragged over the step itself. */
+const over = ref(false)
 const triedToLoad = ref(false)
 
 const reading = computed(() => props.draft.reading)
@@ -632,7 +643,7 @@ const summary = computed(() => {
 })
 
 function onDrop(event: DragEvent) {
-  dragging.value = false
+  over.value = false
   const files = [...(event.dataTransfer?.files ?? [])]
   if (files.length) emit('files', files)
 }
@@ -655,6 +666,8 @@ const downloadErrors = errorDownload.createDownloadHandler(
   display: flex;
   flex-direction: column;
   gap: calc(var(--spacing) * 4);
+  flex: 1 0 auto;
+  box-sizing: border-box;
   min-width: 0;
   padding: calc(var(--spacing) * 5);
   border-radius: var(--radius-lg);
@@ -662,11 +675,19 @@ const downloadErrors = errorDownload.createDownloadHandler(
   outline-offset: -6px;
   font-family: var(--font-sans);
   color: var(--color-text);
-  transition: outline-color var(--duration-base) var(--ease-standard);
+  transition:
+    outline-color var(--duration-base) var(--ease-standard),
+    background-color var(--duration-base) var(--ease-standard);
+}
+
+/* Before any file, the whole step is the drop zone. */
+.data-step.is-dropzone {
+  outline-color: var(--color-border-strong);
 }
 
 .data-step.is-dragging {
   outline-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 6%, var(--color-surface));
 }
 
 .data-step__empty {
@@ -680,12 +701,11 @@ const downloadErrors = errorDownload.createDownloadHandler(
   text-align: center;
 }
 
+/* The prompt, in the middle of the step both ways. */
 .data-step__dropzone {
-  max-width: 760px;
-  padding: calc(var(--spacing) * 9) calc(var(--spacing) * 4.5);
-  border: 1.5px dashed var(--color-border-strong);
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--color-surface-muted) 50%, var(--color-surface));
+  flex: 1;
+  justify-content: center;
+  margin: 0 auto;
 }
 
 .data-step__empty-icon {
