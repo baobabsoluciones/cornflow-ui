@@ -5,7 +5,7 @@ application can give the whole app, or one DAG, a flow of its own without touchi
 
 | Flow | What the user sees | How to get it |
 | --- | --- | --- |
-| **Core's page** (default) | One page: the data card on the left (where the data comes from, then its tables to review and edit) and the launch panel on the right (name, data checks, parameters, what is still missing, Resolve). | Nothing to set |
+| **Core's page** (default) | The data (what was understood from the files, then its tables to review and edit) and the launch (name, data checks, parameters, what is still missing, Resolve), on one page or as steps (see [Core's page](#cores-page)). | Nothing to set |
 | **The app's own** | Whatever the application needs, on every DAG. | `core.parameters.createExecution.component` |
 | **A DAG's own** | Whatever that DAG needs; the other DAGs keep theirs. | `core.schemaOverrides.<dag>.parameters.createExecution.component` |
 
@@ -16,6 +16,51 @@ create its executions through a backend of its own (see
 
 In an application this guide ships with the package, at
 `node_modules/@cornflow-ui/core/docs/create-execution-flows.md`.
+
+## Core's page
+
+Files are read as soon as they are dropped or picked; there is no "Load" button. The page is made
+of three pieces, which are also blocks for an app's own flow:
+
+- **Data** (`DataStep`). It lists what was understood, one line per source (a sheet of a workbook,
+  a CSV file, a JSON file) with the table it became and its rows, and what needs the user:
+  - a sheet or file that has the name of no table, with the table whose columns it matches best:
+    one click uses it as that table, another table can be picked, or it is left out;
+  - a table that came from two or more sources. They are never merged without saying so: the user
+    picks "Join the rows" (the default) or one of the sources; for a table of settings, one source
+    or "Combine", where the later file wins;
+  - a table the schema requires (`required` of the instance schema) and no file brought. The step
+    stays open, with a drop zone, until a file brings it. A table that is not required is listed
+    as optional and stops nothing;
+  - what is not a table, listed as left out;
+  - a file that could not be read, with the reason. The other files are kept; the file has to be
+    removed or replaced;
+  - data that does not follow the schema, with what is wrong and where.
+- **Review** (`ReviewStep`). The tables, to look at and edit. Optional.
+- **Launch** (`LaunchPanel`). Name, checks, parameters, what is missing, Resolve.
+
+Data that matches the tables, with no table repeated, needs nothing from the user: the page goes
+to the review, moves the focus to its heading and says what was read ("17 tables, 714 rows read")
+in a polite live region. With several files, tables of different files are put together.
+
+Files dropped or picked once there is data are added to the current ones or replace them: the page
+asks which. Where the data comes from the database, or the files go to an ETL, the data step asks
+for the load filters and the data is brought with "Get data" / "Load data", as before.
+
+The unfinished execution is saved in the browser as the user works (`useDraftAutosave`) and offered
+when the page opens again. A draft is deleted when its execution is launched, when the user says
+to leave without saving, on sign-out, and `EXECUTION_DRAFT_MAX_AGE_DAYS` (7) after it was saved.
+
+### Two layouts
+
+| `newExecutionLayout` | What the user sees |
+| --- | --- |
+| `'panel'` (default) | One page. On the left, the data step while something needs the user and the review otherwise; on the right, the launch panel, which folds. |
+| `'steps'` | Data, Review and Launch as steps, with a bar at the top (`ExecutionSteps`) to go from one to another and "Change the files" from any of them. |
+
+With `enableNewExecutionLayoutSwitch: true` the header of the page has a control ("Steps" /
+"One page") that changes the layout on the spot, keeping the execution being prepared. The choice
+is remembered in the browser. Both are parameters of `core.parameters` in `src/app/config.ts`.
 
 ## Picking a flow
 
@@ -179,6 +224,8 @@ reactive object (read `draft.isLoaded`, not `draft.isLoaded.value`).
 | `fromDataKeys` | Parameters whose value was read from the loaded data. |
 | `checks` | `{ status, results, checkedAt }`; `status` is `'none' \| 'running' \| 'ok' \| 'warnings' \| 'errors' \| 'stale'`, `results` one entry per check table that found rows, errors first (`{ key, title, description, kind: 'error' \| 'warning', columns: { key, title }[], records }`). |
 | `launch` | `{ running, step, executionId, error }`; `step` is `'sync' \| 'execution' \| 'solution'` while it runs; `error` says why the last launch failed, in the backend's words (e.g. the orchestrator is down), until the next attempt. |
+| `step` | `'data' \| 'review' \| 'launch'`: the piece of core's page on screen. |
+| `reading` | What was understood from the files read in the browser, or null: `{ sources, missing, conflicts, unreadable }`. Each source says its file, its name, its rows, its columns and its `status` (`'matched' \| 'matched-by-user' \| 'unmatched' \| 'left-out'`), with the `table` it became or the `suggestion` for it. |
 | `solution` | Developer mode: `{ enabled, file, data, errors }` of the solution to upload instead of solving. |
 
 ### What the configuration offers
@@ -202,12 +249,20 @@ reactive object (read `draft.isLoaded`, not `draft.isLoaded.value`).
 | `canLaunch` | Nothing missing, not launching, and a solution file when uploading one. |
 | `isLaunched`, `launchedExecution`, `launchedRunning` | The created execution as the store follows it (its state updates every few seconds). |
 | `hasProgress` | Something would be lost by leaving. |
+| `readsFilesAtOnce` | Files are read in the browser as they come (`readFiles`), not sent to an ETL. |
+| `dataSize` | `{ tables, rows }` of the data loaded. |
+| `readingBlockerCount` | How many things of `reading` keep the files from being data: unreadable files, sources without a table and required tables missing. |
 
 ### Actions
 
 | Action | What it does |
 | --- | --- |
-| `addFiles(files)`, `removeFile(index)` | Pick and drop files. |
+| `addFiles(files)`, `removeFile(index)` | Pick and drop files, without reading them (`load()` does). |
+| `readFiles(files?, { replace })` | Take the files and read them at once: added to the current ones (a file with the same name replaces it) or, with `replace`, instead of them. Without files, reads the current ones again. Goes to the review when nothing needs the user. |
+| `removeFileAndRead(name)` | Drop a file and read the rest again. |
+| `matchSource(id, table \| null)`, `undoSourceChoice(id)` | Use a source as a table, or leave it out (`null`); take that back. |
+| `chooseTableSource(table, choice)` | For a table with several sources: `'join'`, or the id of the source to use. |
+| `goToStep(step)` | Show a step; the review and the launch need data. |
 | `setFilter(key, value)` | Set a load filter (and, with `inConfig`, that key of `execution.config`). |
 | `load()` | Bring the data in: the picked files (read in the browser, or sent to the ETL with the load filters), or the database when there are none. Proposes a name and takes the parameter values the data has. |
 | `setInstance(instance)`, `setDataErrors(html)` | The review replaced the data / found schema errors in an edit; the checks become out of date. |
@@ -246,8 +301,11 @@ plain props, so they also fit a flow that keeps its own state.
 
 | Block | Props | What it shows |
 | --- | --- | --- |
-| `ExecutionDataCard` | `draft`, `highlight` | Where the data comes from (files, or the database with or without load filters), the load errors and warning, and once loaded the tables to review and edit (`CreateExecutionReviewInstance`), with "Load filters", the Excel menu (download the data, or overwrite it with a workbook), "Reload" and "Maximize". The table fills the card: the card's table area is marked `data-table-bounds`, so the table takes its height from it instead of from the window. |
-| `LaunchPanel` | `draft`, `v-model:collapsed`; emits `go`, `view`, `history` | Name, checks, parameters, what is missing, the note about unapplied edits or unchecked data, why the last launch failed, the developer menu, Resolve; folded, a strip; launched, `LaunchResult`. |
+| `ExecutionSteps` | `steps` (`{ key, title, hint, done, disabled }[]`), `current`; emits `go` | The bar of steps: buttons, the current one marked with `aria-current="step"`, the done ones with a check. It wraps on a narrow window. |
+| `DataStep` | `draft`; emits `browse`, `files` | The drop zone, then what was understood from the files and what needs the user (see [Core's page](#cores-page)); with a database, the load filters and "Get data". `browse` asks the flow to open its file picker, `files` hands it the files dropped. |
+| `ReviewStep` | `draft`; exposes `focus()` | The tables to review and edit (`CreateExecutionReviewInstance`), with "Load filters", the Excel menu and "Maximize". Keep it mounted once shown: it applies the pending edits when launching. |
+| `ExecutionDataCard` | `draft`, `highlight` | The data in one card, as core's page had it before the steps, with a "Load" button. Where the data comes from (files, or the database with or without load filters), the load errors and warning, and once loaded the tables to review and edit (`CreateExecutionReviewInstance`), with "Load filters", the Excel menu (download the data, or overwrite it with a workbook), "Reload" and "Maximize". The table fills the card: the card's table area is marked `data-table-bounds`, so the table takes its height from it instead of from the window. |
+| `LaunchPanel` | `draft`, `v-model:collapsed`, `collapsible` (default true); emits `go`, `view`, `history` | Name, checks, parameters, what is missing, the note about unapplied edits or unchecked data, why the last launch failed, the developer menu, Resolve; folded, a strip; launched, `LaunchResult`. |
 | `LoadFiltersForm` | `fields`, `values`, `showErrors`; emits `change` | The load filters in a grid. |
 | `ChecksStatus` | `status`, `results`, `checkedAt`, `blocking`, `disabled`, `highlight`; emits `run` | Where the checks stand and what they found: one line per check with its count, errors first; any of them opens `ChecksDetailDialog`. |
 | `ChecksDetailDialog` | `v-model`, `results`, `initialKey` | Every check as a table with the columns of the checks schema, with a search over its rows. |

@@ -2564,6 +2564,21 @@ Implementation: `stores/general.ts` (`fetchFrontendConfig`, `getLoadFilterFields
 `useExecutionDraft.ts` (`loadFilterFields`, `filters`, `filtersChanged`), `ExecutionDataCard.vue`,
 `LoadFiltersForm.vue`, `useInstanceProcessing.ts`.
 
+#### Layout of the page: newExecutionLayout, enableNewExecutionLayoutSwitch
+
+Files are read as soon as they are dropped. The page says what it understood from them (which
+table each sheet or file became, what it left out) and what needs the user: a sheet under another
+name, a table that came from two files, a required table that is missing, a file that could not be
+read. Data that needs nothing goes straight to its tables.
+
+- `newExecutionLayout` (`'panel'` by default, or `'steps'`): with `'panel'` the data and the launch
+  panel share one page; with `'steps'` the page goes through Data, Review and Launch, with a bar of
+  steps at the top.
+- `enableNewExecutionLayoutSwitch` (boolean, false by default): shows a control in the header of the
+  page to change between both on the spot. The choice is remembered in the browser.
+
+See [docs/create-execution-flows.md](docs/create-execution-flows.md#cores-page).
+
 #### Data checks: enableBlockAdvanceOnCheckErrors
 
 The data checks run when the user asks (**Check**): the instance is stored, the checks run with the
@@ -2599,6 +2614,10 @@ Leaving the page with something loaded or typed asks first: save a draft and lea
 saving, or stay. The draft is kept in the browser (IndexedDB, one per DAG and user) and offered
 when the user comes back. It keeps the data, the unapplied edits and, after an ETL load, the ETL
 review with its origin switches, still to be sent to the backend.
+
+The draft is also saved as the user works, so closing or reloading the tab loses nothing. It is
+deleted when its execution is launched, when the user leaves without saving, on sign-out, and 7
+days after it was last saved.
 
 ## Router configuration
 
