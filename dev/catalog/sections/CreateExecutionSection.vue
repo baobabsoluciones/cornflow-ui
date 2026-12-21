@@ -32,6 +32,50 @@
     </CatalogBlock>
 
     <CatalogBlock
+      name="ReviewTableList · ReviewOverview"
+      api="v-model · groups · collapsed · tables · rows · groups → open"
+      note="The tables of the review in their groups, with a search, and the overview it opens on. The names are the schema's titles in sentence case."
+    >
+      <div class="review-frame">
+        <ReviewTableList v-model="reviewTable" :groups="reviewGroups" />
+        <ReviewOverview :tables="4" :rows="149" :groups="reviewGroups" @open="reviewTable = $event" />
+      </div>
+    </CatalogBlock>
+
+    <CatalogBlock
+      name="SettingsList"
+      api="rows · dense · readOnly · ariaLabel → update:value, revert"
+      note="A table of one record as settings: name, what it does and value with its unit. A changed one says so and can go back to the uploaded value. Dense, for a table with many keys."
+      column
+    >
+      <div class="grid grid--wide">
+        <div class="sample">
+          <span class="caption">list</span>
+          <SettingsList :rows="settingRows" @update:value="setSetting" @revert="revertSetting" />
+        </div>
+        <div class="sample">
+          <span class="caption">dense</span>
+          <SettingsList :rows="settingRows" dense @update:value="setSetting" @revert="revertSetting" />
+        </div>
+      </div>
+    </CatalogBlock>
+
+    <CatalogBlock
+      name="TableHeatmap"
+      api="model · rowTitle · columnTitle · valueTitle · ariaLabel · formatRow · formatColumn · formatValue"
+      note="A table with two keys and a number as a grid tinted by the value, read only. The arrow keys move between the cells; the text is dark or light as the tint needs."
+    >
+      <TableHeatmap
+        v-if="heatmapModel"
+        :model="heatmapModel"
+        aria-label="Demand"
+        row-title="Day"
+        column-title="Hour"
+        value-title="People needed"
+      />
+    </CatalogBlock>
+
+    <CatalogBlock
       name="ExecutionDataCard"
       api="draft · highlight"
       note="Empty, as each data source mode offers it, and after a load that failed."
@@ -146,7 +190,7 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import CoreButton from '@cornflow-ui/core/components/core/CoreButton.vue'
 import ChecksDetailDialog from '@cornflow-ui/core/components/create-execution/ChecksDetailDialog.vue'
 import ChecksStatus from '@cornflow-ui/core/components/create-execution/ChecksStatus.vue'
@@ -159,8 +203,19 @@ import ExitCreateExecutionDialog from '@cornflow-ui/core/components/create-execu
 import LaunchPanel from '@cornflow-ui/core/components/create-execution/LaunchPanel.vue'
 import LaunchResult from '@cornflow-ui/core/components/create-execution/LaunchResult.vue'
 import LoadFiltersForm from '@cornflow-ui/core/components/create-execution/LoadFiltersForm.vue'
+import ReviewOverview from '@cornflow-ui/core/components/create-execution/ReviewOverview.vue'
+import ReviewTableList from '@cornflow-ui/core/components/create-execution/ReviewTableList.vue'
+import SettingsList, {
+  type SettingRow,
+} from '@cornflow-ui/core/components/create-execution/SettingsList.vue'
+import TableHeatmap from '@cornflow-ui/core/components/create-execution/TableHeatmap.vue'
 import type { CheckResult } from '@cornflow-ui/core/composables/create-execution/checkResults'
+import {
+  groupReviewTables,
+  type ReviewTable,
+} from '@cornflow-ui/core/composables/create-execution/reviewTables'
 import type { ChecksStatus as Status } from '@cornflow-ui/core/composables/create-execution/useExecutionDraft'
+import { buildHeatmap } from '@cornflow-ui/core/utils/tablePresentation'
 import CatalogBlock from '../CatalogBlock.vue'
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
@@ -337,6 +392,63 @@ const stepSamples = [
   },
 ]
 
+const reviewTable = ref<string | null>(null)
+const reviewTableOf = (
+  key: string,
+  label: string,
+  rows: number,
+  group: string,
+  view: ReviewTable['view'],
+): ReviewTable => ({
+  key,
+  label,
+  rows,
+  pending: key === 'parameters' ? 1 : 0,
+  isObject: view === 'settings',
+  group,
+  description: '',
+  view,
+  declared: null,
+})
+const reviewGroups = groupReviewTables([
+  reviewTableOf('parameters', 'Parameters', 3, 'Settings', 'settings'),
+  reviewTableOf('employees', 'Employees', 42, 'People', 'table'),
+  reviewTableOf('contracts', 'Contracts', 13, 'People', 'table'),
+  reviewTableOf('demand', 'Demand', 91, 'Demand', 'heatmap'),
+])
+
+const uploadedSettings: Record<string, unknown> = { horizon: 4, overtime: false, rest: 12 }
+const settingValues = ref<Record<string, unknown>>({ ...uploadedSettings, rest: 11 })
+const settingRows = computed<SettingRow[]>(() =>
+  [
+    { id: 'horizon', label: 'Weeks to plan', description: 'How many weeks the plan covers.', unit: 'weeks', type: 'number' },
+    { id: 'overtime', label: 'Allow overtime', description: 'Whether shifts may go over the contract hours.', type: 'boolean' },
+    { id: 'rest', label: 'Rest between shifts', description: 'The least time off between two shifts of a person.', unit: 'h', type: 'number' },
+  ].map((row) => ({
+    id: row.id,
+    label: row.label,
+    description: row.description,
+    unit: row.unit,
+    column: { key: row.id, title: row.label, type: row.type } as SettingRow['column'],
+    value: settingValues.value[row.id],
+    changed: settingValues.value[row.id] !== uploadedSettings[row.id],
+    uploaded: uploadedSettings[row.id],
+  })),
+)
+function setSetting(id: string, value: unknown) {
+  settingValues.value = { ...settingValues.value, [id]: value }
+}
+function revertSetting(id: string) {
+  setSetting(id, uploadedSettings[id])
+}
+
+const heatmapModel = buildHeatmap(
+  ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].flatMap((day, d) =>
+    [8, 10, 12, 14, 16, 18].map((hour, h) => ({ day: `${d + 1} ${day}`, hour, people: 2 + ((d * 3 + h * 5) % 9) })),
+  ),
+  { type: 'heatmap', rows: 'day', columns: 'hour', value: 'people' },
+)
+
 const warning: CheckResult = {
   key: 'tight',
   title: 'Tight capacity',
@@ -503,6 +615,16 @@ const exitOpen = ref(false)
 }
 
 .step-frame {
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-lg);
+}
+
+.review-frame {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: calc(var(--spacing) * 4);
+  width: 100%;
+  padding: calc(var(--spacing) * 3);
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-lg);
 }
