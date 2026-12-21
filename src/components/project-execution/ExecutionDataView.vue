@@ -1,7 +1,11 @@
 <template>
   <div class="execution-data-view">
     <div v-if="instanceTables.length > 0" class="execution-data-view__body">
+      <div v-if="$slots.view" class="execution-data-view__custom" data-testid="execution-data-custom-view">
+        <slot name="view" v-bind="viewScope" />
+      </div>
       <CoreDataTable
+        v-else
         ref="dataTable"
         v-model:search="currentSearch"
         v-model:filters="currentFilters"
@@ -44,7 +48,7 @@
         @review="openPendingChangesModal"
         @discard="openPendingChangesModal"
       >
-        <template #tabs>
+        <template v-if="showTabs" #tabs>
           <DataTableTabs v-model="selectedTabKey" :tabs="tableTabs" />
         </template>
         <template v-if="sourceOrigin || sourceMaster" #strip>
@@ -177,6 +181,13 @@ interface Props {
   externalEtlFlow?: ExternalEtlFlowController | null
   /** The comparison with the master tables is still running. */
   masterTableLoading?: boolean
+  /**
+   * The table on screen (`v-model:table-key`), for a screen that lists the tables itself. Without
+   * it the view keeps its own, picked with the tabs.
+   */
+  tableKey?: string | null
+  /** The tabs of the tables. A screen with its own list of tables turns them off. */
+  showTabs?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -185,6 +196,8 @@ const props = withDefaults(defineProps<Props>(), {
   enableExcelMode: true,
   externalEtlFlow: null,
   masterTableLoading: false,
+  tableKey: undefined,
+  showTabs: true,
 })
 
 /** The switches of the ETL flow, while it is active. */
@@ -198,6 +211,9 @@ const emit = defineEmits<{
     action: 'keep_uploaded' | 'use_master' | 'replace_master',
   ]
   'show-comparison': [tableKey: string]
+  'update:tableKey': [tableKey: string]
+  /** A pending change is being shown in its table: the screen has to show that table as a grid. */
+  reveal: [tableKey: string]
 }>()
 
 // Composables
@@ -487,6 +503,16 @@ watch(
   { immediate: true },
 )
 
+// A screen with its own list of tables says which one is on screen.
+watch(
+  () => [props.tableKey, instanceTables.value.length] as const,
+  ([key]) => {
+    if (key && key !== selectedTableKey.value && instanceTables.value.some((t) => t.key === key)) {
+      selectedTableKey.value = key
+    }
+  },
+  { immediate: true },
+)
 const currentTable = computed(() => {
   if (instanceTables.value.length === 0)
     return { headers: [], items: [], key: '' }
@@ -1159,7 +1185,10 @@ const highlightedRowId = ref<string | number | null>(null)
 
 const selectedTabKey = computed<string>({
   get: () => currentTable.value.key ?? '',
-  set: (key) => (selectedTableKey.value = key),
+  set: (key) => {
+    selectedTableKey.value = key
+    emit('update:tableKey', key)
+  },
 })
 
 const isEditableTable = computed(
@@ -1508,11 +1537,14 @@ const updateReviewField = (tableKey: string, rowId: string | number, key: string
 const goToChange = async (tableKey: string, rowId: string | number, key: string) => {
   if (!instanceTables.value.some((table: any) => table.key === tableKey)) return
   selectedTableKey.value = tableKey
+  emit('reveal', tableKey)
   const state = getTableState(tableKey)
   state.searchValue = ''
   state.debouncedSearchValue = ''
   state.activeFilters = []
   await nextTick()
+  // A screen that was showing the table in a view of its own puts the grid back first
+  if (!dataTable.value) await nextTick()
   const row = (currentTable.value.items ?? []).find((item: any) => cellText(item.id) === cellText(rowId))
   const id = row?.id ?? rowId
   dataTable.value?.focusCell(id, key)
@@ -1520,8 +1552,60 @@ const goToChange = async (tableKey: string, rowId: string | number, key: string)
   setTimeout(() => (highlightedRowId.value = null), 1800)
 }
 
+// ── For a screen that lists the tables and shows some in a view of its own ──
+
+/** A table, for a list of them. */
+export interface ExecutionTableSummary {
+  key: string
+  label: string
+  /** Its rows; for a table of one record, its values. */
+  rows: number
+  /** Changes not applied yet. */
+  pending: number
+  /** A table of one record (key/value). */
+  isObject: boolean
+}
+
+const tableSummaries = computed<ExecutionTableSummary[]>(() =>
+  instanceTables.value.map((table: any) => ({
+    key: table.key,
+    label: resolveTitle(table.title as any, formatTitle(table.key)),
+    rows: table.isObjectTable
+      ? table.isParameterTableVertical
+        ? (table.items ?? []).length
+        : (table.headers ?? []).filter((header: any) => header.key !== 'selection').length
+      : (table.originalItems ?? table.items ?? []).length,
+    pending: pendingCountOf(table.key),
+    isObject: !!table.isObjectTable,
+  })),
+)
+
+/** What the `view` slot gets: the table on screen and how to read and change it. */
+const viewScope = computed(() => ({
+  table: {
+    key: cellText(currentTable.value.key),
+    title: resolveTitle(currentTable.value.title as any, formatTitle(cellText(currentTable.value.key))),
+    isObject: !!currentTable.value.isObjectTable,
+  },
+  columns: currentColumns.value,
+  /** Every row of the table, the added ones too. */
+  rows: currentSourceRows.value,
+  /** A cell's value, the pending one when it was edited. */
+  cellValue,
+  rowState,
+  /** The values of a table of one record. */
+  parameters: parameterRows.value,
+  setParameter: setParameterValue,
+  revertParameter,
+  editable: isEditableTable.value,
+  pendingCount: pendingChangesCount.value,
+  reviewChanges: openPendingChangesModal,
+}))
+
 // Expose methods for parent component
 defineExpose({
+  /** The tables, for a screen that lists them itself. */
+  tables: tableSummaries,
   /** Shows the table over the whole window, or back in its place. */
   toggleFullscreen: () => (fullscreen.value = !fullscreen.value),
   hasPendingChanges,
@@ -1554,6 +1638,13 @@ defineExpose({
 .execution-data-view__body > :deep(.execution-data-view__table) {
   flex: 1;
   min-width: 0;
+}
+
+.execution-data-view__custom {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
 }
 
 .execution-data-view__panel {

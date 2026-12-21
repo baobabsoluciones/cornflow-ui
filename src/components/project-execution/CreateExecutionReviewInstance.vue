@@ -38,10 +38,18 @@
       :master-table-loading="isMasterTableMatchingEnabled && isMasterTableLoading"
       :enable-excel-mode="true"
       :external-etl-flow="externalEtlFlow"
+      :table-key="tableKey"
+      :show-tabs="showTabs"
       @save-changes="handleSaveChanges"
       @master-table-action="handleMasterTableChoice"
       @show-comparison="handleShowComparison"
-    />
+      @update:table-key="emit('update:tableKey', $event)"
+      @reveal="emit('reveal', $event)"
+    >
+      <template v-if="$slots.view" #view="scope">
+        <slot name="view" v-bind="scope" />
+      </template>
+    </ExecutionDataView>
     <!-- Validation errors of the data, below the table -->
     <CoreAlert v-if="instanceErrors" tone="danger" class="review-instance-errors">
       <span v-html="instanceErrors" />
@@ -114,17 +122,29 @@ interface Props {
    * turns it off and calls the exposed `downloadExcel`, `uploadExcel` and `toggleMaximize`.
    */
   showToolbar?: boolean
+  /**
+   * The table on screen (`v-model:table-key`) and whether the tabs of the tables show, for a
+   * screen that lists the tables itself. The `view` slot then replaces the grid with a view of
+   * that screen (see `ExecutionDataView`).
+   */
+  tableKey?: string | null
+  showTabs?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   instanceErrors: null,
   externalEtlFlow: null,
   showToolbar: true,
+  tableKey: undefined,
+  showTabs: true,
 })
 
 const emit = defineEmits<{
-  (e: 'update:instance', instance: Instance): void
+  /** `edited` is true when the new data is the old one with the pending edits applied. */
+  (e: 'update:instance', instance: Instance, edited?: boolean): void
   (e: 'update:instanceErrors', errors: string | null): void
+  (e: 'update:tableKey', tableKey: string): void
+  (e: 'reveal', tableKey: string): void
 }>()
 
 // Table changes composable for tracking pending changes
@@ -651,7 +671,7 @@ const handleSaveChanges = async (data: object) => {
     // Validation passed - clear errors and update instance
     instanceErrors.value = null
     emit('update:instanceErrors', null)
-    emit('update:instance', updatedInstance)
+    emit('update:instance', updatedInstance, true)
   } catch (error) {
     // Handle validation exception
     const errorMessage = error instanceof Error ? error.message : String(error)
@@ -695,6 +715,8 @@ function uploadExcel() {
 }
 
 defineExpose({
+  /** The tables of the data (`ExecutionTableSummary[]`). */
+  tables: computed(() => executionDataViewRef.value?.tables ?? []),
   hasPendingChanges,
   clearPendingChanges: tableChanges.clearAllChanges,
   applyPendingChanges,
