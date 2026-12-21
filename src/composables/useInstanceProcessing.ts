@@ -23,6 +23,10 @@ import {
   getFileExtension,
 } from '@cornflow-ui/core/utils/fileConstants'
 import { unwrapEtlResponse } from '@cornflow-ui/core/utils/etlResponse'
+import type {
+  DataSource,
+  UnreadableFile,
+} from '@cornflow-ui/core/composables/create-execution/dataReading'
 
 export interface ProcessingResult {
   instance: Instance | null
@@ -73,6 +77,75 @@ export function useInstanceProcessing() {
     ),
   )
   const canProcessFiles = computed(() => !state.value.isProcessing)
+  /** The files are read here, in the browser, and not sent to the ETL backend. */
+  const readsInBrowser = computed(
+    () =>
+      !(
+        etlBackend &&
+        (store.appConfig.parameters.etl?.enableEtlMetadataAndReview ||
+          store.appConfig.parameters.etl?.useEtlBackend)
+      ),
+  )
+
+  /**
+   * Reads each file on its own and returns what it holds, one source per sheet of a workbook,
+   * per CSV file or per key of a JSON file, without merging or validating anything. A file that
+   * cannot be read does not stop the others: it comes back in `unreadable` with the reason.
+   */
+  const readSources = async (
+    files: File[],
+  ): Promise<{ sources: DataSource[]; unreadable: UnreadableFile[] }> => {
+    const sources: DataSource[] = []
+    const unreadable: UnreadableFile[] = []
+    for (const file of files) {
+      const extension = getFileExtension(file.name)
+      const kind = isExcelExtension(extension)
+        ? 'sheet'
+        : extension === FILE_EXTENSIONS.CSV
+          ? 'file'
+          : 'key'
+      try {
+        const content = await readFile(file, extension)
+        const special = needsSpecialProcessing(file.name)
+          ? await processFileByPrefix(file, content, extension, store.getSchemaConfig)
+          : null
+        const instance = special ?? (await createInstanceFromData(content, extension, file))
+        const data = instance.data as unknown
+        if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+          throw new Error(t('createExecution.dataStep.notTables'))
+        }
+        for (const [name, value] of Object.entries(data)) {
+          sources.push({ file: file.name, name, kind, content: value })
+        }
+      } catch (error: any) {
+        unreadable.push({
+          file: file.name,
+          reason:
+            (error instanceof SyntaxError && t('createExecution.dataStep.invalidJson')) ||
+            error?.message ||
+            String(error || '') ||
+            t('projectExecution.steps.step3.loadInstance.fileReadError'),
+        })
+      }
+    }
+    return { sources, unreadable }
+  }
+
+  /** The instance of `data`, checked against the schema, as `processFiles` returns it. */
+  const instanceFromData = async (
+    data: Record<string, any>,
+  ): Promise<ProcessingResult> => {
+    const { Instance } = store.appConfig
+    const schemas = store.getSchemaConfig
+    const instance = new Instance(
+      null,
+      data,
+      schemas.instanceSchema,
+      schemas.instanceChecksSchema,
+      store.getSchemaName,
+    )
+    return validateInstance(instance, 'Instance')
+  }
 
   /**
    * Brings the data from `files`: through the ETL backend when the app sends files to it, read in
@@ -571,10 +644,13 @@ export function useInstanceProcessing() {
     state: computed(() => state.value),
     supportedExtensions,
     canProcessFiles,
+    readsInBrowser,
 
     // Methods
     processFiles,
     processFromDb,
+    readSources,
+    instanceFromData,
     resetState,
   }
 }

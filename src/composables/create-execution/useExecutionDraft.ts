@@ -10,7 +10,16 @@
  * Call it once per flow, inside `setup`. It returns a reactive object: read `draft.isLoaded`,
  * `draft.missing`… directly, in the script and in the template.
  */
-import { computed, getCurrentScope, markRaw, onScopeDispose, reactive, ref, watch } from 'vue'
+import {
+  computed,
+  getCurrentScope,
+  markRaw,
+  onScopeDispose,
+  reactive,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ErrorObject } from 'ajv'
 import config from '@cornflow-ui/core/config'
@@ -42,6 +51,17 @@ import {
 import { checkResultsOf, type CheckResult } from './checkResults'
 import { useUploadedSolution } from './useUploadedSolution'
 import {
+  readData,
+  readingBlockers,
+  readingPassesByItself,
+  type DataReading,
+  type DataSource,
+  type SourceChoices,
+  type TableChoice,
+  type TableChoices,
+  type UnreadableFile,
+} from './dataReading'
+import {
   publishActiveExecutionDraft,
   withdrawActiveExecutionDraft,
 } from './activeDraft'
@@ -56,6 +76,8 @@ import {
 export type LoadStatus = 'empty' | 'loading' | 'loaded' | 'error'
 export type ChecksStatus = 'none' | 'running' | 'ok' | 'warnings' | 'errors' | 'stale'
 export type LaunchStep = 'sync' | 'execution' | 'solution'
+/** The steps of the guided flow. */
+export type FlowStep = 'data' | 'review' | 'launch'
 
 /** How the data card offers to bring the data in. */
 export type DataSourceMode =
@@ -133,6 +155,16 @@ export function useExecutionDraft() {
   })
 
   const { solution, setSolutionFile, setSolutionMode } = useUploadedSolution()
+
+  /** The step of the guided flow on screen. */
+  const step = ref<FlowStep>('data')
+  /** What was understood from the files read in the browser; null when they were not read here. */
+  const reading = ref<DataReading | null>(null)
+  /** The files as they were read, before matching: the reading is built again from them. */
+  const sources = shallowRef<DataSource[]>([])
+  const unreadable = ref<UnreadableFile[]>([])
+  const sourceChoices = ref<SourceChoices>({})
+  const tableChoices = ref<TableChoices>({})
 
   /** The ETL review has switches the backend has not been told about yet. */
   const etlNeedsSync = ref(false)
@@ -252,6 +284,21 @@ export function useExecutionDraft() {
   // ── Derived state ──────────────────────────────────────────────────────────
 
   const isLoaded = computed(() => loadStatus.value === 'loaded')
+  /** The files are read in the browser as they are dropped (`readFiles`), with a reading to show. */
+  const readsFilesAtOnce = computed(
+    () => dataSourceMode.value === 'files' && instanceProcessing.readsInBrowser.value,
+  )
+  /** How much data there is: tables, and rows (a key/value table counts as one). */
+  const dataSize = computed(() => {
+    const data = execution.instance?.data as Record<string, any> | null | undefined
+    const values = Object.values(data ?? {}).filter((v) => v && typeof v === 'object')
+    return {
+      tables: values.length,
+      rows: values.reduce((n: number, v) => n + (Array.isArray(v) ? v.length : 1), 0),
+    }
+  })
+  /** What of the reading still needs the planner before the data can be used. */
+  const readingBlockerCount = computed(() => (reading.value ? readingBlockers(reading.value) : 0))
   const pendingChangesCount = computed(() => tableChanges.totalChangesCount.value)
 
   /** What the ETL gets from the load filters. */
@@ -529,6 +576,7 @@ export function useExecutionDraft() {
   /** Brings the data in: the picked files, or the database when there are none. */
   async function load() {
     if (!canLoad.value) return
+    clearReading()
     loadStatus.value = 'loading'
     loadWarning.value = null
     try {
@@ -545,6 +593,138 @@ export function useExecutionDraft() {
         rawErrors: null,
       })
     }
+  }
+
+  // ── Reading the files as they are dropped ──────────────────────────────────
+
+  function clearReading() {
+    reading.value = null
+    sources.value = []
+    unreadable.value = []
+  }
+
+  function dropData() {
+    tableChanges.clearAllChanges()
+    etlFlow.reset()
+    execution.instance = null
+    loadErrors.value = null
+    rawLoadErrors.value = null
+    dataErrors.value = null
+    etlNeedsSync.value = false
+    resetChecks()
+  }
+
+  /**
+   * Matches what was read to the tables and, when nothing needs the planner, makes it the data.
+   * With `advance`, data that needs no look goes straight to the review.
+   */
+  async function settleReading(advance: boolean) {
+    const request = ++readRequest
+    const result = readData(
+      sources.value,
+      store.schemaConfig?.instanceSchema,
+      sourceChoices.value,
+      tableChoices.value,
+    )
+    reading.value = { ...result.reading, unreadable: unreadable.value }
+    if (readingBlockers(reading.value) > 0) {
+      dropData()
+      loadStatus.value = unreadable.value.length > 0 ? 'error' : 'empty'
+      step.value = 'data'
+      return
+    }
+    loadStatus.value = 'loading'
+    let loaded: ProcessingResult
+    try {
+      loaded = await instanceProcessing.instanceFromData(result.data)
+    } catch (error) {
+      loaded = {
+        success: false,
+        instance: null,
+        errors: error instanceof Error ? error.message : String(error),
+        rawErrors: null,
+      }
+    }
+    if (request !== readRequest) return
+    if (!loaded.success) dropData()
+    onLoaded(loaded)
+    step.value =
+      isLoaded.value && advance && readingPassesByItself(reading.value) ? 'review' : 'data'
+  }
+
+  let readRequest = 0
+  async function readNow() {
+    if (files.value.length === 0) {
+      readRequest++
+      clearReading()
+      dropData()
+      loadStatus.value = 'empty'
+      loadedFileNames.value = []
+      step.value = 'data'
+      return
+    }
+    if (!readsFilesAtOnce.value) {
+      await load()
+      if (isLoaded.value) step.value = 'review'
+      return
+    }
+    const request = ++readRequest
+    loadStatus.value = 'loading'
+    loadWarning.value = null
+    const read = await instanceProcessing.readSources(files.value)
+    if (request !== readRequest) return
+    sources.value = read.sources
+    unreadable.value = read.unreadable
+    await settleReading(true)
+  }
+
+  /**
+   * Takes the files and reads them at once: added to the ones there are (a file with the same
+   * name replaces it), or, with `replace`, instead of them. Where the files go to the ETL they
+   * are loaded as `load()` does. Without files, it reads the current ones again.
+   */
+  async function readFiles(picked: File[] = [], options: { replace?: boolean } = {}) {
+    if (options.replace) {
+      files.value = [...picked]
+      sourceChoices.value = {}
+      tableChoices.value = {}
+      fromExecution.value = null
+    } else if (picked.length > 0) {
+      addFiles(picked)
+    }
+    await readNow()
+  }
+
+  /** Takes a file out and reads the rest again. */
+  async function removeFileAndRead(name: string) {
+    files.value = files.value.filter((file) => file.name !== name)
+    await readNow()
+  }
+
+  /** The user says which table a source is (`table`), or leaves it out (null). */
+  async function matchSource(id: string, table: string | null) {
+    sourceChoices.value = { ...sourceChoices.value, [id]: table }
+    await settleReading(false)
+  }
+
+  /** Back to what the reading proposed for the source. */
+  async function undoSourceChoice(id: string) {
+    const { [id]: _undone, ...rest } = sourceChoices.value
+    sourceChoices.value = rest
+    await settleReading(false)
+  }
+
+  /** For a table that came from several sources: `'join'`, or the id of the only one to use. */
+  async function chooseTableSource(table: string, choice: TableChoice) {
+    tableChoices.value = { ...tableChoices.value, [table]: choice }
+    await settleReading(false)
+  }
+
+  /** Moves to a step of the guided flow; the review and the launch need data. */
+  function goToStep(target: FlowStep): boolean {
+    if (target !== 'data' && !isLoaded.value) return false
+    step.value = target
+    return true
   }
 
   /** The review replaced the instance (edits saved, Excel uploaded). */
@@ -724,6 +904,11 @@ export function useExecutionDraft() {
     dataErrors.value = null
     etlNeedsSync.value = false
     resetChecks()
+    readRequest++
+    clearReading()
+    sourceChoices.value = {}
+    tableChoices.value = {}
+    step.value = 'data'
     launch.executionId = null
     launch.error = null
     solution.enabled = false
@@ -744,6 +929,7 @@ export function useExecutionDraft() {
     // Without a solver to pick, the execution runs with the app's default one.
     if (!parameters.value.solverConfig?.showSolverStep) execution.config.solver = defaultSolver.value
     loadStatus.value = 'loaded'
+    step.value = 'review'
     proposeNameNow()
   }
 
@@ -765,6 +951,9 @@ export function useExecutionDraft() {
       loadedFileNames: [...loadedFileNames.value],
       loadedFilters: loadedFilters.value ? JSON.parse(loadedFilters.value) : null,
       fromExecution: fromExecution.value,
+      step: step.value,
+      sourceChoices: { ...sourceChoices.value },
+      tableChoices: { ...tableChoices.value },
       pendingChanges: tableChanges.snapshotState(),
       pendingChangesCount: pendingChangesCount.value,
       etlReview:
@@ -799,6 +988,8 @@ export function useExecutionDraft() {
     files.value = draft.files ?? []
     fromExecution.value = draft.fromExecution
     nameProposed.value = false
+    sourceChoices.value = { ...(draft.sourceChoices ?? {}) }
+    tableChoices.value = { ...(draft.tableChoices ?? {}) }
     if (draft.instanceData) {
       const { Instance } = store.appConfig
       const schemas = store.getSchemaConfig
@@ -812,6 +1003,7 @@ export function useExecutionDraft() {
       loadedFileNames.value = draft.loadedFileNames ?? []
       loadedFilters.value = draft.loadedFilters ? JSON.stringify(draft.loadedFilters) : null
       loadStatus.value = 'loaded'
+      step.value = draft.step ?? 'data'
       tableChanges.restoreState(draft.pendingChanges as any)
       if (draft.etlReview) {
         etlFlow.initializeFromEtlResponse(draft.etlReview.initialData)
@@ -863,6 +1055,8 @@ export function useExecutionDraft() {
     checks,
     launch,
     solution,
+    step,
+    reading,
     etlFlow: markRaw(etlFlow),
     etlReviewFlow,
     etlNeedsSync,
@@ -882,6 +1076,9 @@ export function useExecutionDraft() {
     hasChecks,
     // derived
     isLoaded,
+    readsFilesAtOnce,
+    dataSize,
+    readingBlockerCount,
     canLoad,
     filtersChanged,
     filesChanged,
@@ -900,6 +1097,12 @@ export function useExecutionDraft() {
     removeFile,
     setFilter,
     load,
+    readFiles,
+    removeFileAndRead,
+    matchSource,
+    undoSourceChoice,
+    chooseTableSource,
+    goToStep,
     setInstance,
     setDataErrors,
     registerPendingChangesApplier,
