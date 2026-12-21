@@ -2,6 +2,8 @@
   ExecutionParametersForm: the parameters of a new execution (`configFields`). The ones that need
   a decision (required, or without a default) come first; the ones with a default are folded under
   "Advanced", with a one-line summary of their values. A value read from the loaded data says so.
+  A field is named by the app's translation, else by the `title` of the config schema, else by its
+  key in words; the schema's `description` is its help text.
 
   <ExecutionParametersForm
     :fields="draft.parameterFields"
@@ -33,6 +35,9 @@
           {{ $t('createExecution.parameters.fromData') }}
         </span>
       </div>
+      <p v-if="field.description" :id="`${idOf(field)}-help`" class="parameters-form__help">
+        {{ field.description }}
+      </p>
       <ParameterInput
         :field="field"
         :value="values[field.key]"
@@ -74,6 +79,9 @@
               {{ $t('createExecution.parameters.reset') }}
             </button>
           </div>
+          <p v-if="field.description" :id="`${idOf(field)}-help`" class="parameters-form__help">
+            {{ field.description }}
+          </p>
           <ParameterInput
             :field="field"
             :value="values[field.key]"
@@ -96,6 +104,8 @@ import ParameterInput, {
   type ParameterFieldView,
 } from '@cornflow-ui/core/components/create-execution/ParameterInput.vue'
 import {
+  configFieldDescription,
+  configFieldLabel,
   configFieldPlaceholder,
   isEmptyConfigValue,
 } from '@cornflow-ui/core/composables/create-execution/configFieldValues'
@@ -178,7 +188,8 @@ function viewOf(field: any): ParameterFieldView {
       : ''
   return {
     key: field.key,
-    label: field.title ? t(field.title) : field.key,
+    label: configFieldLabel(field, t, locale.value),
+    description: configFieldDescription(field, locale.value),
     type,
     options: options.map((o: any) => ({ value: o.value, label: String(o.label) })),
     multiple: Boolean(field.multiple),
@@ -309,6 +320,14 @@ watch(
 .parameters-form__label {
   font-size: var(--text-md);
   font-weight: var(--font-weight-medium);
+}
+
+.parameters-form__help {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  color: var(--color-text-muted);
+  text-wrap: pretty;
 }
 
 .parameters-form__required {

@@ -1,6 +1,7 @@
 import { describe, test, expect, vi } from 'vitest'
 import {
   applySourceConfigFieldValues,
+  configFieldDescription,
   configFieldLabel,
   configFieldPlaceholder,
   convertValueByType,
@@ -129,7 +130,24 @@ describe('configFieldValues', () => {
   test('a field without a backend text translates its title', () => {
     const t = (key: string) => ({ 'configParams.timeLimit': 'Time limit' })[key] ?? key
     expect(configFieldLabel({ key: 'timeLimit', title: 'configParams.timeLimit' } as any, t, 'en')).toBe('Time limit')
-    expect(configFieldLabel({ key: 'gap', title: '' } as any, t, 'en')).toBe('gap')
+    expect(configFieldLabel({ key: 'gap', title: 'Gap of the MIP' } as any, t, 'en')).toBe('Gap of the MIP')
+  })
+
+  test('without a translation it takes the title of the config schema, else its key in words', () => {
+    const t = (key: string) => ({ 'configParams.timeLimit': 'Time limit' })[key] ?? key
+    const relGap = { key: 'rel_gap', title: 'configParams.rel_gap', schemaTitle: 'Relative gap' } as any
+    expect(configFieldLabel(relGap, t, 'en')).toBe('Relative gap')
+    expect(configFieldLabel({ ...relGap, schemaTitle: { en: 'Relative gap', es: 'Gap relativo' } }, t, 'es')).toBe('Gap relativo')
+    expect(configFieldLabel({ key: 'rel_gap', title: 'configParams.rel_gap' } as any, t, 'en')).toBe('Rel gap')
+    expect(configFieldLabel({ key: 'gap', title: '' } as any, t, 'en')).toBe('Gap')
+    // The app's translation wins over the schema
+    expect(configFieldLabel({ key: 'timeLimit', title: 'configParams.timeLimit', schemaTitle: 'Limit' } as any, t, 'en')).toBe('Time limit')
+  })
+
+  test('the help of a field is the description of the config schema', () => {
+    expect(configFieldDescription({ key: 'gap', description: 'When to stop.' } as any, 'en')).toBe('When to stop.')
+    expect(configFieldDescription({ key: 'gap', description: { en: 'When to stop.', es: 'Cuándo parar.' } } as any, 'es')).toBe('Cuándo parar.')
+    expect(configFieldDescription({ key: 'gap' } as any, 'en')).toBe('')
   })
 
   test('a parameter of several values is empty while nothing is picked', () => {

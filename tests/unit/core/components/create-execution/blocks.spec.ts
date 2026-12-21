@@ -52,7 +52,9 @@ function makeDraft(overrides: Record<string, any> = {}) {
     nameProposed: false,
     fromDataKeys: [],
     dataErrors: null,
-    checks: { status: 'none', results: [], checkedAt: null },
+    checks: { status: 'none', results: [], checkedAt: null, failure: null, instanceId: null },
+    dataSize: { tables: 0, rows: 0 },
+    settingsFromLastLaunch: false,
     launch: { running: false, step: null, executionId: null, error: null },
     solution: { enabled: false, file: null, data: null, errors: null },
     etlReviewFlow: null,
@@ -84,6 +86,8 @@ function makeDraft(overrides: Record<string, any> = {}) {
     setInstance: vi.fn(),
     setDataErrors: vi.fn(),
     registerPendingChangesApplier: vi.fn(),
+    registerPendingChangesPreview: vi.fn(),
+    resetSettingsToDefaults: vi.fn(),
     setParameter: vi.fn(),
     setName: vi.fn(),
     setDescription: vi.fn(),
@@ -219,6 +223,51 @@ describe('ChecksStatus, the states', () => {
     expect(wrapper.find('[data-testid="checks-run"]').text()).toBe('createExecution.checks.runAgain')
   })
 
+  test.each([
+    ['queued', 'createExecution.checks.queued', 'createExecution.checks.queuedHint', 'is-primary'],
+    ['running', 'createExecution.checks.running', 'createExecution.checks.runningHint', 'is-primary'],
+  ])('%s: says so, with no button to press meanwhile', (status, title, hint, tone) => {
+    const wrapper = mountStatus({ status })
+    expect(head(wrapper)).toEqual([title, hint, tone])
+    expect(wrapper.find('[data-testid="checks-run"]').exists()).toBe(false)
+  })
+
+  test('could not run: says why when the backend told, and offers to run again', async () => {
+    const wrapper = mountStatus({ status: 'failed', failure: 'The server is busy.' })
+    expect(head(wrapper)).toEqual([
+      'createExecution.checks.failed',
+      'The server is busy. createExecution.checks.failedHint',
+      'is-danger',
+    ])
+    await wrapper.find('[data-testid="checks-run"]').trigger('click')
+    expect(wrapper.emitted('run')).toHaveLength(1)
+    expect(mountStatus({ status: 'failed' }).find('.checks-status__subtitle').text()).toBe('createExecution.checks.failedHint')
+  })
+
+  test('took too long: says so and offers to run again', () => {
+    const wrapper = mountStatus({ status: 'timeout' })
+    expect(head(wrapper)).toEqual(['createExecution.checks.timeout', 'createExecution.checks.timeoutHint', 'is-danger'])
+    expect(wrapper.find('[data-testid="checks-run"]').text()).toBe('createExecution.checks.runAgain')
+  })
+
+  test('the status is announced when it changes', () => {
+    const wrapper = mountStatus({ status: 'running' })
+    expect(wrapper.find('[role="status"]').text()).toContain('createExecution.checks.running')
+  })
+
+  test('where the screen lists the findings, it links to them instead of listing them', async () => {
+    const wrapper = mountStatus({ status: 'errors', results: [result('a', 'error', 2)], linkToFindings: true })
+    expect(wrapper.find('.checks-status__result').exists()).toBe(false)
+    const link = wrapper.find('[data-testid="checks-detail-open"]')
+    expect(link.text()).toBe('createExecution.checks.seeFindings')
+    await link.trigger('click')
+    expect(wrapper.emitted('findings')).toHaveLength(1)
+
+    // Nothing to see for data that changed since
+    const stale = mountStatus({ status: 'stale', results: [result('a', 'error', 2)], linkToFindings: true })
+    expect(stale.find('[data-testid="checks-detail-open"]').exists()).toBe(false)
+  })
+
   test('not run yet: says what checking does', () => {
     expect(head(mountStatus({ status: 'none' }))).toEqual([
       'createExecution.checks.none',
@@ -294,6 +343,26 @@ describe('ExecutionParametersForm', () => {
     expect(wrapper.text()).toContain('createExecution.parameters.fromData')
     await wrapper.findAll('[role="radio"]')[1].trigger('click')
     expect(wrapper.emitted('change')).toEqual([['objective', 'service']])
+  })
+
+  test('a field is named by the translation, else by the schema, else by its key; the schema describes it', () => {
+    const messages = { en: { configParams: { timeLimit: 'Time limit' } } }
+    const wrapper = mount(ExecutionParametersForm, {
+      props: {
+        fields: [
+          { key: 'timeLimit', title: 'configParams.timeLimit', type: 'number', required: true, schemaTitle: 'Limit' },
+          { key: 'rel_gap', title: 'configParams.rel_gap', type: 'float', required: true, schemaTitle: 'Relative gap', description: 'Stop when the solution is this close to the best one.' },
+          { key: 'max_nodes', title: 'configParams.max_nodes', type: 'number', required: true },
+        ],
+        values: {},
+      },
+      global: { plugins: [createI18n({ legacy: false, locale: 'en', messages, missingWarn: false, fallbackWarn: false })] },
+    })
+    expect(wrapper.findAll('.parameters-form__label').map((l) => l.text())).toEqual(['Time limit', 'Relative gap', 'Max nodes'])
+    expect(wrapper.findAll('.parameters-form__help').map((l) => l.text())).toEqual([
+      'Stop when the solution is this close to the best one.',
+    ])
+    expect(wrapper.text()).not.toContain('configParams.')
   })
 
   test('a field shows the hint of its placeholder key, and none when the key has no text', () => {
@@ -569,7 +638,11 @@ describe('LaunchPanel: name, checks, notes and the uploaded solution', () => {
   test.each([
     ['edits not applied yet', { pendingChangesCount: 2 }, 'createExecution.launch.pendingNote'],
     ['data not checked', {}, 'createExecution.launch.notCheckedNote'],
-    ['checks out of date', { checks: { status: 'stale', results: [], checkedAt: null } }, 'createExecution.launch.staleNote'],
+    ['checks out of date', { checks: { status: 'stale', results: [], checkedAt: null } }, 'createExecution.launch.withoutChecks'],
+    ['checks waiting', { checks: { status: 'queued', results: [], checkedAt: null } }, 'createExecution.launch.withoutChecks'],
+    ['checks running', { checks: { status: 'running', results: [], checkedAt: null } }, 'createExecution.launch.withoutChecks'],
+    ['checks that could not run', { checks: { status: 'failed', results: [], checkedAt: null } }, 'createExecution.launch.withoutChecks'],
+    ['checks that took too long', { checks: { status: 'timeout', results: [], checkedAt: null } }, 'createExecution.launch.withoutChecks'],
   ])('with nothing missing, a note says about %s', (_, overrides, text) => {
     const { wrapper } = mountPanel(overrides)
     expect(wrapper.find('.launch-panel__note').text()).toBe(text)
@@ -583,6 +656,55 @@ describe('LaunchPanel: name, checks, notes and the uploaded solution', () => {
     expect(checked.wrapper.find('.launch-panel__note').exists()).toBe(false)
     missing.wrapper.unmount()
     checked.wrapper.unmount()
+  })
+
+  test('a DAG without checks gets no note about them', () => {
+    const { wrapper } = mountPanel({ hasChecks: false })
+    expect(wrapper.find('.launch-panel__note').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  test('above the button it sums up the data, the checks and the solver', () => {
+    const { wrapper } = mountPanel({
+      isLoaded: true,
+      dataSize: { tables: 3, rows: 1250 },
+      checks: { status: 'ok', results: [], checkedAt: new Date() },
+      parameterFields: [{ key: 'timeLimit', title: 'Time limit', type: 'number', default: 60 }],
+      execution: { name: 'Plan', config: { solver: 'mip', timeLimit: 60 }, instance: null, description: '' },
+    })
+    const line = (key: string) => wrapper.find(`[data-testid="launch-panel-summary-${key}"] dd`).text()
+    expect(line('data')).toBe('createExecution.review.tablesCount · createExecution.review.rowsCount')
+    expect(line('checks')).toBe('createExecution.checks.ok')
+    expect(line('solver')).toBe('mip · createExecution.launch.summaryLimitSeconds')
+    wrapper.unmount()
+
+    // Nothing to sum up before there is data
+    const empty = mountPanel()
+    expect(empty.wrapper.find('[data-testid="launch-panel-summary"]').exists()).toBe(false)
+    empty.wrapper.unmount()
+  })
+
+  test('settings taken from the last launch say so, and go back to the defaults', async () => {
+    const fields = [{ key: 'gap', title: 'Gap', type: 'float', default: 0.01 }]
+    const plain = mountPanel({ parameterFields: fields })
+    expect(plain.wrapper.find('[data-testid="launch-panel-last-settings"]').exists()).toBe(false)
+    plain.wrapper.unmount()
+
+    const { draft, wrapper } = mountPanel({ parameterFields: fields, settingsFromLastLaunch: true })
+    expect(wrapper.find('[data-testid="launch-panel-last-settings"]').text()).toContain('createExecution.launch.fromLastLaunch')
+    await wrapper.find('[data-testid="launch-panel-defaults"]').trigger('click')
+    expect(draft.resetSettingsToDefaults).toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  test('where the review lists the findings, a blocking error takes the user there', async () => {
+    const { wrapper } = mountPanel(
+      { missing: [{ key: 'checks', text: 'Fix the errors', target: 'checks' }] },
+      { findingsInReview: true },
+    )
+    await wrapper.find('.launch-panel__missing-item').trigger('click')
+    expect(wrapper.emitted('go')).toEqual([['checks']])
+    wrapper.unmount()
   })
 
   describe('folded', () => {

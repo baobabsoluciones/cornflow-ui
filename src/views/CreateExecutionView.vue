@@ -4,7 +4,8 @@
   - Data: the files are read as they are dropped; it lists what was understood and what needs the
     planner. Data that matches the tables goes straight to the review.
   - Review: the tables, to look at and edit. It takes the place of the data once it is read.
-  - Launch panel: name, checks, parameters, what is missing and Resolve.
+  - Launch panel: name, checks, parameters, what is missing and Resolve. The data checks run by
+    themselves once the review shows; what they find is listed at the top of the review.
   Everything it does goes through `useExecutionDraft`, which also holds what the left side shows;
   an app that wants a flow of its own builds it the same way (docs/create-execution-flows.md).
 -->
@@ -120,6 +121,7 @@
       <LaunchPanel
         v-model:collapsed="collapsed"
         :draft="draft"
+        findings-in-review
         class="create-execution-panel"
         @go="onGo"
         @view="viewResult"
@@ -171,10 +173,12 @@ import DraftBanner from '@cornflow-ui/core/components/create-execution/DraftBann
 import ExitCreateExecutionDialog from '@cornflow-ui/core/components/create-execution/ExitCreateExecutionDialog.vue'
 import LaunchPanel from '@cornflow-ui/core/components/create-execution/LaunchPanel.vue'
 import ReviewStep from '@cornflow-ui/core/components/create-execution/ReviewStep.vue'
+import { checksStatusText } from '@cornflow-ui/core/composables/create-execution/checksStatusText'
 import { useDraftAutosave } from '@cornflow-ui/core/composables/create-execution/useDraftAutosave'
 import {
   useExecutionDraft,
   type FlowStep,
+  type MissingTarget,
 } from '@cornflow-ui/core/composables/create-execution/useExecutionDraft'
 import type { ExecutionDraft } from '@cornflow-ui/core/composables/create-execution/executionDraftStore'
 import { useExecutionLanding } from '@cornflow-ui/core/composables/navigation/useExecutionLanding'
@@ -236,7 +240,15 @@ function goTo(step: string) {
 const flashData = ref(false)
 let flashTimer: ReturnType<typeof setTimeout> | null = null
 
-function onGo() {
+async function onGo(target: MissingTarget) {
+  if (target === 'checks') {
+    // What the checks found is at the top of the review's overview
+    if (!draft.goToStep('review')) return
+    await nextTick()
+    await nextTick()
+    review.value?.showFindings()
+    return
+  }
   draft.goToStep(draft.dataErrors ? 'review' : 'data')
   flashData.value = true
   main.value?.scrollTo?.({ top: 0, behavior: 'smooth' })
@@ -268,6 +280,16 @@ watch(
     review.value?.focus()
     const { tables, rows } = draft.dataSize
     announcement.value = t('createExecution.steps.readAnnouncement', { tables, rows })
+  },
+)
+
+// The status of the checks is said by the launch panel; folded, the panel does not show it
+watch(
+  () => draft.checks.status,
+  (status) => {
+    if (!collapsed.value || !draft.hasChecks || status === 'none') return
+    const { title } = checksStatusText(status, draft.checks.results, t)
+    announcement.value = `${t('createExecution.checks.label')}: ${title}`
   },
 )
 
@@ -504,6 +526,7 @@ function stay() {
 
 .create-execution-layout {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -567,6 +590,7 @@ function stay() {
 }
 
 .create-execution-panel {
+  min-width: 0;
   min-height: 0;
 }
 

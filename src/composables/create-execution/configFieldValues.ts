@@ -6,6 +6,7 @@
  * `param`, taking its `lookupValue` column.
  */
 import type { ExecutionConfigField } from '@cornflow-ui/core/utils/schemaUtils'
+import { readableName, schemaText } from '@cornflow-ui/core/utils/tablePresentation'
 
 type Field = ExecutionConfigField & Record<string, any>
 
@@ -120,9 +121,14 @@ export function seedConfigFieldDefaults(
   return next
 }
 
+/** `configParams.rel_gap`: an i18n key, not a text somebody wrote for people. */
+const looksLikeKey = (text: string) => /^[\w-]+(\.[\w-]+)+$/.test(text)
+
 /**
  * The text a field is shown with. A `label` from the backend gives it in the active language, else
- * in English; a field without `label` translates its `title`. Without any text, the field's key.
+ * in English. A field without `label` shows the app's translation of its `title` when there is
+ * one, else the `title` of its property in the config schema, else its key in words
+ * (`rel_gap` reads "Rel gap"): never the i18n key.
  */
 export function configFieldLabel(
   field: Field,
@@ -130,11 +136,20 @@ export function configFieldLabel(
   locale: string,
 ): string {
   if (field.label === undefined || field.label === null) {
-    return field.title ? t(field.title) : field.key
+    if (field.title) {
+      const translated = t(field.title)
+      if (translated !== field.title || !looksLikeKey(field.title)) return translated
+    }
+    return readableName(field.schemaTitle, field.key, locale)
   }
   const text =
     typeof field.label === 'string' ? field.label : (field.label[locale] ?? field.label.en)
   return typeof text === 'string' && text ? text : field.key
+}
+
+/** What a field is for, under it: the `description` of its property in the config schema, or ''. */
+export function configFieldDescription(field: Field, locale: string): string {
+  return schemaText(field.description, locale)
 }
 
 /** The hint an empty field shows: its `placeholder` translated, or '' when the key has no text. */

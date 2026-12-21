@@ -91,6 +91,8 @@ defineOptions({ name: 'ParameterInput' })
 export interface ParameterFieldView {
   key: string
   label: string
+  /** What it is for, shown under its name. */
+  description?: string
   type: 'options' | 'boolean' | 'number' | 'float' | 'date' | 'text'
   options: { value: unknown; label: string }[]
   /** Several options can be picked; the value is the list of them. */

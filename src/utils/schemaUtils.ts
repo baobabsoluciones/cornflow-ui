@@ -1530,7 +1530,15 @@ const CONFIG_FIELDS_EXCLUDED_KEYS = new Set(['solver', 'msg'])
 
 export interface ExecutionConfigField {
   key: string
+  /** i18n key of its name (`configParams.<key>` for a field that comes from the config schema). */
   title: string
+  /**
+   * The property's `title` in the config schema, one text or one per language: the name of the
+   * field where the app has no translation for `title`.
+   */
+  schemaTitle?: string | Record<string, string>
+  /** The property's `description` in the config schema: the help text under the field. */
+  description?: string | Record<string, string>
   placeholder?: string
   suffix?: string
   type: string
@@ -1650,6 +1658,8 @@ function buildExecutionConfigField(
     type: fieldType,
   }
 
+  if (prop.title) field.schemaTitle = prop.title
+  if (prop.description) field.description = prop.description
   if (prop.default !== undefined) field.default = prop.default
   if (typeof prop.join_from === 'string' && parseJoinFrom(prop.join_from)) {
     field.type = 'select'

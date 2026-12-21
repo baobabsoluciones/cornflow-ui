@@ -1,13 +1,18 @@
 <!--
-  ChecksStatus: where the data checks of a new execution stand (not run, running, fine, with
-  warnings, with errors, out of date) with the button that runs them, and what they found: one line
-  per check with how many rows it found, errors first. Any of them opens the detail
-  (ChecksDetailDialog), with each check as a table.
+  ChecksStatus: where the data checks of a new execution stand (not run, queued, running, fine,
+  worth a look, with errors, out of date, could not run) with the button that runs them again, and
+  what they found: one line per check with how many rows it found, errors first. Any of them opens
+  the detail (ChecksDetailDialog), with each check as a table. The status is a live region: a
+  screen reader says it when it changes.
+
+  With `link-to-findings` (a screen that lists the findings itself, as the review does) it shows
+  the status and a link to them (`findings`).
 
   <ChecksStatus
     :status="draft.checks.status"
     :results="draft.checks.results"
     :checked-at="draft.checks.checkedAt"
+    :failure="draft.checks.failure"
     :blocking="draft.blockOnCheckErrors"
     @run="draft.runChecks()"
   />
@@ -19,21 +24,23 @@
     data-testid="checks-status"
     :data-status="status"
   >
-    <div class="checks-status__head">
-      <span class="checks-status__icon" :class="`is-${tone}`">
-        <CoreSpinner v-if="status === 'running'" :size="16" />
-        <CoreIcon v-else :name="icon" :size="18" />
+    <div class="checks-status__head" role="status">
+      <span class="checks-status__icon" :class="`is-${view.tone}`">
+        <CoreSpinner v-if="view.busy" :size="16" />
+        <CoreIcon v-else :name="view.icon" :size="18" />
       </span>
       <div class="checks-status__text">
-        <span class="checks-status__title" :class="`is-${tone}`">{{ title }}</span>
+        <span class="checks-status__title" :class="`is-${view.tone}`" data-testid="checks-status-title">
+          {{ view.title }}
+        </span>
         <span class="checks-status__subtitle">{{ subtitle }}</span>
       </div>
     </div>
 
     <ul
-      v-if="results.length > 0 && status !== 'running'"
+      v-if="!linkToFindings && results.length > 0 && !view.busy"
       class="checks-status__results"
-      :class="{ 'is-stale': status === 'stale' }"
+      :class="{ 'is-stale': !current }"
     >
       <li v-for="result in listed" :key="result.key">
         <button
@@ -58,19 +65,19 @@
       </li>
     </ul>
 
-    <div v-if="status !== 'running'" class="checks-status__actions">
+    <div v-if="!view.busy" class="checks-status__actions">
       <CoreButton
-        v-if="results.length > 0"
+        v-if="linkToFindings ? current && results.length > 0 : results.length > 0"
         variant="text"
         size="small"
-        icon="mdi-table-eye"
-        :text="$t('createExecution.checks.seeDetail')"
+        :icon="linkToFindings ? 'mdi-format-list-bulleted' : 'mdi-table-eye'"
+        :text="linkToFindings ? $t('createExecution.checks.seeFindings') : $t('createExecution.checks.seeDetail')"
         data-testid="checks-detail-open"
-        @click="openDetail(null)"
+        @click="linkToFindings ? $emit('findings') : openDetail(null)"
       />
       <span class="checks-status__spacer" />
       <CoreButton
-        :variant="status === 'none' || status === 'stale' ? 'outlined' : 'text'"
+        :variant="prominentRun ? 'outlined' : 'text'"
         size="small"
         :icon="status === 'none' ? 'mdi-play-outline' : 'mdi-refresh'"
         :text="status === 'none' ? $t('createExecution.checks.run') : $t('createExecution.checks.runAgain')"
@@ -80,7 +87,12 @@
       />
     </div>
 
-    <ChecksDetailDialog v-model="detailOpen" :results="results" :initial-key="detailKey" />
+    <ChecksDetailDialog
+      v-if="!linkToFindings"
+      v-model="detailOpen"
+      :results="results"
+      :initial-key="detailKey"
+    />
   </div>
 </template>
 
@@ -93,6 +105,10 @@ import CoreIcon from '@cornflow-ui/core/components/core/CoreIcon.vue'
 import CoreSpinner from '@cornflow-ui/core/components/core/CoreSpinner.vue'
 import ChecksDetailDialog from '@cornflow-ui/core/components/create-execution/ChecksDetailDialog.vue'
 import type { CheckResult } from '@cornflow-ui/core/composables/create-execution/checkResults'
+import {
+  checksAreCurrent,
+  checksStatusText,
+} from '@cornflow-ui/core/composables/create-execution/checksStatusText'
 import type { ChecksStatus } from '@cornflow-ui/core/composables/create-execution/useExecutionDraft'
 
 defineOptions({ name: 'ChecksStatus' })
@@ -102,52 +118,40 @@ const props = withDefaults(
     status: ChecksStatus
     results?: CheckResult[]
     checkedAt?: Date | null
+    /** Why the last run could not be done, when the backend said. */
+    failure?: string | null
     /** Errors stop the launch (`enableBlockAdvanceOnCheckErrors`). */
     blocking?: boolean
     disabled?: boolean
     /** Draws attention to it (the user came here from "what is missing"). */
     highlight?: boolean
+    /**
+     * The findings are listed somewhere else on the screen (the review): it shows the status only,
+     * with a link to them (`findings`) instead of its own list and detail.
+     */
+    linkToFindings?: boolean
   }>(),
-  { results: () => [], checkedAt: null, blocking: false, disabled: false, highlight: false },
+  {
+    results: () => [],
+    checkedAt: null,
+    failure: null,
+    blocking: false,
+    disabled: false,
+    highlight: false,
+    linkToFindings: false,
+  },
 )
 
-defineEmits<{ run: [] }>()
+defineEmits<{ run: []; findings: [] }>()
 
 /** Checks listed in the panel; the rest are in the detail. */
 const MAX_LISTED = 6
 
 const { t, locale } = useI18n()
 
-const count = (kind: CheckResult['kind']) =>
-  props.results.filter((r) => r.kind === kind).reduce((n, r) => n + r.records.length, 0)
-
-const tone = computed(() => {
-  switch (props.status) {
-    case 'running':
-      return 'primary'
-    case 'ok':
-      return 'success'
-    case 'warnings':
-    case 'stale':
-      return 'warning'
-    case 'errors':
-      return 'danger'
-    default:
-      return 'neutral'
-  }
-})
-
-const icon = computed(
-  () =>
-    ({
-      none: 'mdi-shield-search',
-      running: 'mdi-loading',
-      ok: 'mdi-check-circle',
-      warnings: 'mdi-alert',
-      errors: 'mdi-alert-circle',
-      stale: 'mdi-history',
-    })[props.status],
-)
+const view = computed(() => checksStatusText(props.status, props.results, t))
+const current = computed(() => checksAreCurrent(props.status))
+const prominentRun = computed(() => ['none', 'stale', 'failed', 'timeout'].includes(props.status))
 
 const checkedText = computed(() => {
   if (!props.checkedAt) return t('createExecution.checks.checkedNow')
@@ -155,31 +159,10 @@ const checkedText = computed(() => {
   return t('createExecution.checks.checkedAt', { time })
 })
 
-const title = computed(() => {
-  const errors = count('error')
-  const warnings = count('warning')
-  switch (props.status) {
-    case 'running':
-      return t('createExecution.checks.running')
-    case 'ok':
-      return t('createExecution.checks.ok')
-    case 'warnings':
-      return t('createExecution.checks.warnings', { count: warnings }, warnings)
-    case 'errors': {
-      const errorsText = t('createExecution.checks.errors', { count: errors }, errors)
-      return warnings
-        ? `${errorsText} · ${t('createExecution.checks.warnings', { count: warnings }, warnings)}`
-        : errorsText
-    }
-    case 'stale':
-      return t('createExecution.checks.stale')
-    default:
-      return t('createExecution.checks.none')
-  }
-})
-
 const subtitle = computed(() => {
   switch (props.status) {
+    case 'queued':
+      return t('createExecution.checks.queuedHint')
     case 'running':
       return t('createExecution.checks.runningHint')
     case 'ok':
@@ -192,6 +175,12 @@ const subtitle = computed(() => {
         : `${checkedText.value} · ${t('createExecution.checks.notBlocking')}`
     case 'stale':
       return t('createExecution.checks.staleHint')
+    case 'failed':
+      return props.failure
+        ? `${props.failure} ${t('createExecution.checks.failedHint')}`
+        : t('createExecution.checks.failedHint')
+    case 'timeout':
+      return t('createExecution.checks.timeoutHint')
     default:
       return t('createExecution.checks.noneHint')
   }

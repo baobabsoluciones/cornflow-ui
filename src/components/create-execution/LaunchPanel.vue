@@ -1,11 +1,20 @@
 <!--
   LaunchPanel: the side panel that launches a new execution. Name, data checks, parameters, the
-  list of what is still missing (each item takes the user to it), why the last launch failed and
-  Resolve. Folded, it is a strip that still says whether it can launch. Once launched it follows the execution.
+  list of what is still missing (each item takes the user to it), a summary of what is about to be
+  solved (data, checks, solver), why the last launch failed and Resolve. Folded, it is a strip that
+  still says whether it can launch. Once launched it follows the execution.
+
+  - The parameters start from the user's last launch of the DAG in this browser, and say so, with
+    "Back to the defaults".
+  - Only a known error of the checks stops the launch, and only where the app says so
+    (`enableBlockAdvanceOnCheckErrors`): the reason is in the list of what is missing. Checks that
+    are queued, running, out of date or could not run never do: a note says the solve starts
+    without waiting for them.
 
   <LaunchPanel v-model:collapsed="collapsed" :draft="draft" @go="onGo" @view="..." @history="..." />
 
-  `go` is emitted for the targets that live outside the panel ('data').
+  `go` is emitted for the targets that live outside the panel: 'data', and, with
+  `findings-in-review` (a screen whose review lists what the checks found), 'checks'.
 -->
 <template>
   <aside
@@ -114,15 +123,30 @@
               :status="draft.checks.status"
               :results="draft.checks.results"
               :checked-at="draft.checks.checkedAt"
+              :failure="draft.checks.failure"
               :blocking="draft.blockOnCheckErrors"
               :disabled="!draft.isLoaded || draft.launch.running"
               :highlight="highlight === 'checks'"
+              :link-to-findings="findingsInReview"
               @run="draft.runChecks()"
+              @findings="emit('go', 'checks')"
             />
           </section>
 
           <section v-if="hasParameters" class="launch-panel__section" data-tour="create-parameters">
             <span class="launch-panel__section-title">{{ $t('createExecution.launch.parameters') }}</span>
+            <p v-if="draft.settingsFromLastLaunch" class="launch-panel__last" data-testid="launch-panel-last-settings">
+              <CoreIcon name="mdi-history" :size="14" />
+              <span>{{ $t('createExecution.launch.fromLastLaunch') }}</span>
+              <button
+                type="button"
+                class="launch-panel__link"
+                data-testid="launch-panel-defaults"
+                @click="draft.resetSettingsToDefaults()"
+              >
+                {{ $t('createExecution.launch.backToDefaults') }}
+              </button>
+            </p>
             <ExecutionParametersForm
               :fields="draft.parameterFields"
               :values="draft.execution.config"
@@ -152,10 +176,24 @@
             </button>
           </div>
 
-          <div v-if="note && !draft.solution.enabled" class="launch-panel__note">
-            <CoreIcon :name="note.icon" :size="16" />
-            <span>{{ note.text }}</span>
-          </div>
+          <dl v-if="summary.length > 0" class="launch-panel__summary" data-testid="launch-panel-summary">
+            <div v-for="line in summary" :key="line.key" :data-testid="`launch-panel-summary-${line.key}`">
+              <dt>{{ line.label }}</dt>
+              <dd>{{ line.text }}</dd>
+            </div>
+          </dl>
+
+          <template v-if="!draft.solution.enabled">
+            <div
+              v-for="line in notes"
+              :key="line.key"
+              class="launch-panel__note"
+              :data-testid="`launch-panel-note-${line.key}`"
+            >
+              <CoreIcon :name="line.icon" :size="16" />
+              <span>{{ line.text }}</span>
+            </div>
+          </template>
 
           <div v-if="draft.solution.enabled" class="launch-panel__solution" data-testid="launch-panel-solution">
             <span class="launch-panel__solution-title">{{ $t('createExecution.launch.solutionFile') }}</span>
@@ -234,6 +272,10 @@ import CoreTextField from '@cornflow-ui/core/components/core/CoreTextField.vue'
 import ChecksStatus from '@cornflow-ui/core/components/create-execution/ChecksStatus.vue'
 import ExecutionParametersForm from '@cornflow-ui/core/components/create-execution/ExecutionParametersForm.vue'
 import LaunchResult from '@cornflow-ui/core/components/create-execution/LaunchResult.vue'
+import {
+  checksAreCurrent,
+  checksStatusText,
+} from '@cornflow-ui/core/composables/create-execution/checksStatusText'
 import type {
   ExecutionDraftController,
   MissingItem,
@@ -247,8 +289,13 @@ const props = withDefaults(
     draft: ExecutionDraftController
     /** It can be folded into a strip. Off where it is not a side panel (a step of its own). */
     collapsible?: boolean
+    /**
+     * The screen lists what the checks found (the review does): the panel shows their status and
+     * sends there (`go` with 'checks') instead of listing them itself.
+     */
+    findingsInReview?: boolean
   }>(),
-  { collapsible: true },
+  { collapsible: true, findingsInReview: false },
 )
 
 const emit = defineEmits<{
@@ -260,7 +307,7 @@ const emit = defineEmits<{
 
 const collapsed = defineModel<boolean>('collapsed', { default: false })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const nameInput = ref<InstanceType<typeof CoreTextField> | null>(null)
 const solutionInput = ref<HTMLInputElement | null>(null)
@@ -314,23 +361,70 @@ const launchingLabel = computed(() => {
   }
 })
 
-const note = computed(() => {
-  if (props.draft.missing.length > 0) return null
+/** What goes with the button when nothing is missing: the edits it applies, and checks not done. */
+const notes = computed(() => {
+  const lines: { key: string; icon: string; text: string }[] = []
+  if (props.draft.missing.length > 0) return lines
   const pending = props.draft.pendingChangesCount
   if (pending > 0) {
-    return {
+    lines.push({
+      key: 'pending',
       icon: 'mdi-pencil-outline',
       text: t('createExecution.launch.pendingNote', { count: pending }, pending),
-    }
+    })
   }
-  if (!props.draft.hasChecks) return null
-  if (props.draft.checks.status === 'none') {
-    return { icon: 'mdi-information-outline', text: t('createExecution.launch.notCheckedNote') }
+  if (!props.draft.hasChecks) return lines
+  const status = props.draft.checks.status
+  if (status === 'none') {
+    lines.push({ key: 'checks', icon: 'mdi-information-outline', text: t('createExecution.launch.notCheckedNote') })
+  } else if (!checksAreCurrent(status)) {
+    // Queued, running, out of date, failed or too slow: none of them stops the launch
+    lines.push({ key: 'checks', icon: 'mdi-information-outline', text: t('createExecution.launch.withoutChecks') })
   }
-  if (props.draft.checks.status === 'stale') {
-    return { icon: 'mdi-information-outline', text: t('createExecution.launch.staleNote') }
+  return lines
+})
+
+/** What is about to be solved, above the button: the data, the checks and the solver. */
+const summary = computed(() => {
+  const lines: { key: string; label: string; text: string }[] = []
+  if (!props.draft.isLoaded) return lines
+  const number = (value: number) => new Intl.NumberFormat(locale.value).format(value)
+  const { tables, rows } = props.draft.dataSize
+  lines.push({
+    key: 'data',
+    label: t('createExecution.launch.summaryData'),
+    text: [
+      t('createExecution.review.tablesCount', { n: number(tables) }, tables),
+      t('createExecution.review.rowsCount', { n: number(rows) }, rows),
+    ].join(' · '),
+  })
+  if (props.draft.hasChecks) {
+    lines.push({
+      key: 'checks',
+      label: t('createExecution.launch.checks'),
+      text: checksStatusText(props.draft.checks.status, props.draft.checks.results, t).title,
+    })
   }
-  return null
+  const config = props.draft.execution.config
+  const limitField = props.draft.parameterFields.find(
+    (field: any) => String(field.key).toLowerCase() === 'timelimit',
+  )
+  const limit = config.timeLimit
+  const solver = [
+    config.solver,
+    typeof limit === 'number' || (typeof limit === 'string' && limit !== '')
+      ? t(
+          limitField?.minutes === true
+            ? 'createExecution.launch.summaryLimitMinutes'
+            : 'createExecution.launch.summaryLimitSeconds',
+          { n: number(Number(limit)) },
+        )
+      : '',
+  ].filter(Boolean)
+  if (solver.length > 0) {
+    lines.push({ key: 'solver', label: t('createExecution.parameters.solver'), text: solver.join(' · ') })
+  }
+  return lines
 })
 
 /** The text of an HTML fragment, each tag read as a space. */
@@ -358,8 +452,8 @@ function flash(target: string) {
 }
 
 async function go(item: MissingItem) {
-  if (item.target === 'data') {
-    emit('go', 'data')
+  if (item.target === 'data' || (item.target === 'checks' && props.findingsInReview)) {
+    emit('go', item.target)
     return
   }
   if (item.target.startsWith('param:')) showErrors.value = true
@@ -601,6 +695,46 @@ function onSolutionPicked(event: Event) {
 
 .launch-panel__missing-arrow {
   color: var(--color-text-subtle);
+}
+
+.launch-panel__last {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--spacing) * 1) calc(var(--spacing) * 1.5);
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.launch-panel__last .launch-panel__link {
+  align-self: center;
+}
+
+.launch-panel__summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.launch-panel__summary > div {
+  display: flex;
+  gap: calc(var(--spacing) * 2);
+}
+
+.launch-panel__summary dt {
+  flex: none;
+  min-width: 64px;
+  color: var(--color-text-muted);
+}
+
+.launch-panel__summary dd {
+  margin: 0;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .launch-panel__note {
