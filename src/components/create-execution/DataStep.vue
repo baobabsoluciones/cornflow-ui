@@ -126,8 +126,9 @@
         <p class="data-step__summary" data-testid="data-step-summary">{{ summary }}</p>
       </header>
 
-      <ul v-if="draft.files.length > 0" class="data-step__files" :aria-label="$t('createExecution.dataStep.files')">
-        <li v-for="file in draft.files" :key="file.name" class="data-step__file">
+      <!-- A file with nothing to list below is still there to take out -->
+      <ul v-if="looseFiles.length > 0" class="data-step__files" :aria-label="$t('createExecution.dataStep.files')">
+        <li v-for="file in looseFiles" :key="file.name" class="data-step__file">
           <CoreIcon name="mdi-file-outline" :size="16" />
           <span class="data-step__file-name">{{ file.name }}</span>
           <button
@@ -343,6 +344,15 @@
               @click="draft.undoSourceChoice(row.source.id)"
             />
           </div>
+          <CoreButton
+            variant="icon"
+            size="small"
+            icon="mdi-close"
+            :aria-label="$t('createExecution.data.removeFile', { name: row.file })"
+            :title="$t('createExecution.data.removeFile', { name: row.file })"
+            data-testid="data-step-source-remove"
+            @click="draft.removeFileAndRead(row.file)"
+          />
         </li>
 
         <li v-if="!reading && draft.isLoaded" class="data-step__row" data-testid="data-step-loaded">
@@ -533,6 +543,8 @@ interface SourceRow {
   label: string
   size: string
   status: ReadSource['status']
+  /** The file it is in: taking the source out takes its file. */
+  file: string
   /** The table, or tables, it became. */
   tables: string
   /** The source, for the lines of one source (the actions work on it). */
@@ -557,6 +569,7 @@ const sourceRows = computed<SourceRow[]>(() => {
       label: sourceLabel(source),
       size: rowsText(source.rows),
       status: source.status,
+      file: source.file,
       tables: source.table
         ? t('createExecution.dataStep.matchedAs', { table: tableTitle(source.table) })
         : '',
@@ -572,6 +585,7 @@ const sourceRows = computed<SourceRow[]>(() => {
         sources.reduce((n, source) => n + source.rows, 0),
       )}`,
       status: 'matched',
+      file,
       tables: t('createExecution.dataStep.matchedTables', {
         tables: sources.map((source) => tableTitle(source.table!)).join(', '),
       }),
@@ -581,6 +595,15 @@ const sourceRows = computed<SourceRow[]>(() => {
   // What needs the planner goes first
   const order = { unmatched: 0, 'matched-by-user': 1, matched: 2, 'left-out': 3 }
   return rows.sort((a, b) => order[a.status] - order[b.status])
+})
+
+/** The files that have no line of their own: nothing was read from them, and nothing failed. */
+const looseFiles = computed(() => {
+  const listed = new Set([
+    ...(reading.value?.sources ?? []).map((source) => source.file),
+    ...(reading.value?.unreadable ?? []).map((file) => file.file),
+  ])
+  return props.draft.files.filter((file: File) => !listed.has(file.name))
 })
 
 const requiredMissing = computed(() =>

@@ -107,6 +107,8 @@ export default {
       review: 'Review',
       changeFiles: 'Change the files',
       toReview: 'Continue to review',
+      backToReview: 'Back to review',
+      startOver: 'Start over',
       readAnnouncement: '{tables} tables, {rows} rows read',
       dataReady: 'Everything is matched.',
     },
@@ -193,10 +195,10 @@ export default {
       useSource: 'Use {source}',
     },
     files: {
-      askTitle: 'Add or replace?',
-      askMessage: 'There is data already. Add these files to the current ones, or start over with only these?',
-      add: 'Add to the files',
-      replace: 'Replace the files',
+      startOverTitle: 'Start over?',
+      startOverMessage:
+        'The files, the data read from them and the changes you made to it are removed. The name and the settings of the execution stay.',
+      dropToAdd: 'Drop the files to add them',
     },
     loadErrors: {
       general: 'Data',

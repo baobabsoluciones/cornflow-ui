@@ -61,36 +61,55 @@
             v-if="shownStep === 'data'"
             :draft="draft"
             :dragging="dragging"
-            @browse="browse('add')"
+            @browse="browse"
             @files="onFilesDropped"
           />
           <ReviewStep v-if="reviewMounted" v-show="shownStep === 'review'" ref="review" :draft="draft" />
+          <div
+            v-if="dragging && shownStep === 'review'"
+            class="create-execution-drop"
+            data-testid="create-execution-drop"
+          >
+            <CoreIcon name="mdi-tray-arrow-up" :size="28" />
+            <span>{{ $t('createExecution.files.dropToAdd') }}</span>
+          </div>
         </section>
 
         <footer v-if="showFooter" class="create-execution-footer" data-testid="create-execution-footer">
+          <template v-if="shownStep === 'review'">
+            <CoreButton
+              v-if="canChangeFiles"
+              variant="text"
+              icon="mdi-file-replace-outline"
+              :text="$t('createExecution.steps.changeFiles')"
+              data-testid="create-execution-change-files"
+              @click="goTo('data')"
+            />
+            <CoreButton
+              v-else
+              variant="outlined"
+              icon="mdi-arrow-left"
+              :text="$t('createExecution.steps.data')"
+              data-testid="create-execution-back"
+              @click="goTo('data')"
+            />
+          </template>
           <CoreButton
-            v-if="shownStep === 'review'"
-            variant="outlined"
-            icon="mdi-arrow-left"
-            :text="$t('createExecution.steps.data')"
-            data-testid="create-execution-back"
-            @click="goTo('data')"
-          />
-          <CoreButton
-            v-if="canChangeFiles"
+            v-else-if="canChangeFiles"
             variant="text"
-            icon="mdi-file-replace-outline"
-            :text="$t('createExecution.steps.changeFiles')"
-            data-testid="create-execution-change-files"
-            @click="browse('ask')"
+            tone="danger"
+            icon="mdi-restart"
+            :text="$t('createExecution.steps.startOver')"
+            data-testid="create-execution-start-over"
+            @click="confirmStartOver = true"
           />
           <span class="create-execution-spacer" />
           <span v-if="footerNote" class="create-execution-note">{{ footerNote }}</span>
           <CoreButton
             v-if="shownStep === 'data'"
-            icon="mdi-arrow-right"
-            icon-position="after"
-            :text="$t('createExecution.steps.toReview')"
+            :icon="reviewMounted ? 'mdi-arrow-left' : 'mdi-arrow-right'"
+            :icon-position="reviewMounted ? 'before' : 'after'"
+            :text="reviewMounted ? $t('createExecution.steps.backToReview') : $t('createExecution.steps.toReview')"
             :disabled="!draft.isLoaded"
             data-testid="create-execution-next"
             @click="goTo('review')"
@@ -117,27 +136,22 @@
     />
 
     <CoreDialog
-      :model-value="pendingFiles !== null"
-      :title="$t('createExecution.files.askTitle')"
+      v-model="confirmStartOver"
+      :title="$t('createExecution.files.startOverTitle')"
+      icon="mdi-restart"
+      tone="danger"
       :width="460"
-      data-testid="create-execution-files-dialog"
-      @update:model-value="!$event && (pendingFiles = null)"
+      data-testid="create-execution-start-over-dialog"
     >
-      <p class="create-execution-dialog-text">{{ $t('createExecution.files.askMessage') }}</p>
+      <p class="create-execution-dialog-text">{{ $t('createExecution.files.startOverMessage') }}</p>
       <template #actions>
-        <CoreButton variant="text" :text="$t('createExecution.data.cancel')" @click="pendingFiles = null" />
+        <CoreButton variant="text" :text="$t('createExecution.data.cancel')" @click="confirmStartOver = false" />
         <CoreButton
-          variant="outlined"
-          icon="mdi-file-replace-outline"
-          :text="$t('createExecution.files.replace')"
-          data-testid="create-execution-files-replace"
-          @click="settlePendingFiles('replace')"
-        />
-        <CoreButton
-          icon="mdi-plus"
-          :text="$t('createExecution.files.add')"
-          data-testid="create-execution-files-add"
-          @click="settlePendingFiles('add')"
+          tone="danger"
+          icon="mdi-restart"
+          :text="$t('createExecution.steps.startOver')"
+          data-testid="create-execution-start-over-confirm"
+          @click="startOver"
         />
       </template>
     </CoreDialog>
@@ -150,6 +164,7 @@ import { onBeforeRouteLeave, useRoute, useRouter, type NavigationGuardNext } fro
 import { useI18n } from 'vue-i18n'
 import CoreButton from '@cornflow-ui/core/components/core/CoreButton.vue'
 import CoreDialog from '@cornflow-ui/core/components/core/CoreDialog.vue'
+import CoreIcon from '@cornflow-ui/core/components/core/CoreIcon.vue'
 import CoreTitleView from '@cornflow-ui/core/components/core/CoreTitleView.vue'
 import DataStep from '@cornflow-ui/core/components/create-execution/DataStep.vue'
 import DraftBanner from '@cornflow-ui/core/components/create-execution/DraftBanner.vue'
@@ -202,8 +217,13 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
 
 // ── What the left side shows ─────────────────────────────────────────────────
 
-/** The data while it needs the planner, or when they ask for it; the review otherwise. */
-const shownStep = computed<'data' | 'review'>(() => (draft.step === 'data' ? 'data' : 'review'))
+/**
+ * The data while it is read, while it needs the planner or when they ask for it ("Change the
+ * files"); the review otherwise.
+ */
+const shownStep = computed<'data' | 'review'>(() =>
+  draft.step === 'data' || draft.loadStatus === 'loading' ? 'data' : 'review',
+)
 
 function goTo(step: string) {
   draft.goToStep(step as FlowStep)
@@ -237,16 +257,15 @@ watch(
   { immediate: true },
 )
 
-/** What was read, said to a screen reader when the review opens after the data step. */
+/** What was read, said to a screen reader when the review opens after the data. */
 const announcement = ref('')
 watch(
-  () => draft.step,
-  async (step, before) => {
+  shownStep,
+  async (step) => {
     if (step !== 'review') return
     await nextTick()
     await nextTick()
     review.value?.focus()
-    if (before !== 'data') return
     const { tables, rows } = draft.dataSize
     announcement.value = t('createExecution.steps.readAnnouncement', { tables, rows })
   },
@@ -265,14 +284,8 @@ const showFooter = computed(
 
 // ── Files ────────────────────────────────────────────────────────────────────
 
-type FilesIntake = 'add' | 'replace' | 'ask'
-
 const fileInput = ref<HTMLInputElement | null>(null)
 const accept = computed(() => draft.acceptedExtensions.map((ext: string) => `.${ext}`).join(','))
-/** What to do with the files the picker returns. */
-let pickerIntake: FilesIntake = 'add'
-/** Files waiting for the user to say whether they are added or replace the current ones. */
-const pendingFiles = ref<File[] | null>(null)
 
 const canChangeFiles = computed(
   () =>
@@ -281,8 +294,8 @@ const canChangeFiles = computed(
     (draft.isLoaded || draft.files.length > 0),
 )
 
-function browse(intake: FilesIntake) {
-  pickerIntake = intake
+/** Opens the file dialog; only "Browse" of the data does. */
+function browse() {
   fileInput.value?.click()
 }
 
@@ -290,9 +303,7 @@ function onFilesPicked(event: Event) {
   const input = event.target as HTMLInputElement
   const files = [...(input.files ?? [])]
   input.value = ''
-  const intake = pickerIntake
-  pickerIntake = 'add'
-  takeFiles(files, intake)
+  takeFiles(files)
 }
 
 /** Files are being dragged over the page: the data area shows it takes them. */
@@ -327,37 +338,37 @@ function endDrag() {
 function onDrop(event: DragEvent) {
   endDrag()
   if (draft.isLaunched) return
-  takeFiles([...(event.dataTransfer?.files ?? [])], 'ask')
+  takeFiles([...(event.dataTransfer?.files ?? [])])
 }
 
 /** Dropped on the data: the step hands them over. */
 function onFilesDropped(files: File[]) {
   endDrag()
-  takeFiles(files, 'ask')
+  takeFiles(files)
 }
 
 /**
- * Files only: they are read at once, added to the current ones or instead of them; with data
- * already loaded, `ask` lets the user say which. With a database, they wait for "Load data".
+ * Files only: they are read at once and added to the ones there are (a file with the same name
+ * takes its place); the page then shows the review, or the data when something needs the planner.
+ * On an editable copy of an execution they take the place of its data. With a database, they wait
+ * for "Load data".
  */
-function takeFiles(files: File[], intake: FilesIntake) {
+function takeFiles(files: File[]) {
   if (files.length === 0) return
   if (draft.dataSourceMode !== 'files') {
     draft.addFiles(files)
     draft.goToStep('data')
     return
   }
-  if (intake === 'ask' && draft.isLoaded) {
-    pendingFiles.value = files
-    return
-  }
-  void draft.readFiles(files, { replace: intake === 'replace' })
+  void draft.readFiles(files, { replace: Boolean(draft.fromExecution) && draft.files.length === 0 })
 }
 
-function settlePendingFiles(intake: 'add' | 'replace') {
-  const files = pendingFiles.value
-  pendingFiles.value = null
-  if (files) takeFiles(files, intake)
+/** "Start over": the files and the data go, after the user confirms. */
+const confirmStartOver = ref(false)
+
+function startOver() {
+  confirmStartOver.value = false
+  void draft.readFiles([], { replace: true })
 }
 
 // ── Starting points: relaunch and saved draft ────────────────────────────────
@@ -510,6 +521,7 @@ function stay() {
 }
 
 .create-execution-stage {
+  position: relative;
   flex: 1 0 460px;
   min-height: 0;
   overflow: auto;
@@ -531,6 +543,27 @@ function stay() {
   display: flex;
   flex-direction: column;
   flex-basis: auto;
+}
+
+/* Files dragged over the review: the area says it takes them. */
+.create-execution-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--spacing) * 2.5);
+  border-radius: var(--radius-lg);
+  outline: 2px dashed var(--color-primary);
+  outline-offset: -6px;
+  background: color-mix(in srgb, var(--color-primary) 8%, var(--color-surface) 92%);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-primary);
+  pointer-events: none;
 }
 
 .create-execution-panel {

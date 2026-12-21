@@ -95,6 +95,8 @@ export default {
       review: 'Revisão',
       changeFiles: 'Mudar os ficheiros',
       toReview: 'Continuar para a revisão',
+      backToReview: 'Voltar à revisão',
+      startOver: 'Começar de novo',
       readAnnouncement: '{tables} tabelas, {rows} linhas lidas',
       dataReady: 'Está tudo associado.',
     },
@@ -181,10 +183,10 @@ export default {
       useSource: 'Usar {source}',
     },
     files: {
-      askTitle: 'Adicionar ou substituir?',
-      askMessage: 'Já há dados. Adiciona estes ficheiros aos atuais ou começa de novo só com estes?',
-      add: 'Adicionar aos ficheiros',
-      replace: 'Substituir os ficheiros',
+      startOverTitle: 'Começar de novo?',
+      startOverMessage:
+        'Os ficheiros, os dados lidos e as alterações que fez são removidos. O nome e as definições da execução mantêm-se.',
+      dropToAdd: 'Largue os ficheiros para os adicionar',
     },
     loadErrors: {
       general: 'Dados',

@@ -273,7 +273,7 @@ describe('new execution, guided', () => {
       await drop(complete())
       await untilStep('review')
 
-      await find('create-execution-back').trigger('click')
+      await find('create-execution-change-files').trigger('click')
 
       expect(find('data-step-missing-optional').text()).toContain('Holidays')
       expect(find('data-step-missing-required').exists()).toBe(false)
@@ -359,7 +359,6 @@ describe('new execution, guided', () => {
       await find('data-card').trigger('drop', { dataTransfer: { files: [ordersCsv()] } })
       await untilStep('review')
 
-      expect(inBody('create-execution-files-add')).toBeNull()
       expect(meta()).toContain('2 tables')
     })
 
@@ -436,37 +435,150 @@ describe('new execution, guided', () => {
   })
 
   describe('changing the files', () => {
-    async function pick(...files: File[]) {
-      await find('create-execution-change-files').trigger('click')
-      const input = find('data-card-file-input')
-      Object.defineProperty(input.element, 'files', { value: files, configurable: true })
-      await input.trigger('change')
+    async function openReviewOf(...files: File[]) {
+      await openScreen()
+      await drop(...files)
+      await untilStep('review')
     }
 
-    test('from the review, new files can replace the ones there are', async () => {
-      await openScreen()
-      await drop(complete())
-      await untilStep('review')
+    async function changeFiles() {
+      await find('create-execution-change-files').trigger('click')
+      expect(step()).toBe('data')
+    }
 
-      await pick(json('other.json', { lines: [{ id: 'L1', cap: 1 }], orders: [] }))
-      await until(() => expect(inBody('create-execution-files-replace')).not.toBeNull())
-      inBody('create-execution-files-replace')!.click()
+    const sources = () => wrapper.findAll('[data-testid="data-step-source"]')
 
-      await until(() => expect(meta()).toContain('1 rows'))
-      expect(step()).toBe('review')
+    test('shows the files in the data area, without opening the file dialog', async () => {
+      await openReviewOf(complete())
+      const opened = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
+
+      await changeFiles()
+
+      expect(opened).not.toHaveBeenCalled()
+      expect(sources()).toHaveLength(1)
+      expect(sources()[0].text()).toContain('plan.json')
+      expect(sources()[0].text()).toContain('Lines, Orders')
+      expect(sources()[0].text()).toContain('3 rows')
+      expect(sources()[0].find('[data-testid="data-step-source-remove"]').attributes('aria-label')).toBe(
+        'Remove plan.json',
+      )
+      expect(find('data-step-more').text()).toContain('Browse')
+      expect(find('create-execution-start-over').text()).toBe('Start over')
+      expect(find('create-execution-next').text()).toBe('Back to review')
+
+      await find('data-step-browse').trigger('click')
+      expect(opened).toHaveBeenCalledTimes(1)
+      opened.mockRestore()
     })
 
-    test('or be added to them', async () => {
-      await openScreen()
-      await drop(complete())
-      await untilStep('review')
+    test('"Back to review" returns to the tables as they were', async () => {
+      await openReviewOf(complete())
+      await changeFiles()
 
-      await pick(csv('holidays.csv', 'day\n2026-12-25\n'))
-      await until(() => expect(inBody('create-execution-files-add')).not.toBeNull())
-      inBody('create-execution-files-add')!.click()
+      await find('create-execution-next').trigger('click')
 
-      await untilStep('review')
+      expect(step()).toBe('review')
+      expect(meta()).toContain('3 rows')
+    })
+
+    test('a file dropped there is added to the ones there are, with no question', async () => {
+      await openReviewOf(complete())
+      await changeFiles()
+
+      await find('data-card').trigger('drop', {
+        dataTransfer: { files: [csv('holidays.csv', 'day\n2026-12-25\n')] },
+      })
       await until(() => expect(meta()).toContain('3 tables'))
+
+      expect(step()).toBe('review')
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+      await changeFiles()
+      expect(sources().map((row) => row.attributes('data-source')).sort()).toEqual(['holidays.csv', 'plan.json'])
+    })
+
+    test('a file picked with "Browse" is added too', async () => {
+      await openReviewOf(complete())
+      await changeFiles()
+
+      const input = find('data-card-file-input')
+      Object.defineProperty(input.element, 'files', {
+        value: [csv('holidays.csv', 'day\n2026-12-25\n')],
+        configurable: true,
+      })
+      await input.trigger('change')
+
+      await until(() => expect(meta()).toContain('3 tables'))
+    })
+
+    test('a source is taken out with its remove action', async () => {
+      await openReviewOf(complete(), csv('holidays.csv', 'day\n2026-12-25\n'))
+      await changeFiles()
+
+      await wrapper
+        .find('[data-testid="data-step-source"][data-source="holidays.csv"] [data-testid="data-step-source-remove"]')
+        .trigger('click')
+
+      await until(() => expect(meta()).toContain('2 tables'))
+    })
+
+    test('"Start over" asks first, and then clears the data', async () => {
+      await openReviewOf(complete())
+      await changeFiles()
+
+      await find('create-execution-start-over').trigger('click')
+      await until(() => expect(inBody('create-execution-start-over-confirm')).not.toBeNull())
+      expect(document.body.textContent).toContain('Start over?')
+      expect(sources()).toHaveLength(1)
+
+      inBody('create-execution-start-over-confirm')!.click()
+
+      await until(() => expect(find('data-step-dropzone').exists()).toBe(true))
+      expect(find('review-step').exists()).toBe(false)
+      expect(find('create-execution-footer').exists()).toBe(false)
+    })
+
+    test('saying no to "Start over" keeps the data', async () => {
+      await openReviewOf(complete())
+      await changeFiles()
+      await find('create-execution-start-over').trigger('click')
+      await until(() => expect(inBody('create-execution-start-over-confirm')).not.toBeNull())
+
+      const cancel = [...document.body.querySelectorAll<HTMLElement>('[role="dialog"] button')].find(
+        (button) => button.textContent?.trim() === 'Cancel',
+      )
+      cancel!.click()
+
+      await until(() => expect(inBody('create-execution-start-over-confirm')).toBeNull())
+      expect(sources()).toHaveLength(1)
+      await find('create-execution-next').trigger('click')
+      expect(meta()).toContain('3 rows')
+    })
+
+    test('files dragged over the review show where they go, and a drop adds them', async () => {
+      await openReviewOf(complete())
+      expect(find('create-execution-drop').exists()).toBe(false)
+
+      await find('create-execution-view').trigger('dragenter', { dataTransfer: { types: ['Files'] } })
+      expect(find('create-execution-drop').text()).toBe('Drop the files to add them')
+
+      await find('create-execution-view').trigger('drop', {
+        dataTransfer: { files: [csv('holidays.csv', 'day\n2026-12-25\n')] },
+      })
+
+      expect(find('create-execution-drop').exists()).toBe(false)
+      await until(() => expect(meta()).toContain('3 tables'))
+      expect(step()).toBe('review')
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    })
+
+    test('a drop on the review that needs a decision opens the data to take it', async () => {
+      await openReviewOf(complete())
+
+      await find('create-execution-view').trigger('drop', { dataTransfer: { files: [linesCsv()] } })
+
+      await until(() => expect(find('data-step-conflict').exists()).toBe(true))
+      expect(step()).toBe('data')
+      expect(find('data-step-conflict').text()).toContain('Lines')
     })
   })
 

@@ -43,8 +43,15 @@ Data that matches the tables, with no table repeated, needs nothing from the use
 to the review, moves the focus to its heading and says what was read ("17 tables, 714 rows read")
 in a polite live region. With several files, tables of different files are put together.
 
-Files dropped or picked once there is data are added to the current ones or replace them: the page
-asks which. Where the data comes from the database, or the files go to an ETL, the data step asks
+Before any file, the whole left side is the drop zone, with the prompt and "Browse" in its middle.
+"Browse" is the only thing that opens the file dialog.
+
+"Change the files", under the review, shows the data again: every source with its table, its rows
+and a button to take its file out, "Browse", "Start over" (which clears the files and the data
+after a confirmation) and "Back to review". Files dropped or picked once there is data are added
+to the ones there are; a file with the same name takes its place. Files can also be dropped on the
+review: the area says it takes them, and the page stays on the review unless something needs the
+user. Where the data comes from the database, or the files go to an ETL, the data step asks
 for the load filters and the data is brought with "Get data" / "Load data", as before.
 
 The unfinished execution is saved in the browser as the user works (`useDraftAutosave`) and offered
@@ -296,7 +303,7 @@ plain props, so they also fit a flow that keeps its own state.
 | Block | Props | What it shows |
 | --- | --- | --- |
 | `ExecutionSteps` | `steps` (`{ key, title, hint, done, disabled }[]`), `current`; emits `go` | A bar of steps for a flow that goes by steps: buttons, the current one marked with `aria-current="step"`, the done ones with a check. Core's page does not use it. |
-| `DataStep` | `draft`; emits `browse`, `files` | The drop zone, then what was understood from the files and what needs the user (see [Core's page](#cores-page)); with a database, the load filters and "Get data". `browse` asks the flow to open its file picker, `files` hands it the files dropped. |
+| `DataStep` | `draft`, `dragging`; emits `browse`, `files` | All of it is the drop target (`dragging` lights it up while files are dragged over the page that holds it): the prompt with "Browse", then what was understood from the files and what needs the user (see [Core's page](#cores-page)); with a database, the load filters and "Get data". `browse` asks the flow to open its file picker, `files` hands it the files dropped. |
 | `ReviewStep` | `draft`; exposes `focus()` | The tables to review and edit (`CreateExecutionReviewInstance`), with "Load filters", the Excel menu and "Maximize". Keep it mounted once shown: it applies the pending edits when launching. |
 | `ExecutionDataCard` | `draft`, `highlight` | The data in one card, as core's page had it before the steps, with a "Load" button. Where the data comes from (files, or the database with or without load filters), the load errors and warning, and once loaded the tables to review and edit (`CreateExecutionReviewInstance`), with "Load filters", the Excel menu (download the data, or overwrite it with a workbook), "Reload" and "Maximize". The table fills the card: the card's table area is marked `data-table-bounds`, so the table takes its height from it instead of from the window. |
 | `LaunchPanel` | `draft`, `v-model:collapsed`, `collapsible` (default true); emits `go`, `view`, `history` | Name, checks, parameters, what is missing, the note about unapplied edits or unchecked data, why the last launch failed, the developer menu, Resolve; folded, a strip; launched, `LaunchResult`. |
