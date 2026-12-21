@@ -30,6 +30,7 @@ vi.mock('vue-router', () => ({
 vi.mock('@cornflow-ui/core/plugins/extensions', () => ({
   getPremiumEtlBackend: () => null,
   getPremiumExternalEtlFlow: () => null,
+  getPremiumViewSlots: () => [],
 }))
 vi.mock('@cornflow-ui/core/services/SnackbarService', () => ({ showSnackbar: snackbar }))
 vi.mock('@cornflow-ui/core/services/AuthService', () => ({ default: { getUserId: () => '1' } }))

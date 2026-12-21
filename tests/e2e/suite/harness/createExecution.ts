@@ -165,14 +165,13 @@ export async function nameExecution(page: Page, name: string): Promise<void> {
 /** Whether the page offers the data checks (the DAG has instance checks). */
 export async function hasDataChecks(page: Page): Promise<boolean> {
   await openLaunch(page)
-  return (await page.getByTestId('checks-run').count()) > 0
+  return (await page.getByTestId('checks-status').count()) > 0
 }
 
-/** Runs the data checks and waits for how they end. */
+/** Waits for how the data checks end: they run by themselves once the data is on screen. */
 export async function runDataChecks(page: Page): Promise<ChecksOutcome> {
   allowFor(CHECKS_TIMEOUT)
   await openLaunch(page)
-  await page.getByTestId('checks-run').click()
   const status = page.getByTestId('checks-status')
   await expect(status).toHaveAttribute(
     'data-status',

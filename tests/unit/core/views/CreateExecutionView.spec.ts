@@ -59,6 +59,8 @@ function resetDraft(overrides: Record<string, any> = {}) {
       fromExecution: null,
       hasProgress: false,
       launch: { executionId: null },
+      hasChecks: false,
+      checks: { status: 'none', results: [] },
       readDraft: vi.fn(async () => savedDraft),
       resumeDraft: vi.fn(async () => {}),
       discardDraft: vi.fn(async () => {}),
@@ -217,7 +219,7 @@ describe('CreateExecutionView', () => {
       const scrollTo = vi.fn()
       ;(wrapper.find('.create-execution-main').element as HTMLElement).scrollTo = scrollTo
 
-      panel(wrapper).vm.$emit('go')
+      panel(wrapper).vm.$emit('go', 'data')
       await nextTick()
 
       expect(stage(wrapper).classes()).toContain('is-highlighted')

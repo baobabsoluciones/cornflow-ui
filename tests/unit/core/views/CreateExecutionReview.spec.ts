@@ -1,8 +1,8 @@
 /**
  * The review of a new execution as a planner sees it: a file is dropped and the screen shows what
  * was read, the tables in their groups and each table in the view that suits it. The draft, the
- * file reading and the tables are the real ones; the launch panel is a stand-in that shows where
- * the data checks stand.
+ * file reading and the tables are the real ones; the launch panel is a stand-in that shows how
+ * many edits wait. This DAG has no data checks: they are in CreateExecutionChecks.spec.ts.
  */
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
@@ -29,6 +29,7 @@ vi.mock('vue-router', () => ({
 vi.mock('@cornflow-ui/core/plugins/extensions', () => ({
   getPremiumEtlBackend: () => null,
   getPremiumExternalEtlFlow: () => null,
+  getPremiumViewSlots: () => [],
 }))
 vi.mock('@cornflow-ui/core/services/SnackbarService', () => ({ showSnackbar: snackbar }))
 vi.mock('@cornflow-ui/core/services/AuthService', () => ({ default: { getUserId: () => '1' } }))
@@ -132,7 +133,6 @@ const plainSchema = {
 function resetStore(instanceSchema: Record<string, any> = rosteringSchema, parameters: Record<string, any> = {}) {
   for (const key of Object.keys(store)) delete store[key]
   const schemas = { instanceSchema, instanceChecksSchema: { properties: {} } }
-  let stored: any = null
   Object.assign(store, {
     appConfig: {
       Instance,
@@ -154,23 +154,15 @@ function resetStore(instanceSchema: Record<string, any> = rosteringSchema, param
     loadedExecutions: [],
     selectedExecution: null,
     setSelectedExecution: vi.fn(),
-    // The data checks: the instance is stored and comes back checked, with nothing found
-    createInstance: vi.fn(async (execution: any) => {
-      stored = execution.instance
-      return { id: 'i1', schema: 'dag' }
-    }),
-    getInstanceDataChecksById: vi.fn(async () => Object.assign(stored, { dataChecks: {} })),
   })
 }
 
 const stubs = {
-  // Where the checks stand, and how many edits wait, as the launch panel tells them
+  // How many edits wait, as the launch panel tells them
   LaunchPanel: {
     name: 'LaunchPanel',
     props: ['draft', 'collapsed', 'collapsible'],
     template: `<aside data-testid="launch-panel">
-      <button data-testid="run-checks" @click="draft.runChecks()">Check</button>
-      <span data-testid="checks">{{ draft.checks.status }}</span>
       <span data-testid="unapplied">{{ draft.pendingChangesCount }}</span>
     </aside>`,
   },
@@ -446,28 +438,20 @@ describe('new execution, the review', () => {
   })
 
   describe('editing', () => {
-    async function runChecks() {
-      await find('run-checks').trigger('click')
-      await until(() => expect(find('checks').text()).toBe('ok'))
-    }
-
-    test('a value changed in the settings list waits to be applied, and applying it leaves the checks out of date', async () => {
+    test('a value changed in the settings list waits to be applied, and applying it keeps it', async () => {
       await review()
-      await runChecks()
       await open('parameters')
 
       await setSetting('horizon', '6')
 
       expect(find('unapplied').text()).toBe('1')
       expect(find('review-pending').text()).toContain('1')
-      expect(find('checks').text()).toBe('ok')
 
       await find('review-pending-review').trigger('click')
       await until(() => expect(find('pending-save').exists()).toBe(true))
       await find('pending-save').trigger('click')
 
       await until(() => expect(find('unapplied').text()).toBe('0'))
-      expect(find('checks').text()).toBe('stale')
       await open('parameters')
       expect(settingInput('horizon').value).toBe('6')
       expect(find('setting-horizon-changed').text()).toContain('uploaded value: 4')
