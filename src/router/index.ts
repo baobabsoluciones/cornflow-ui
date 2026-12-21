@@ -36,6 +36,7 @@ import {
   canEditExecutions,
   CREATE_EXECUTION_VIEW,
 } from '@cornflow-ui/core/composables/useExecutionPermissions'
+import { readStoredActiveSchema } from '@cornflow-ui/core/utils/activeSchemaStorage'
 import {
   isEntryVisibleFor,
   type NavigationGating,
@@ -94,12 +95,19 @@ const getDefaultView = (): string => {
   }
 }
 
+// The DAG the session works on. The first navigation starts before the store has resolved it
+// after a reload: until then, the one the session keeps, which the store restores.
+const activeSchema = (): string => {
+  const store = useGeneralStore()
+  if (store.dataInitialized && !store.initialDataLoading) return store.getSchemaName
+  return readStoredActiveSchema() ?? store.getSchemaName
+}
+
 // Whether the user's roles open the view: allowed by them, and, for the view that creates
 // executions, on a DAG they don't only read.
 const isViewOpen = (roleNames: string[], viewId: string): boolean =>
   isViewAllowed(roleNames, viewId) &&
-  (viewId !== CREATE_EXECUTION_VIEW ||
-    canEditExecutions(roleNames, useGeneralStore().getSchemaName))
+  (viewId !== CREATE_EXECUTION_VIEW || canEditExecutions(roleNames, activeSchema()))
 
 // Returns the first view the user's role is allowed to access, falling back to user-settings.
 // Agent view id is only considered when the Agent feature is enabled; otherwise the route guard

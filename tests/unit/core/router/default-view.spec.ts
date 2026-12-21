@@ -46,6 +46,7 @@ vi.mock('@cornflow-ui/core/config', () => ({
 const mockStore = vi.hoisted(() => ({
   getUser: { roles: [] as { name: string }[] },
   getSchemaName: 'planning_dag',
+  dataInitialized: true,
   initialDataLoading: false,
   getConfigurations: { masterData: { shifts: { section: 'plans' } } },
 }))
@@ -84,6 +85,8 @@ describe('default view inside a frontend-automation section', () => {
     sessionStorage.clear()
     mockStore.getUser = { roles: [{ name: 'planner' }] }
     mockStore.getSchemaName = 'planning_dag'
+    mockStore.dataInitialized = true
+    mockStore.initialDataLoading = false
   })
 
   test('the app opens on the view of the section', async () => {
@@ -112,6 +115,16 @@ describe('default view inside a frontend-automation section', () => {
   test('the same role creates executions on the DAGs it doesn\'t only read', async () => {
     mockStore.getUser = { roles: [{ name: 'analyst' }] }
     mockStore.getSchemaName = 'other_dag'
+
+    const route = await navigate('/project-execution')
+
+    expect(route.path).toBe('/project-execution')
+  })
+
+  test('after a reload, the DAG the session keeps decides before the store resolves it', async () => {
+    mockStore.getUser = { roles: [{ name: 'analyst' }] }
+    mockStore.initialDataLoading = true
+    sessionStorage.setItem('activeSchema', 'other_dag')
 
     const route = await navigate('/project-execution')
 
