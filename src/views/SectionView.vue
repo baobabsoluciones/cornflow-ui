@@ -452,6 +452,7 @@ import DataTableTabs, {
 import PendingChangesPanel from '@cornflow-ui/core/components/core/data-table/PendingChangesPanel.vue'
 import RelaunchDialog from '@cornflow-ui/core/components/core/data-table/RelaunchDialog.vue'
 import { useExecutionEditing } from '@cornflow-ui/core/composables/section-view/useExecutionEditing'
+import { useCanEditExecutions } from '@cornflow-ui/core/composables/useExecutionPermissions'
 import type { ExecutionEditsPayload } from '@cornflow-ui/core/types/recalculation'
 import SectionDataTable from '@cornflow-ui/core/components/section-view/SectionDataTable.vue'
 import ExecutionDataFilterStrip from '@cornflow-ui/core/components/section-view/ExecutionDataFilterStrip.vue'
@@ -611,6 +612,8 @@ const recalculation = useRecalculationController()
 // Whether the data of the execution can be edited, and what saving it does (replanning or
 // recalculation).
 const { mode: executionEditingMode } = useExecutionEditing(recalculation)
+// Whether the user may edit the executions of the active DAG (its instance, from input data).
+const canEditExecutions = useCanEditExecutions()
 const isRecalculationEnabled = computed(() => executionEditingMode.value !== null)
 
 // Read-only display: input-data and results show data as plain table unless recalculation is enabled
@@ -2310,6 +2313,7 @@ function buildInputDataDropdownItems(exec: any): any[] {
   const hasInstance = exec?.experiment?.instance?.data ?? exec?.instance?.data
   const canEdit =
     getAppParameters().allowEditInstance &&
+    canEditExecutions.value &&
     exec &&
     (exec.instance || exec.experiment?.instance)
 

@@ -171,6 +171,29 @@ On a Cornflow server with the security hardening:
   administrator can reset a user's two-factor authentication, for a changed or lost phone. Both
   ask for a confirmation first.
 
+### What each role may do (`rolesConfig`)
+
+The app's `src/app/rolesConfig.ts` says, by role name, what each role may not do. A role it doesn't
+name, or a user without roles, has no restriction. The backend still decides what each role may
+call; this file hides what it would refuse.
+
+- `forbidden_views`: the views the role doesn't open (out of the menu and of the router), such as
+  `'project-execution'`. A user with several roles is kept out of a view when one of them forbids
+  it.
+- `defaultView`: where the role lands when the app's `defaultView` is forbidden to it.
+- `read_only_schemas`: the DAGs whose executions the role only reads, `'*'` for every DAG. On them
+  the user doesn't create executions, delete them, mark them as the current plan or edit their
+  data or their instance. A user with several roles edits a DAG when one of them does.
+  `useCanEditExecutions()` (`composables/useExecutionPermissions`) tells the app's own components
+  whether the user edits the executions of the active DAG.
+
+```ts
+const rolesConfig: Record<string, RolePermissions> = {
+  viewer: { read_only_schemas: ['*'] },
+  analyst: { read_only_schemas: ['dag_a'] },
+}
+```
+
 ## Help menu and guided tours
 
 The "?" button at the top right of every view opens the help menu: a tour of the app, the tour of

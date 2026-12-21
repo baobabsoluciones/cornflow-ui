@@ -60,7 +60,8 @@ export interface AppDescription {
   appSections: unknown[]
   /**
    * Per role, what it cannot reach and where it lands (`@/app/rolesConfig`): `forbidden_views`,
-   * `forbidden_endpoints` and `defaultView`. A role it does not name has no restriction.
+   * `forbidden_endpoints`, `defaultView` and the DAGs whose executions it only reads
+   * (`read_only_schemas`). A role it does not name has no restriction.
    */
   rolesConfig: Record<string, unknown>
   helpMenuFiles: unknown[]
