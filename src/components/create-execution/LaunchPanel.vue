@@ -50,7 +50,7 @@
           {{ draft.isLaunched ? $t('createExecution.launch.launchedTitle') : $t('createExecution.launch.title') }}
         </h2>
         <CoreButton
-          v-if="!draft.isLaunched"
+          v-if="collapsible && !draft.isLaunched"
           variant="icon"
           icon="mdi-chevron-double-right"
           :aria-label="$t('createExecution.launch.collapse')"
@@ -242,7 +242,14 @@ import type {
 
 defineOptions({ name: 'LaunchPanel' })
 
-const props = defineProps<{ draft: ExecutionDraftController }>()
+const props = withDefaults(
+  defineProps<{
+    draft: ExecutionDraftController
+    /** It can be folded into a strip. Off where it is not a side panel (a step of its own). */
+    collapsible?: boolean
+  }>(),
+  { collapsible: true },
+)
 
 const emit = defineEmits<{
   /** A missing item points outside the panel. */
@@ -264,7 +271,9 @@ const showErrors = ref(false)
 const highlight = ref('')
 let highlightTimer: ReturnType<typeof setTimeout> | null = null
 
-const isCollapsed = computed(() => collapsed.value && !props.draft.isLaunched)
+const isCollapsed = computed(
+  () => props.collapsible && collapsed.value && !props.draft.isLaunched,
+)
 const showDescription = computed(
   () => descriptionOpen.value || Boolean(props.draft.execution.description),
 )

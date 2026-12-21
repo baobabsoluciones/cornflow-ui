@@ -8,6 +8,30 @@
     </p>
 
     <CatalogBlock
+      name="ExecutionSteps"
+      api="steps · current → go"
+      note="The steps of core's page: buttons, the current one marked, the done ones with a check. It wraps on a narrow window."
+    >
+      <ExecutionSteps :steps="stepItems" :current="currentStep" @go="currentStep = $event" />
+    </CatalogBlock>
+
+    <CatalogBlock
+      name="DataStep · ReviewStep"
+      api="draft → browse, files · draft"
+      note="The data step: before any file, and what it understood from the files with what needs the user. ReviewStep shows the tables of a loaded draft."
+      column
+    >
+      <div class="grid grid--wide">
+        <div v-for="sample in stepSamples" :key="sample.label" class="sample">
+          <span class="caption">{{ sample.label }}</span>
+          <div class="step-frame">
+            <DataStep :draft="sample.draft" />
+          </div>
+        </div>
+      </div>
+    </CatalogBlock>
+
+    <CatalogBlock
       name="ExecutionDataCard"
       api="draft · highlight"
       note="Empty, as each data source mode offers it, and after a load that failed."
@@ -126,8 +150,10 @@ import { reactive, ref } from 'vue'
 import CoreButton from '@cornflow-ui/core/components/core/CoreButton.vue'
 import ChecksDetailDialog from '@cornflow-ui/core/components/create-execution/ChecksDetailDialog.vue'
 import ChecksStatus from '@cornflow-ui/core/components/create-execution/ChecksStatus.vue'
+import DataStep from '@cornflow-ui/core/components/create-execution/DataStep.vue'
 import DraftBanner from '@cornflow-ui/core/components/create-execution/DraftBanner.vue'
 import ExecutionDataCard from '@cornflow-ui/core/components/create-execution/ExecutionDataCard.vue'
+import ExecutionSteps from '@cornflow-ui/core/components/create-execution/ExecutionSteps.vue'
 import ExecutionParametersForm from '@cornflow-ui/core/components/create-execution/ExecutionParametersForm.vue'
 import ExitCreateExecutionDialog from '@cornflow-ui/core/components/create-execution/ExitCreateExecutionDialog.vue'
 import LaunchPanel from '@cornflow-ui/core/components/create-execution/LaunchPanel.vue'
@@ -181,6 +207,17 @@ function sampleDraft(overrides: Record<string, any> = {}) {
     canLaunch: false,
     isLaunched: false,
     launchedExecution: null,
+    step: 'data',
+    reading: null,
+    dataSize: { tables: 0, rows: 0 },
+    readingBlockerCount: 0,
+    filters: {},
+    readFiles: asyncNoop,
+    removeFileAndRead: asyncNoop,
+    matchSource: asyncNoop,
+    undoSourceChoice: asyncNoop,
+    chooseTableSource: asyncNoop,
+    goToStep: noop,
     addFiles: noop,
     removeFile: noop,
     setFilter: noop,
@@ -236,6 +273,65 @@ const dataSamples = [
             items: ['Row 1 (L1): Capacity: must be a number', 'Row 2 (L2): Capacity: must be a number', 'and 1 more'],
           },
         ],
+      },
+    }),
+  },
+]
+
+const currentStep = ref('review')
+const stepItems = [
+  { key: 'data', title: 'Data', hint: 'plan_week_43.xlsx', done: true },
+  { key: 'review', title: 'Review', hint: 'Optional' },
+  { key: 'launch', title: 'Launch', hint: 'Name, settings, solve' },
+]
+
+const readSource = (file: string, name: string, kind: string, rows: number, more: Record<string, any>) => ({
+  id: `${file}::${name}`,
+  file,
+  name,
+  kind,
+  rows,
+  columns: [],
+  table: null,
+  suggestion: null,
+  leftOutByUser: false,
+  ...more,
+})
+
+const stepSamples = [
+  { label: 'no files yet', draft: sampleDraft() },
+  {
+    label: 'what was understood, and what needs the user',
+    draft: sampleDraft({
+      files: [new File([''], 'plan_week_43.xlsx'), new File([''], 'lines.csv'), new File([''], 'old.json')],
+      readingBlockerCount: 3,
+      reading: {
+        sources: [
+          readSource('plan_week_43.xlsx', 'lines', 'sheet', 12, { status: 'matched', table: 'lines' }),
+          readSource('lines.csv', 'lines', 'file', 4, { status: 'matched', table: 'lines' }),
+          readSource('plan_week_43.xlsx', 'Pedidos', 'sheet', 58, {
+            status: 'unmatched',
+            suggestion: 'orders',
+            columns: ['product', 'quantity', 'week'],
+          }),
+          readSource('plan_week_43.xlsx', 'Notes', 'sheet', 3, { status: 'left-out' }),
+        ],
+        missing: [
+          { table: 'calendar', required: true },
+          { table: 'holidays', required: false },
+        ],
+        conflicts: [
+          {
+            table: 'lines',
+            kind: 'rows',
+            choice: 'join',
+            sources: [
+              { id: 'plan_week_43.xlsx::lines', rows: 12 },
+              { id: 'lines.csv::lines', rows: 4 },
+            ],
+          },
+        ],
+        unreadable: [{ file: 'old.json', reason: 'The file is not valid JSON.' }],
       },
     }),
   },
@@ -400,6 +496,15 @@ const exitOpen = ref(false)
   grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
   align-items: start;
   gap: calc(var(--spacing) * 4);
+}
+
+.grid--wide {
+  grid-template-columns: repeat(auto-fill, minmax(520px, 1fr));
+}
+
+.step-frame {
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-lg);
 }
 
 .sample {
