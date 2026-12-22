@@ -559,6 +559,38 @@ describe('useExecutionDraft', () => {
     expect(processing.processFiles).toHaveBeenCalledWith([expect.any(File)], { full: false })
   })
 
+  test('a load keeps the tables the ETL read from the database, with or without an ETL review', async () => {
+    processing.processFiles.mockResolvedValueOnce({ ...loadedOk({ lines: [] }), etlTablesFromDb: ['lines'] })
+    const draft = setup()
+    draft.addFiles([file('a.xlsx')])
+    await draft.load()
+    expect(draft.etlReviewFlow).toBeNull()
+    expect(draft.etlTablesFromDb).toEqual(['lines'])
+
+    processing.processFiles.mockResolvedValueOnce(loadedOk({ lines: [] }))
+    await draft.load()
+    expect(draft.etlTablesFromDb).toEqual([])
+
+    processing.processFiles.mockResolvedValueOnce({ ...loadedOk({ lines: [] }), etlTablesFromDb: ['lines'] })
+    await draft.load()
+    draft.reset()
+    expect(draft.etlTablesFromDb).toEqual([])
+  })
+
+  test('sending the ETL review drops the tables read from the database', async () => {
+    extensions.etlFlow = fakeEtlFlow()
+    processing.processFiles.mockResolvedValue({ ...etlLoaded(), etlTablesFromDb: ['lines'] })
+    store.getInstanceDataChecksById.mockResolvedValue(new FakeInstance('i1', { lines: [], synced: true }))
+    const draft = setup()
+    draft.addFiles([file('a.xlsx')])
+    await draft.load()
+    expect(draft.etlTablesFromDb).toEqual(['lines'])
+
+    await draft.runChecks()
+    expect(extensions.etlFlow.submitUpdate).toHaveBeenCalled()
+    expect(draft.etlTablesFromDb).toEqual([])
+  })
+
   test('the ETL review is sent to the backend before the checks, and its result is what runs', async () => {
     extensions.etlFlow = fakeEtlFlow()
     processing.processFiles.mockResolvedValue(etlLoaded())
@@ -895,6 +927,20 @@ describe('useExecutionDraft', () => {
       expect(draft.filesChanged).toBe(false)
       expect(draft.etlNeedsSync).toBe(false)
       expect(await draft.readDraft()).toBeNull()
+    })
+
+    test('a draft puts back the tables the ETL read from the database', async () => {
+      processing.processFiles.mockResolvedValue({ ...loadedOk({ lines: [] }), etlTablesFromDb: ['lines'] })
+      let draft = setup()
+      draft.addFiles([file('plan.json')])
+      await draft.load()
+      await draft.saveDraft()
+
+      draft = setup()
+      expect(draft.etlTablesFromDb).toEqual([])
+      await draft.resumeDraft((await draft.readDraft())!)
+
+      expect(draft.etlTablesFromDb).toEqual(['lines'])
     })
 
     test('a draft puts back the load filters and the ones the data was brought with', async () => {

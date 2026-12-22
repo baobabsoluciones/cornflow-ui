@@ -21,20 +21,14 @@ vi.mock('vue-i18n', () => ({
   useI18n: () => ({ t: mockT, locale: { value: 'en' } }),
 }))
 
-// ── app config: drives ETL-prefiltered baseline + compare strategies ──
+// ── app config: drives compare strategies ──
 const cfg = vi.hoisted(() => ({
-  enableEtlMetadataAndReview: false,
   compareStrategies: {} as Record<string, any>,
 }))
 vi.mock('@/app/config', () => ({
   default: {
     getCore: () => ({
       parameters: {
-        etl: {
-          get enableEtlMetadataAndReview() {
-            return cfg.enableEtlMetadataAndReview
-          },
-        },
         masterTableMatchingConfig: {
           get compareStrategies() {
             return cfg.compareStrategies
@@ -163,7 +157,6 @@ import {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  cfg.enableEtlMetadataAndReview = false
   cfg.compareStrategies = {}
   repoCtrl.getListResult = []
   repoCtrl.getListThrows = false
@@ -310,8 +303,7 @@ describe('useMasterTableMatch.detectMatches', () => {
     expect(m.matches.value[0].storageShape).toBe('parameter_object')
   })
 
-  test('uses the frozen ETL prefiltered baseline when enabled', async () => {
-    cfg.enableEtlMetadataAndReview = true
+  test('compares a table the ETL loaded from the database against the rows it returned', async () => {
     store.rawConfigurations = { masterData: { table_a: masterCfg() } }
 
     const m = useMasterTableMatch()
@@ -324,6 +316,43 @@ describe('useMasterTableMatch.detectMatches', () => {
     expect(getListSpy).not.toHaveBeenCalled()
     expect(m.matches.value[0].masterData).toHaveLength(1)
     expect(Object.isFrozen(m.matches.value[0].masterData)).toBe(true)
+    expect(m.matches.value[0].hasDifferences).toBe(false)
+  })
+
+  test('leaves the instance rows writable when it snapshots a table the ETL loaded from the database', async () => {
+    store.rawConfigurations = { masterData: { table_a: masterCfg() } }
+    // Rows loaded from the database have no `id`: the review table assigns one to each row.
+    const row: Record<string, any> = { v: 'x' }
+
+    const m = useMasterTableMatch()
+    await m.detectMatches({ table_a: [row] }, { etlTablesFromDb: ['table_a'] })
+
+    expect(Object.isFrozen(row)).toBe(false)
+    expect(() => {
+      row.id = 'table_a_0'
+    }).not.toThrow()
+    const [baselineRow] = m.matches.value[0].masterData
+    expect(Object.isFrozen(baselineRow)).toBe(true)
+    expect(baselineRow).toEqual({ v: 'x' })
+  })
+
+  test('compares the tables the ETL did not load from the database against the master table', async () => {
+    store.rawConfigurations = {
+      masterData: { table_a: masterCfg(), table_b: masterCfg({ title: 'B' }) },
+    }
+    repoCtrl.getListResult = [{ id: 1, v: 'x' }, { id: 2, v: 'y' }]
+
+    const m = useMasterTableMatch()
+    await m.detectMatches(
+      { table_a: [{ id: 1, v: 'x' }], table_b: [{ id: 1, v: 'x' }] },
+      { etlTablesFromDb: ['table_a'] },
+    )
+
+    expect(getListSpy).toHaveBeenCalledTimes(1)
+    expect(getListSpy).toHaveBeenCalledWith(expect.objectContaining({ title: 'B' }))
+    const byKey = Object.fromEntries(m.matches.value.map((x) => [x.tableKey, x]))
+    expect(byKey.table_a.hasDifferences).toBe(false)
+    expect(byKey.table_b.diffSummary.onlyInMaster).toBe(1)
   })
 })
 
@@ -424,6 +453,17 @@ describe('useMasterTableMatch.updateMatchAfterAction', () => {
     m.updateMatchAfterAction('table_a', 'replace_master')
     expect(m.matches.value[0].hasDifferences).toBe(false)
     expect(m.matches.value[0].masterData).toEqual(m.matches.value[0].instanceData)
+  })
+
+  test('replace_master leaves the instance rows writable when it refreshes the database snapshot', async () => {
+    store.rawConfigurations = { masterData: { table_a: masterCfg() } }
+    const row = { v: 'x' }
+    const m = useMasterTableMatch()
+    await m.detectMatches({ table_a: [row] }, { etlTablesFromDb: ['table_a'] })
+
+    m.updateMatchAfterAction('table_a', 'replace_master')
+
+    expect(Object.isFrozen(row)).toBe(false)
   })
 
   test('is a no-op for unknown table keys', async () => {

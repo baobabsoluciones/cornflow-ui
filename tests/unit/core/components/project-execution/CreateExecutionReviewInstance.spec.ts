@@ -433,10 +433,48 @@ describe('CreateExecutionReviewInstance', () => {
       expect(mtm.detectMatches).toHaveBeenCalled()
     })
 
-    test('leaves the tables the ETL loaded from the database to the ETL', () => {
-      const flow = { state: { metadata: { tables_from_db: ['orders'], parameters_from_db: [] } } }
-      wrapper = createWrapper({ ...withOrders(), externalEtlFlow: flow })
-      expect(mtm.detectMatches).toHaveBeenCalledWith(expect.any(Object), { etlTablesFromDb: ['orders'] })
+    test('passes the tables the ETL loaded from the database to the detection', () => {
+      wrapper = createWrapper({ ...withOrders(), etlTablesFromDb: ['orders'] })
+      expect(mtm.detectMatches).toHaveBeenCalledWith(
+        { orders: [{ id: 1, qty: 3 }] },
+        { etlTablesFromDb: ['orders'] },
+      )
+    })
+
+    test('a new load resets the comparison before detecting again', async () => {
+      wrapper = createWrapper({ ...withOrders(), etlTablesFromDb: ['orders'] })
+      await flushPromises()
+      mtm.reset.mockClear()
+      mtm.detectMatches.mockClear()
+
+      await wrapper.setProps({
+        newExecution: { id: 'e', name: 'E', instance: { id: 'i2', data: { orders: [] } } },
+        etlTablesFromDb: ['orders'],
+      })
+      await flushPromises()
+
+      expect(mtm.reset).toHaveBeenCalledTimes(1)
+      expect(mtm.detectMatches).toHaveBeenCalledTimes(1)
+      expect(mtm.detectMatches).toHaveBeenCalledWith({ orders: [] }, { etlTablesFromDb: ['orders'] })
+    })
+
+    test('saving edits keeps the comparison baseline of the current load', async () => {
+      const etlTablesFromDb = ['orders']
+      wrapper = createWrapper({ ...withOrders(), etlTablesFromDb })
+      await flushPromises()
+      mtm.reset.mockClear()
+      mtm.detectMatches.mockClear()
+
+      await wrapper.setProps({
+        newExecution: { id: 'e', name: 'E', instance: { id: 'i', data: { orders: [{ id: 1, qty: 4 }] } } },
+      })
+      await flushPromises()
+
+      expect(mtm.reset).not.toHaveBeenCalled()
+      expect(mtm.detectMatches).toHaveBeenCalledWith(
+        { orders: [{ id: 1, qty: 4 }] },
+        { etlTablesFromDb },
+      )
     })
 
     test('gives the view the matches with whether the master can be replaced', async () => {
