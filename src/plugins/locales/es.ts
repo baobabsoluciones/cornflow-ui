@@ -101,8 +101,6 @@ export default {
       databaseFilteredHint: 'Indica qué datos traer. También puedes subir uno o varios archivos: sus tablas sustituirán a las del mismo nombre.',
     },
     steps: {
-      label: 'Pasos de la nueva ejecución',
-      done: '(hecho)',
       data: 'Datos',
       review: 'Revisión',
       changeFiles: 'Cambiar los archivos',

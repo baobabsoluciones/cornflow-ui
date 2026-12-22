@@ -467,7 +467,6 @@ plain props, so they also fit a flow that keeps its own state.
 
 | Block | Props | What it shows |
 | --- | --- | --- |
-| `ExecutionSteps` | `steps` (`{ key, title, hint, done, disabled }[]`), `current`; emits `go` | A bar of steps for a flow that goes by steps: buttons, the current one marked with `aria-current="step"`, the done ones with a check. Core's page does not use it. |
 | `DataStep` | `draft`, `dragging`; emits `browse`, `files` | All of it is the drop target (`dragging` lights it up while files are dragged over the page that holds it): the prompt with "Browse", then what was understood from the files and what needs the user (see [Core's page](#cores-page)); with a database, the load filters and "Get data". `browse` asks the flow to open its file picker, `files` hands it the files dropped. |
 | `ReviewStep` | `draft`; exposes `focus()`, `showFindings()` | The review: the status of the checks, the overview with what they found, the list of tables in their groups and each table in its view (see [The review](#the-review-groups-and-views-of-the-tables)), with "Load filters", the Excel menu and "Maximize". Keep it mounted once shown: it applies the pending edits when launching. `showFindings()` opens the overview on the findings. |
 | `ReviewFindings` | `findings`, `status`, `failure`; emits `show` (a finding with a `target`), `run`; slot `actions` (`{ finding }`) | What the checks found (see [The data checks](#the-data-checks-findings)). |

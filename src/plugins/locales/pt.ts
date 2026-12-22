@@ -89,8 +89,6 @@ export default {
       databaseFilteredHint: 'Indique que dados trazer. Também pode carregar um ou vários ficheiros: as suas tabelas substituem as que têm o mesmo nome.',
     },
     steps: {
-      label: 'Passos da nova execução',
-      done: '(feito)',
       data: 'Dados',
       review: 'Revisão',
       changeFiles: 'Mudar os ficheiros',

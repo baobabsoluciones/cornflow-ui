@@ -101,8 +101,6 @@ export default {
       databaseFilteredHint: 'Say which data to bring. You can also upload one or several files: their tables replace the ones with the same name.',
     },
     steps: {
-      label: 'Steps of the new execution',
-      done: '(done)',
       data: 'Data',
       review: 'Review',
       changeFiles: 'Change the files',

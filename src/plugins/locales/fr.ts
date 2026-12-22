@@ -99,8 +99,6 @@ export default {
       databaseFilteredHint: 'Indiquez quelles données récupérer. Vous pouvez aussi importer un ou plusieurs fichiers : leurs tables remplacent celles du même nom.',
     },
     steps: {
-      label: 'Étapes de la nouvelle exécution',
-      done: '(terminée)',
       data: 'Données',
       review: 'Vérification',
       changeFiles: 'Changer les fichiers',
