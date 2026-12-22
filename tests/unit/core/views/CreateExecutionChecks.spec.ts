@@ -554,6 +554,18 @@ describe('new execution, the data checks and the launch', () => {
       expect([...backend.instances.keys()]).toEqual(['i2'])
     })
 
+    test('closing the tab deletes it, and the checks run again if the browser brings the page back', async () => {
+      await review(clean())
+      await until(() => expect(status()).toBe('ok'))
+
+      window.dispatchEvent(new Event('pagehide'))
+      await until(() => expect(backend.deleted).toEqual(['i1']))
+
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+      await until(() => expect([...backend.instances.keys()]).toEqual(['i2']))
+      await until(() => expect(status()).toBe('ok'))
+    })
+
     test('leaving the page without launching deletes it', async () => {
       await review(clean())
       await until(() => expect(status()).toBe('ok'))

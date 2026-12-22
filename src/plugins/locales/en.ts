@@ -562,6 +562,8 @@ export default {
   logOut: {
     title: 'Log out',
     message: 'Are you sure you want to log out?',
+    messageUnfinished:
+      'You have a new execution that is not launched. Logging out deletes it, with its data and your changes.',
     accept: 'Log me out',
     cancel: 'Cancel',
     snackbar_message_success: 'Successfully logged out',

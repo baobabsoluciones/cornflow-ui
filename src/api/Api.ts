@@ -640,12 +640,15 @@ class ApiClient {
     deleteHeaders = {},
     isExternal: boolean = false,
     data?: object,
+    /** The request goes on when the page that made it is closed. */
+    keepalive: boolean = false,
   ) {
     return this.request(url, {
       method: 'DELETE',
       body: data,
       headers: deleteHeaders,
       isExternal,
+      ...(keepalive ? { keepalive } : {}),
     })
   }
 }

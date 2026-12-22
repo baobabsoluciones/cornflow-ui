@@ -568,6 +568,8 @@ export default {
   logOut: {
     title: 'Cerrar sesión',
     message: '¿Está seguro de que desea cerrar sesión?',
+    messageUnfinished:
+      'Tienes una nueva ejecución sin lanzar. Al cerrar sesión se borra, con sus datos y tus cambios.',
     accept: 'Cerrar sesión',
     cancel: 'Cancelar',
     snackbar_message_success: 'Sesión cerrada con éxito',

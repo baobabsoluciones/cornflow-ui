@@ -540,6 +540,8 @@ export default {
   logOut: {
     title: 'Déconnexion',
     message: 'Êtes-vous sûr de vouloir vous déconnecter ?',
+    messageUnfinished:
+      'Vous avez une nouvelle exécution non lancée. La déconnexion la supprime, avec ses données et vos modifications.',
     accept: 'Déconnectez-moi',
     cancel: 'Annuler',
     snackbar_message_success: 'Déconnexion réussie',

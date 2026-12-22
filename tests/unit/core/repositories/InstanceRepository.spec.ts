@@ -303,7 +303,7 @@ describe('InstanceRepository', () => {
       mockClient.remove.mockResolvedValue({ status: 200, content: { message: 'deleted' } })
 
       await expect(repository.deleteInstance('abc')).resolves.toBe(true)
-      expect(mockClient.remove).toHaveBeenCalledWith('/instance/abc/', {})
+      expect(mockClient.remove).toHaveBeenCalledWith('/instance/abc/', {}, false, undefined, true)
     })
 
     test('says it was not deleted when Cornflow refuses', async () => {

@@ -35,6 +35,10 @@ vi.mock('@cornflow-ui/core/composables/navigation/useExecutionLanding', () => ({
   useExecutionLanding: () => landing,
 }))
 
+import {
+  publishActiveExecutionDraft,
+  withdrawActiveExecutionDraft,
+} from '@cornflow-ui/core/composables/create-execution/activeDraft'
 import AppDrawer from '@cornflow-ui/core/components/AppDrawer.vue'
 import { GENERAL_TOUR } from '@cornflow-ui/core/composables/onboarding/tours'
 import { useTour } from '@cornflow-ui/core/composables/onboarding/useTour'
@@ -449,6 +453,29 @@ describe('AppDrawer', () => {
     expect(auth.logout).toHaveBeenCalled()
     expect(router.currentRoute.value.path).toBe('/sign-in')
     expect(snackbar).toHaveBeenCalledWith('logOut.snackbar_message_success', 'success')
+  })
+
+  test('with a new execution not launched yet, log out says it is deleted, and then deletes it', async () => {
+    const draft = { hasProgress: true, reset: vi.fn() } as any
+    publishActiveExecutionDraft(draft)
+    try {
+      state.store.isDrawerPinned = true
+      let router: any
+      ;({ wrapper, router } = await mountDrawer())
+      await wrapper.find('[data-testid="app-drawer-logout"]').trigger('click')
+      await flushPromises()
+      expect(document.body.textContent).toContain('logOut.messageUnfinished')
+      expect(draft.reset).not.toHaveBeenCalled()
+
+      confirmButton('app-drawer-logout-dialog').click()
+      await flushPromises()
+
+      expect(draft.reset).toHaveBeenCalledTimes(1)
+      expect(draft.reset.mock.invocationCallOrder[0]).toBeLessThan(auth.logout.mock.invocationCallOrder.at(-1)!)
+      expect(router.currentRoute.value.path).toBe('/sign-in')
+    } finally {
+      withdrawActiveExecutionDraft(draft)
+    }
   })
 
   test('the tour of the app finds every part of the menu it points at', async () => {

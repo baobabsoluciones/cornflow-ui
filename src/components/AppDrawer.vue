@@ -272,7 +272,7 @@
   <CoreConfirmDialog
     v-model="confirmSignOut"
     :title="$t('logOut.title')"
-    :message="$t('logOut.message')"
+    :message="unfinishedExecution ? $t('logOut.messageUnfinished') : $t('logOut.message')"
     :confirm-text="$t('logOut.accept')"
     :cancel-text="$t('logOut.cancel')"
     icon="mdi-logout"
@@ -298,6 +298,7 @@ import { useGeneralStore } from '@cornflow-ui/core/stores/general'
 import { onTourReveal } from '@cornflow-ui/core/composables/onboarding/useTour'
 import getAuthService from '@cornflow-ui/core/services/AuthServiceFactory'
 import { showSnackbar } from '@cornflow-ui/core/services/SnackbarService'
+import { useActiveExecutionDraft } from '@cornflow-ui/core/composables/create-execution/activeDraft'
 import { clearExecutionDrafts } from '@cornflow-ui/core/composables/create-execution/executionDraftStore'
 import { clearLaunchSettings } from '@cornflow-ui/core/composables/create-execution/launchSettingsStore'
 import config from '@cornflow-ui/core/config'
@@ -532,9 +533,16 @@ function goToSettings() {
   router.push('/user-settings')
 }
 
+/** The new execution on screen has something in it and was not launched: it goes with the session. */
+const activeDraft = useActiveExecutionDraft()
+const unfinishedExecution = computed(() => Boolean(activeDraft.value?.hasProgress))
+
 async function signOut() {
   confirmSignOut.value = false
   try {
+    // The dialog said so. Now, while there is a session: its data on the server goes too, and the
+    // screen of the new execution does not ask again on the way out
+    if (unfinishedExecution.value) activeDraft.value?.reset()
     const auth = await getAuthService()
     await auth.logout()
     await router.push('/sign-in')

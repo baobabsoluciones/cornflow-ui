@@ -846,7 +846,9 @@ defineExpose({
 }
 
 .data-table__search {
-  flex: 0 1 260px;
+  /* Narrow first, so a narrow table keeps its toolbar in one line */
+  flex: 1 1 150px;
+  max-width: 260px;
 }
 
 .data-table__filters {

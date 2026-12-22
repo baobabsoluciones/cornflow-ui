@@ -1487,7 +1487,23 @@ export function useExecutionDraft() {
   // Anything outside the flow (an assistant) finds the draft on screen through this.
   publishActiveExecutionDraft(controller)
   if (getCurrentScope()) {
+    // A closed or reloaded tab disposes nothing: the temporary instance is deleted here
+    let deletedOnHide = false
+    const onPageHide = () => {
+      deletedOnHide = checkInstance !== null
+      cancelRerun()
+      deleteCheckInstance()
+    }
+    // The browser can bring the page back as it was: the checks then need an instance again
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted && deletedOnHide) markChecksStale()
+      deletedOnHide = false
+    }
+    globalThis.addEventListener('pagehide', onPageHide)
+    globalThis.addEventListener('pageshow', onPageShow)
     onScopeDispose(() => {
+      globalThis.removeEventListener('pagehide', onPageHide)
+      globalThis.removeEventListener('pageshow', onPageShow)
       withdrawActiveExecutionDraft(controller)
       // The flow is gone: nobody waits for the checks, and their instance goes with it
       checksRun++

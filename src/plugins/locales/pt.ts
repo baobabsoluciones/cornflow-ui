@@ -550,6 +550,8 @@ export default {
   logOut: {
     title: 'Terminar sessão',
     message: 'Tem a certeza de que pretende terminar sessão?',
+    messageUnfinished:
+      'Tem uma nova execução por lançar. Terminar sessão apaga-a, com os seus dados e as suas alterações.',
     accept: 'Terminar sessão',
     cancel: 'Cancelar',
     snackbar_message_success: 'Sessão terminada com sucesso',
