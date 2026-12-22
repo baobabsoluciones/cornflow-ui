@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- **Joins between the tables of an execution**  
+  - The instance and solution schemas of a DAG take `join_key`, `columns_to_join` and `join_from` like the frontend-automation tables: the foreign key is hidden and its joined columns show the referenced row, read from the tables of the same execution (those of its own part first, instance or solution, then the other one). Editing the data of an execution, picking a value in the selector of a reference also sets its foreign key and its other joined columns
+  *Contributors:* [@HelenaCA](#)  
+
 ## [4.3.10] - 21-12-2026
 
 ### Added
