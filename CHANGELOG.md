@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.5.8] - 22-12-2026
+
+### Fixed
+- **Review step after loading the instance from the database**  
+  - The master table comparison baseline of the tables in `__metadata__.tables_from_db` freezes a copy of each row instead of the instance's own rows. The review table could not assign an `id` to rows without one ("Cannot add property id, object is not extensible"), so the step showed no tables
+  - The baseline no longer follows the edits made later in the review step
+  *Contributors:* [@david-hidalgo-baobab](#)  
+  *Commit ID:* #350
+
 ## [3.5.7] - 18-12-2026
 
 ### Fixed
