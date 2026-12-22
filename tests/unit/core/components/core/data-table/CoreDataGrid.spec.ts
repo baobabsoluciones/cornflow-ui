@@ -188,6 +188,39 @@ describe('CoreDataGrid', () => {
     expect(gridColumns(wrapper)).toBe('24px 150px minmax(180px, 1fr)')
   })
 
+  test('columns that do not fit for a few pixels get narrower instead of going out of sight', async () => {
+    let measure = () => {}
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { measure = callback }
+      observe() {}
+      disconnect() {}
+    })
+    const room = async (width: number) => {
+      Object.defineProperty(wrapper.find('.data-grid__scroll').element, 'clientWidth', { value: width, configurable: true })
+      measure()
+      await flushPromises()
+      const least = [...gridColumns(wrapper).matchAll(/minmax\((\d+)px/g)].map((m) => Number(m[1]))
+      return { least, total: 24 + least.reduce((sum, w) => sum + w, 0) }
+    }
+    const wrapper = mountGrid({
+      columns: [
+        { key: 'day', title: 'Day', type: 'text' },
+        { key: 'hour', title: 'Hour', type: 'text' },
+        { key: 'demand', title: 'Demand', type: 'number' },
+      ],
+    })
+    try {
+      expect((await room(800)).least).toEqual([200, 200, 140])
+      const tight = await room(528)
+      expect(tight.total).toBeLessThanOrEqual(528)
+      expect(Math.min(...tight.least)).toBeGreaterThanOrEqual(110)
+      // Not even their titles fit: they keep their width and the grid scrolls
+      expect((await room(300)).least).toEqual([200, 200, 140])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   test('resizing a column keeps the widths at its left and follows the pointer', async () => {
     const wrapper = mountGrid({ columns: columns.slice(0, 3) })
     wrapper.findAll('.data-grid__resize')[1].element.dispatchEvent(

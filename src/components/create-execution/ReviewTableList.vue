@@ -205,6 +205,8 @@ function pick(key: string | null) {
 }
 
 .review-tables__panel {
+  /* What is said only to screen readers inside scrolls here, not in the page around */
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: calc(var(--spacing) * 1);

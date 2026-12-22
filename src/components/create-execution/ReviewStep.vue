@@ -45,16 +45,16 @@
           <span>{{ $t('createExecution.checks.label') }}: {{ checksView.title }}</span>
           <CoreButton
             v-if="!checksView.busy && draft.checks.status !== 'none'"
-            variant="text"
+            variant="icon"
             size="small"
             icon="mdi-refresh"
-            :text="$t('createExecution.checks.runAgain')"
+            :aria-label="$t('createExecution.checks.runAgain')"
+            :title="$t('createExecution.checks.runAgain')"
             data-testid="review-checks-run"
             @click="draft.runChecks()"
           />
         </span>
       </div>
-      <span class="review-step__spacer" />
       <div class="review-step__actions" data-tour="create-data-actions">
         <PremiumViewZone
           view="create-execution-review"
@@ -820,11 +820,8 @@ defineExpose({
   color: var(--color-text);
 }
 
-.review-step__spacer {
-  flex: 1;
-}
-
 .review-step__actions {
+  margin-left: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

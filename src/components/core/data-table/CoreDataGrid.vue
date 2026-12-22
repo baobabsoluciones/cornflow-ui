@@ -413,12 +413,15 @@ const ROW_HEIGHTS: Record<DataDensity, number> = {
   comfortable: 52,
 }
 const rowHeight = computed(() => ROW_HEIGHTS[props.density])
+/** Width of the scroller, for the columns to fit in; 0 until it is measured. */
+const viewportWidth = ref(0)
 const { selectWidth, frozenLeft, widthOf, gridTemplate, totalWidth, resizing, setHeader, startResize, autoFit } =
   useGridColumns({
     columns: computed(() => props.columns),
     rows: computed(() => props.rows),
     selectable: computed(() => props.selectable),
     widths,
+    available: viewportWidth,
     displayOf: (row, column) => displayOf(row, column),
   })
 
@@ -494,6 +497,7 @@ watch(scroller, (element) => {
   if (!element || typeof ResizeObserver === 'undefined') return
   resizeObserver = new ResizeObserver(() => {
     viewportHeight.value = element.clientHeight
+    viewportWidth.value = element.clientWidth
   })
   resizeObserver.observe(element)
 })

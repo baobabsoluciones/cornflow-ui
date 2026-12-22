@@ -21,11 +21,19 @@ const TYPE_WIDTHS: Record<DataColumn['type'], number> = {
   switch: 96,
 }
 
+/** No column gets narrower than this to make room for the others. */
+const NARROWEST = 110
+
+/** What the title takes, with its icons. */
+function titleWidth(column: DataColumn): number {
+  const label = column.title.length + (column.unit ? column.unit.length + 3 : 0)
+  return Math.min(320, Math.ceil(label * 7.2 + 62))
+}
+
 /** The width a column starts with: its own, or its type's, wider when its title needs it. */
 export function defaultWidth(column: DataColumn): number {
   if (column.width) return column.width
-  const label = column.title.length + (column.unit ? column.unit.length + 3 : 0)
-  return Math.max(TYPE_WIDTHS[column.type], Math.min(320, Math.ceil(label * 7.2 + 62)))
+  return Math.max(TYPE_WIDTHS[column.type], titleWidth(column))
 }
 
 let measureContext: CanvasRenderingContext2D | null | undefined
@@ -45,16 +53,43 @@ export function useGridColumns(options: {
   selectable: ComputedRef<boolean>
   /** Widths the user set, by column key (the grid's `v-model:widths`). */
   widths: Ref<Record<string, number>>
+  /** Width the grid has for its columns; 0 while it is not known. */
+  available?: Ref<number>
   /** A cell as the grid shows it, to fit a column to its content. */
   displayOf: (row: DataRow, column: DataColumn) => string
 }) {
-  const { columns, rows, selectable, widths, displayOf } = options
+  const { columns, rows, selectable, widths, available, displayOf } = options
 
   const selectWidth = computed(() => (selectable.value ? SELECT_WIDTH : 0))
   /** Width of the frozen columns at the left: the checkbox and the row marks. */
   const frozenLeft = computed(() => selectWidth.value + MARK_WIDTH)
 
-  const widthOf = (column: DataColumn) => widths.value[column.key] ?? defaultWidth(column)
+  /**
+   * How much of their spare width (over their title) the columns keep. Under 1 when they do not
+   * fit but would with less: a column is not left half out of sight for a few pixels. When not
+   * even their titles fit, they keep their width and the grid scrolls.
+   */
+  const spareKept = computed(() => {
+    const room = (available?.value ?? 0) - frozenLeft.value
+    if (room <= 0) return 1
+    let total = 0
+    let spare = 0
+    for (const column of columns.value) {
+      total += widths.value[column.key] ?? defaultWidth(column)
+      if (canNarrow(column)) spare += defaultWidth(column) - narrowest(column)
+    }
+    const excess = total - room
+    return excess > 0 && excess <= spare ? 1 - excess / spare : 1
+  })
+  const canNarrow = (column: DataColumn) => widths.value[column.key] === undefined && !column.width
+  const narrowest = (column: DataColumn) =>
+    Math.min(defaultWidth(column), Math.max(NARROWEST, titleWidth(column)))
+
+  const widthOf = (column: DataColumn) => {
+    const width = widths.value[column.key] ?? defaultWidth(column)
+    if (spareKept.value === 1 || !canNarrow(column)) return width
+    return Math.floor(narrowest(column) + (width - narrowest(column)) * spareKept.value)
+  }
 
   /**
    * The columns without a width of their own grow in proportion to their default width to fill
