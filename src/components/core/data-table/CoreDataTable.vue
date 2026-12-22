@@ -848,6 +848,7 @@ defineExpose({
 .data-table__search {
   /* Narrow first, so a narrow table keeps its toolbar in one line */
   flex: 1 1 150px;
+  min-width: 150px;
   max-width: 260px;
 }
 
