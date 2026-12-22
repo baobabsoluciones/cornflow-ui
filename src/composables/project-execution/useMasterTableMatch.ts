@@ -79,8 +79,8 @@ export interface RowDiff {
 export interface DetectMasterTableMatchesOptions {
   /**
    * Table names reported as loaded from DB in `__metadata__.tables_from_db`.
-   * When `enableEtlMetadataAndReview` is true, those tables are often a backend-prefiltered
-   * subset; we compare against a snapshot of that payload instead of full `get_list` master data.
+   * Those tables are often a backend-prefiltered subset (e.g. filtered by date), so they are
+   * compared against a snapshot of that payload instead of full `get_list` master data.
    */
   etlTablesFromDb?: string[]
 }
@@ -88,21 +88,21 @@ export interface DetectMasterTableMatchesOptions {
 /**
  * Snapshot the rows used as the ETL master baseline. We freeze the array and
  * its rows so any accidental mutation from the compare UI fails loudly in dev
- * instead of silently corrupting the baseline. We deliberately do **not**
+ * instead of silently corrupting the baseline. Each row is a shallow copy:
+ * the incoming rows are the instance's own rows, which must stay writable
+ * (the review table assigns an `id` to rows that have none), and the copy
+ * keeps the baseline from following later edits. We deliberately do **not**
  * `structuredClone` the rows: at 500k+ rows a deep clone blocked the main
  * thread for seconds on every detection cycle. Consumers must treat the
  * returned rows as read-only.
  */
 function snapshotRowsForEtlMasterBaseline(rows: any[]): any[] {
-  const snapshot = Array.isArray(rows) ? rows.slice() : []
-  if (typeof Object.freeze === 'function') {
-    for (const row of snapshot) {
-      if (row && typeof row === 'object' && !Object.isFrozen(row)) {
-        Object.freeze(row)
-      }
-    }
-    Object.freeze(snapshot)
-  }
+  const snapshot = Array.isArray(rows)
+    ? rows.map((row) =>
+        row && typeof row === 'object' ? Object.freeze({ ...row }) : row,
+      )
+    : []
+  Object.freeze(snapshot)
   return snapshot
 }
 
@@ -193,7 +193,6 @@ function shouldUseEtlPrefilteredMasterBaseline(
   instanceKey: string,
   etlTablesFromDb: string[] | undefined,
 ): boolean {
-  if (!getAppParameters().etl.enableEtlMetadataAndReview) return false
   if (!etlTablesFromDb?.length) return false
   const collapsedInstance = collapseTableNameForMatch(instanceKey)
   return etlTablesFromDb.some(

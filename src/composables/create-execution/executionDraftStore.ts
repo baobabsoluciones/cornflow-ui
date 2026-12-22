@@ -37,6 +37,8 @@ export interface ExecutionDraft {
     tableSwitches: Record<string, any>
     parameterSwitches: Record<string, any>
   } | null
+  /** Tables the ETL loaded from the database (`__metadata__.tables_from_db`); empty without them. */
+  etlTablesFromDb?: string[]
 }
 
 function openDb(): Promise<IDBDatabase | null> {

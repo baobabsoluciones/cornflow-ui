@@ -117,6 +117,12 @@ export function useExecutionDraft() {
   const fromDataKeys = ref<string[]>([])
   /** Schema errors left by an edit of the data (HTML, from the review). */
   const dataErrors = ref<string | null>(null)
+  /**
+   * Tables the last ETL load read from the database (`__metadata__.tables_from_db`). The review
+   * compares them with the rows the ETL returned, not with the full master table. Every load sets
+   * a new array, which tells the review to take a new baseline.
+   */
+  const etlTablesFromDb = ref<string[]>([])
 
   const checks = reactive({
     status: 'none' as ChecksStatus,
@@ -508,6 +514,7 @@ export function useExecutionDraft() {
 
     tableChanges.clearAllChanges()
     etlFlow.reset()
+    etlTablesFromDb.value = result.etlTablesFromDb ?? []
     execution.instance = result.instance
     loadedFileNames.value = files.value.map((f) => f.name)
     loadedFilters.value = currentFilters.value
@@ -605,6 +612,7 @@ export function useExecutionDraft() {
       store.getSchemaName,
     )
     etlFlow.reset()
+    etlTablesFromDb.value = []
     etlNeedsSync.value = false
     if (result.warning) loadWarning.value = result.warning
   }
@@ -722,6 +730,7 @@ export function useExecutionDraft() {
     nameProposed.value = false
     fromDataKeys.value = []
     dataErrors.value = null
+    etlTablesFromDb.value = []
     etlNeedsSync.value = false
     resetChecks()
     launch.executionId = null
@@ -777,6 +786,7 @@ export function useExecutionDraft() {
               }),
             )
           : null,
+      etlTablesFromDb: [...etlTablesFromDb.value],
     }
     return writeExecutionDraft(key.value, draft)
   }
@@ -813,6 +823,7 @@ export function useExecutionDraft() {
       loadedFilters.value = draft.loadedFilters ? JSON.stringify(draft.loadedFilters) : null
       loadStatus.value = 'loaded'
       tableChanges.restoreState(draft.pendingChanges as any)
+      etlTablesFromDb.value = draft.etlTablesFromDb ?? []
       if (draft.etlReview) {
         etlFlow.initializeFromEtlResponse(draft.etlReview.initialData)
         Object.assign(etlFlow.state.tableSwitches, draft.etlReview.tableSwitches)
@@ -865,6 +876,7 @@ export function useExecutionDraft() {
     solution,
     etlFlow: markRaw(etlFlow),
     etlReviewFlow,
+    etlTablesFromDb,
     etlNeedsSync,
     // configuration
     /** File extensions the data can be loaded from (e.g. `['xlsx', 'csv']`). */
