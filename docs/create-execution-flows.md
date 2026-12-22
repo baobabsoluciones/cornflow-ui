@@ -56,6 +56,10 @@ review: the area says it takes them, and the page stays on the review unless som
 user. Where the data comes from the database, or the files go to an ETL, the data step asks
 for the load filters and the data is brought with "Get data" / "Load data", as before.
 
+Adding or removing a file keeps the edits made to the tables whose content in the files did not
+change, applied or waiting; the waiting ones come back applied. A table whose content did change is
+as the files say, and the screen names it when the review opens.
+
 The unfinished execution is saved in the browser as the user works (`useDraftAutosave`) and offered
 when the page opens again. A draft is deleted when its execution is launched, when the user says
 to leave without saving, on sign-out, and `EXECUTION_DRAFT_MAX_AGE_DAYS` (7) after it was saved.
@@ -432,6 +436,8 @@ reactive object (read `draft.isLoaded`, not `draft.isLoaded.value`).
 | `setInstance(instance)`, `setDataErrors(html)` | The review replaced the data / found schema errors in an edit; the checks become out of date. |
 | `registerPendingChangesApplier(fn)`, `applyPendingChanges()` | Whatever shows the tables registers how to apply the pending edits; the launch applies them first. |
 | `registerPendingChangesPreview(fn)` | Whatever shows the tables registers how the data reads with the pending edits on it, so the checks see them without applying them. Without it, `runChecks()` applies them first. |
+| `loadedTable(key)` | The table as the files gave it, without the edits; undefined when it did not come from files. |
+| `lostEdits`, `acknowledgeLostEdits()` | The edited tables whose files changed, so the edits are gone; call it once the user was told. |
 | `markEtlChanged()` | An origin switch of the ETL review changed (also detected on its own). |
 | `setParameter(key, value)`, `setName(name)`, `setDescription(text)` | Edit the execution. |
 | `runChecks()` | Run the data checks now on the data on screen ("Check again"), after syncing the ETL review. They also run by themselves once the review shows (`step` is not `'data'`) and after each change; a flow that stays on the data step runs them with this. |

@@ -397,11 +397,13 @@ describe('new execution, the data checks and the launch', () => {
       await until(() => expect(gridRows()).toHaveLength(2))
       expect(gridRows().map((row) => row.find('td[data-column="need"]').text())).toEqual(['11', '12'])
       expect(gridRows().every((row) => row.find('.data-grid__mark.is-danger').exists())).toBe(true)
+      expect(find('data-table-count').text()).toBe('2 of 12 rows')
 
       await find('review-finding-clear').trigger('click')
       await flushPromises()
       expect(find('review-finding-bar').exists()).toBe(false)
       await until(() => expect(gridRows()).toHaveLength(12))
+      expect(find('data-table-count').text()).toBe('12 rows')
       expect(wrapper.find('.data-grid__mark.is-danger').exists()).toBe(false)
     })
 

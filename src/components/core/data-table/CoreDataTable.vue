@@ -782,7 +782,8 @@ const formatCount = (count: number) => new Intl.NumberFormat(locale.value).forma
 
 const countText = computed(() => {
   if (props.status !== 'ready') return ''
-  if (isFiltered.value) {
+  // Rows can also be left out by whoever passes them, with no search or filter on
+  if (isFiltered.value || (props.filteredCount ?? total.value) < total.value) {
     return t('dataTable.count.filtered', { shown: formatCount(shown.value), total: formatCount(total.value) }, total.value)
   }
   return t('dataTable.count.all', { total: formatCount(total.value) }, total.value)
