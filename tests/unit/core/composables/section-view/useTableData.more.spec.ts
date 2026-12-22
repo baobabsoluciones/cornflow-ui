@@ -523,6 +523,116 @@ describe('useTableData — FK/join enrichment on list load', () => {
   })
 })
 
+// ─── Joins between the tables of an execution ────────────────────────────────
+//
+// Solution table `rooms` points to `buildings` by its business key `building_code` and shows
+// the building's name (the selector) and city.
+
+const roomsConfig = {
+  title: 'Rooms',
+  __rowSchema: {
+    properties: {
+      id: { title: 'ID', type: 'number' },
+      building_code: {
+        title: 'Building code',
+        type: 'number',
+        isForeignKey: true,
+        columnsToJoin: ['building_name', 'building_city'],
+        joinKey: 'buildings.building_code',
+      },
+      building_name: {
+        title: 'Building',
+        type: 'string',
+        joinFrom: 'buildings.name',
+        isDependentField: true,
+        isMainSelector: true,
+        foreignKeyField: 'building_code',
+      },
+      building_city: {
+        title: 'City',
+        type: 'string',
+        joinFrom: 'buildings.city',
+        isDependentField: true,
+        isMainSelector: false,
+        foreignKeyField: 'building_code',
+      },
+    },
+    required: [],
+  },
+}
+
+const buildings = [
+  { id: 1, building_code: 7, name: 'North', city: 'Lisbon' },
+  { id: 2, building_code: 9, name: 'South', city: 'Porto' },
+]
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+describe('useTableData — joins between the tables of an execution', () => {
+  beforeEach(() => {
+    route.path = '/results'
+    storeState.selectedExecution = {
+      experiment: {
+        instance: { data: {} },
+        solution: {
+          data: {
+            rooms: [{ id: 1, building_code: 7, building_name: 'North', building_city: 'Lisbon' }],
+            buildings,
+          },
+        },
+      },
+    }
+    computedRefHolder.items.value = [{ id: 1, building_code: 7 }]
+    computedRefHolder.hasData.value = true
+  })
+
+  test('the joined columns of a solution table come from the tables of the same execution', async () => {
+    const { api } = mountTableData(roomsConfig, { tableKey: 'rooms', executionType: 'solution' })
+    await flush()
+    expect(api.items.value[0]).toMatchObject({ building_name: 'North', building_city: 'Lisbon' })
+    expect(repoCtrl.calls.get).toBeUndefined()
+  })
+
+  test('a table the solution does not have is read from the instance; the solution wins over it', async () => {
+    const instanceBuildings = [{ id: 1, building_code: 7, name: 'Old North', city: 'Lisbon' }]
+    storeState.selectedExecution.experiment.instance.data.buildings = instanceBuildings
+    const { api } = mountTableData(roomsConfig, { tableKey: 'rooms', executionType: 'solution' })
+    expect(await api.loadTableData('buildings')).toBe(buildings)
+
+    delete storeState.selectedExecution.experiment.solution.data.buildings
+    const other = mountTableData(roomsConfig, { tableKey: 'rooms', executionType: 'solution' })
+    expect(await other.api.loadTableData('buildings')).toBe(instanceBuildings)
+  })
+
+  test('the tables the cells resolve their references with include those of the execution', () => {
+    const { api } = mountTableData(roomsConfig, { tableKey: 'rooms', executionType: 'solution' })
+    expect(api.tableData.value.buildings).toBe(buildings)
+  })
+
+  test('picking a building in the selector also stages its code and its city', () => {
+    const { api } = mountTableData(roomsConfig, { tableKey: 'rooms', executionType: 'solution' })
+    api.handleCellChange('rooms', 1, 'building_name', 'North', 'South')
+    const edits = changesStore.map.rooms.edits['1']
+    expect(edits.building_name.newValue).toBe('South')
+    expect(edits.building_code.newValue).toBe(9)
+    expect(edits.building_city.newValue).toBe('Porto')
+  })
+
+  test('clearing the selector clears the code and the city', () => {
+    const { api } = mountTableData(roomsConfig, { tableKey: 'rooms', executionType: 'solution' })
+    api.handleCellChange('rooms', 1, 'building_name', 'North', '')
+    const edits = changesStore.map.rooms.edits['1']
+    expect(edits.building_code.newValue).toBeNull()
+    expect(edits.building_city.newValue).toBeNull()
+  })
+
+  test('a column that only shows the reference changes nothing else', () => {
+    const { api } = mountTableData(roomsConfig, { tableKey: 'rooms', executionType: 'solution' })
+    api.handleCellChange('rooms', 1, 'building_city', 'Lisbon', 'Porto')
+    expect(Object.keys(changesStore.map.rooms.edits['1'])).toEqual(['building_city'])
+  })
+})
+
 // ─── buildFkConfigsForProperties via bulk upload (mapDependentFieldsToIds) ────
 
 describe('useTableData — FK mapping on bulk upload (mapDependentFieldsToIds)', () => {
