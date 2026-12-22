@@ -1,5 +1,17 @@
 # Changelog
 
+## [4.3.10] - 21-12-2026
+
+### Added
+- **DAGs a role only reads**  
+  - `read_only_schemas` in `rolesConfig` lists the DAGs where a role only reads (`'*'` for every DAG). On them the role does not create executions (the menu entry is hidden and `/project-execution` resolves to not-found), does not delete them or set them as the current plan, and does not edit an execution's data or its input data. A user with several roles edits a DAG if any of them can. `useCanEditExecutions()` gives apps the same rule for their own actions
+  *Contributors:* [@HelenaCA](#)  
+
+### Fixed
+- **Permissions on a reload follow the active DAG**  
+  - The first navigation after a reload checks the views against the DAG the session keeps, not the default one
+  *Contributors:* [@HelenaCA](#)  
+
 ## [4.3.9] - 18-12-2026
 
 ### Fixed
