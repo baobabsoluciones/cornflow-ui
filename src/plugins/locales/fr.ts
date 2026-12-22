@@ -195,6 +195,8 @@ export default {
       startOverMessage:
         'Les fichiers, les données lues et les modifications que vous y avez faites sont retirés. Le nom et les réglages de l’exécution sont conservés.',
       dropToAdd: 'Déposez les fichiers pour les ajouter',
+      editsLost:
+        'Les fichiers ont changé {tables} : vos modifications de cette table sont perdues. | Les fichiers ont changé {tables} : vos modifications de ces tables sont perdues.',
     },
     loadErrors: {
       general: 'Données',

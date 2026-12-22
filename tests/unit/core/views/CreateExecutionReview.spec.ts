@@ -9,7 +9,8 @@ import { flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/tes
 import { createI18n } from 'vue-i18n'
 import en from '@cornflow-ui/core/plugins/locales/en'
 
-const { store, route, router, snackbar } = vi.hoisted(() => ({
+const { store, route, router, snackbar, drafts } = vi.hoisted(() => ({
+  drafts: new Map<string, any>(),
   store: {} as Record<string, any>,
   route: { query: {} as Record<string, string> },
   router: { push: vi.fn() },
@@ -38,10 +39,14 @@ vi.mock('@cornflow-ui/core/composables/navigation/useExecutionLanding', () => ({
 }))
 vi.mock('@cornflow-ui/core/composables/create-execution/executionDraftStore', () => ({
   draftKey: (schema: string, user: string) => `${schema}:${user}`,
-  readExecutionDraft: async () => null,
-  writeExecutionDraft: async () => true,
-  deleteExecutionDraft: async () => true,
-  clearExecutionDrafts: async () => {},
+  readExecutionDraft: async (key: string) => drafts.get(key) ?? null,
+  writeExecutionDraft: async (key: string, draft: any) => {
+    // IndexedDB clones files as they are; jsdom's File does not survive structuredClone
+    drafts.set(key, { ...structuredClone({ ...draft, files: [] }), files: [...draft.files] })
+    return true
+  },
+  deleteExecutionDraft: async (key: string) => drafts.delete(key),
+  clearExecutionDrafts: async () => drafts.clear(),
 }))
 
 import CreateExecutionView from '@cornflow-ui/core/views/CreateExecutionView.vue'
@@ -181,8 +186,7 @@ const recordTable = () => wrapper.find('[data-testid^="parameter-"]')
 const cell = (rowId: number | string, column: string) =>
   wrapper.find(`tr[data-row-id="${rowId}"] td[data-column="${column}"]`)
 
-/** Opens the screen and drops a file with `data`; the review comes by itself. */
-async function review(data: Record<string, unknown> = rostering()) {
+async function openScreen() {
   wrapper = mount(CreateExecutionView, {
     attachTo: document.body,
     global: {
@@ -193,6 +197,11 @@ async function review(data: Record<string, unknown> = rostering()) {
     },
   })
   await flushPromises()
+}
+
+/** Opens the screen and drops a file with `data`; the review comes by itself. */
+async function review(data: Record<string, unknown> = rostering()) {
+  await openScreen()
   await find('data-step').trigger('drop', {
     dataTransfer: { files: [new File([JSON.stringify(data)], 'roster.json')] },
   })
@@ -224,6 +233,7 @@ describe('new execution, the review', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    drafts.clear()
     resetStore()
     route.query = {}
     warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -492,6 +502,138 @@ describe('new execution, the review', () => {
       await flushPromises()
       expect(settingInput('site').value).toBe('East')
       expect(find('setting-site-changed').text()).toContain('uploaded value: North')
+    })
+  })
+
+  describe('adding files after editing', () => {
+    const { shifts, ...withoutShifts } = rostering()
+    const file = (name: string, data: unknown) => new File([JSON.stringify(data)], name)
+    const shiftsFile = () => file('shifts.json', { shifts })
+    const add = (...files: File[]) =>
+      find('create-execution-view').trigger('drop', { dataTransfer: { files } })
+    const sizeIs = (tables: number) =>
+      until(() => expect(find('review-step-meta').text()).toContain(`${tables} tables`))
+
+    async function applyEdits() {
+      await find('review-pending-review').trigger('click')
+      await until(() => expect(find('pending-save').exists()).toBe(true))
+      await find('pending-save').trigger('click')
+      await until(() => expect(find('unapplied').text()).toBe('0'))
+    }
+
+    async function editedSetting() {
+      await open('parameters')
+      return settingInput('horizon').value
+    }
+
+    test.each([
+      ['waiting to be applied', false],
+      ['already applied', true],
+    ])('a file with another table keeps an edit that is %s', async (_state, applied) => {
+      await review(withoutShifts)
+      await open('parameters')
+      await setSetting('horizon', '6')
+      if (applied) await applyEdits()
+
+      await add(shiftsFile())
+      await sizeIs(6)
+
+      expect(await editedSetting()).toBe('6')
+      expect(find('setting-horizon-changed').text()).toContain('uploaded value: 4')
+      expect(snackbar).not.toHaveBeenCalled()
+    })
+
+    test('an edited table whose file changed takes the new file, and the planner is told', async () => {
+      await review()
+      await open('parameters')
+      await setSetting('horizon', '6')
+      await open('penalties')
+      await setSetting('penalty1', '99')
+
+      await add(file('roster.json', rostering({ parameters: { horizon: 8, min_rest: 11.5, site: 'North' } })))
+      await until(() => expect(snackbar).toHaveBeenCalledTimes(1))
+
+      expect(snackbar.mock.calls[0][0]).toContain('Parameters')
+      expect(snackbar.mock.calls[0][0]).not.toContain('Penalties')
+      expect(await editedSetting()).toBe('8')
+      await open('penalties')
+      expect(settingInput('penalty1').value).toBe('99')
+
+      // Said once: another file says nothing about them
+      await add(file('notes.json', { notes: 'nothing the tables know' }))
+      await until(() => expect(find('data-step-list').text()).toContain('notes.json'))
+      await find('create-execution-next').trigger('click')
+      await flushPromises()
+      expect(snackbar).toHaveBeenCalledTimes(1)
+    })
+
+    test('an edit made before leaving is kept too when the draft is resumed and a file is added', async () => {
+      await review(withoutShifts)
+      await open('parameters')
+      await setSetting('horizon', '6')
+      await until(() => expect([...drafts.values()][0]?.pendingChangesCount).toBe(1))
+      wrapper.unmount()
+      await openScreen()
+      await find('draft-banner-resume').trigger('click')
+      await until(() => expect(find('review-tables-list').exists()).toBe(true))
+
+      await add(shiftsFile())
+      await sizeIs(6)
+
+      expect(await editedSetting()).toBe('6')
+      expect(find('setting-horizon-changed').text()).toContain('uploaded value: 4')
+    })
+
+    test('an edit is still there after a file that needed a decision is taken out', async () => {
+      await review()
+      await open('parameters')
+      await setSetting('horizon', '6')
+
+      await add(new File(['{ broken'], 'broken.json'))
+      await until(() => expect(find('data-step-list').text()).toContain('broken.json'))
+      await find('data-step-list')
+        .findAll('button')
+        .find((button) => button.text() === 'Remove')!
+        .trigger('click')
+      await sizeIs(6)
+
+      expect(await editedSetting()).toBe('6')
+    })
+
+    test('a setting put back to what was uploaded stays so', async () => {
+      await review(withoutShifts)
+      await open('parameters')
+      await setSetting('horizon', '6')
+      await add(shiftsFile())
+      await sizeIs(6)
+      await open('parameters')
+      await find('setting-horizon-revert').trigger('click')
+      await flushPromises()
+
+      await add(file('more.json', { shifts: [{ id: 2, start: '10:00' }] }))
+      await until(() => expect(find('data-step-conflict').exists()).toBe(true))
+      await find('create-execution-next').trigger('click')
+      await until(() => expect(find('review-tables-list').isVisible()).toBe(true))
+
+      expect(await editedSetting()).toBe('4')
+    })
+
+    test('"Start over" forgets the edits: the same file comes back as it is', async () => {
+      await review()
+      await open('parameters')
+      await setSetting('horizon', '6')
+      await find('create-execution-change-files').trigger('click')
+      await find('create-execution-start-over').trigger('click')
+      const confirm = () =>
+        document.body.querySelector<HTMLElement>('[data-testid="create-execution-start-over-confirm"]')
+      await until(() => expect(confirm()).not.toBeNull())
+      confirm()!.click()
+      await until(() => expect(find('data-step-dropzone').exists()).toBe(true))
+
+      await find('data-step').trigger('drop', { dataTransfer: { files: [file('roster.json', rostering())] } })
+      await sizeIs(6)
+
+      expect(await editedSetting()).toBe('4')
     })
   })
 

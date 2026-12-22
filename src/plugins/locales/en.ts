@@ -197,6 +197,8 @@ export default {
       startOverMessage:
         'The files, the data read from them and the changes you made to it are removed. The name and the settings of the execution stay.',
       dropToAdd: 'Drop the files to add them',
+      editsLost:
+        'The files changed {tables}: your edits to that table are gone. | The files changed {tables}: your edits to those tables are gone.',
     },
     loadErrors: {
       general: 'Data',

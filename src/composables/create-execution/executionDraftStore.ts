@@ -7,6 +7,8 @@
  * site data) there is simply no draft.
  */
 
+import type { KeptEditsState } from '@cornflow-ui/core/composables/create-execution/keptEdits'
+
 const DB_NAME = 'cornflow-ui'
 const STORE = 'execution-drafts'
 const VERSION = 1
@@ -38,6 +40,8 @@ export interface ExecutionDraft {
   /** Unapplied table edits (`useTableChanges().snapshotState()`). */
   pendingChanges: unknown
   pendingChangesCount: number
+  /** The data as the files gave it and the edits made to it, so adding a file keeps them. */
+  keptEdits?: KeptEditsState
   /**
    * The ETL review not yet sent to the backend: the data the ETL returned (with its
    * `__metadata__`) and the origin switches as the user left them. Null without one.

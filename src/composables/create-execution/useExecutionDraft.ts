@@ -34,6 +34,7 @@ import {
 } from '@cornflow-ui/core/composables/useInstanceProcessing'
 import { useEtlFlowController } from '@cornflow-ui/core/composables/project-execution/useEtlFlowController'
 import { useTableChanges } from '@cornflow-ui/core/composables/useTableChanges'
+import { createKeptEdits } from '@cornflow-ui/core/composables/create-execution/keptEdits'
 import { getPremiumEtlBackend } from '@cornflow-ui/core/plugins/extensions'
 import { showSnackbar } from '@cornflow-ui/core/services/SnackbarService'
 import { pickLoadFilterValues } from '@cornflow-ui/core/utils/schemaUtils'
@@ -137,6 +138,20 @@ export function useExecutionDraft() {
   const instanceProcessing = useInstanceProcessing()
   const etlFlow = useEtlFlowController()
   const tableChanges = useTableChanges()
+  const keptEdits = createKeptEdits()
+  /** Edited tables whose files changed: they are now as the files say, without the edits. */
+  const lostEdits = ref<string[]>([])
+
+  /** The user was told about the lost edits. */
+  function acknowledgeLostEdits() {
+    keptEdits.forget(lostEdits.value)
+    lostEdits.value = []
+  }
+
+  function forgetEdits() {
+    keptEdits.clear()
+    lostEdits.value = []
+  }
 
   // ── State ──────────────────────────────────────────────────────────────────
 
@@ -666,6 +681,7 @@ export function useExecutionDraft() {
   async function load() {
     if (!canLoad.value) return
     clearReading()
+    forgetEdits()
     loadStatus.value = 'loading'
     loadWarning.value = null
     try {
@@ -705,10 +721,13 @@ export function useExecutionDraft() {
 
   /**
    * Matches what was read to the tables and, when nothing needs the planner, makes it the data.
-   * With `advance`, data that needs no look goes straight to the review.
+   * With `advance`, data that needs no look goes straight to the review. The edits made to the
+   * tables whose files did not change stay.
    */
   async function settleReading(advance: boolean) {
     const request = ++readRequest
+    collectEdits()
+    lostEdits.value = []
     const result = readData(
       sources.value,
       store.schemaConfig?.instanceSchema,
@@ -724,8 +743,25 @@ export function useExecutionDraft() {
     }
     loadStatus.value = 'loading'
     let loaded: ProcessingResult
+    let lost: string[] = []
+    let asLoaded: Record<string, any> = {}
     try {
-      loaded = await instanceProcessing.instanceFromData(result.data)
+      const fromFiles = JSON.stringify(result.data)
+      loaded = await instanceProcessing.instanceFromData(JSON.parse(fromFiles))
+      if (loaded.success && loaded.instance) {
+        asLoaded = JSON.parse(JSON.stringify(loaded.instance.data))
+        const merged = keptEdits.merge(result.data)
+        lost = merged.lost
+        if (merged.kept.length > 0) {
+          const edited = await instanceProcessing.instanceFromData({
+            ...JSON.parse(fromFiles),
+            ...Object.fromEntries(merged.kept.map((table) => [table, merged.data[table]])),
+          })
+          // Edits that break the schema cannot be reviewed there: the data stays as the files say
+          if (edited.success && edited.instance) loaded = edited
+          else lost = [...lost, ...merged.kept]
+        }
+      }
     } catch (error) {
       loaded = {
         success: false,
@@ -735,18 +771,30 @@ export function useExecutionDraft() {
       }
     }
     if (request !== readRequest) return
-    if (!loaded.success) dropData()
+    if (loaded.success) keptEdits.setLoaded(result.data, asLoaded)
+    else dropData()
+    lostEdits.value = lost
     onLoaded(loaded)
     step.value =
       isLoaded.value && advance && readingPassesByItself(reading.value) ? 'review' : 'data'
   }
 
+  /**
+   * While data loads its tables are not on screen, and the edits not applied yet are only known
+   * there: they are collected before the loading starts.
+   */
+  function collectEdits() {
+    if (loadStatus.value === 'loaded') keptEdits.collect(currentData())
+  }
+
   let readRequest = 0
   async function readNow() {
+    collectEdits()
     if (files.value.length === 0) {
       readRequest++
       clearReading()
       dropData()
+      forgetEdits()
       loadStatus.value = 'empty'
       loadedFileNames.value = []
       step.value = 'data'
@@ -778,6 +826,7 @@ export function useExecutionDraft() {
       sourceChoices.value = {}
       tableChoices.value = {}
       fromExecution.value = null
+      forgetEdits()
     } else if (picked.length > 0) {
       addFiles(picked)
     }
@@ -1206,6 +1255,7 @@ export function useExecutionDraft() {
     resetChecks()
     readRequest++
     clearReading()
+    forgetEdits()
     sourceChoices.value = {}
     tableChoices.value = {}
     step.value = 'data'
@@ -1257,6 +1307,7 @@ export function useExecutionDraft() {
       sourceChoices: { ...sourceChoices.value },
       tableChoices: { ...tableChoices.value },
       pendingChanges: tableChanges.snapshotState(),
+      keptEdits: keptEdits.snapshot(),
       pendingChangesCount: pendingChangesCount.value,
       etlReview:
         etlFlow.isActive.value && etlFlow.state.initialData
@@ -1308,6 +1359,7 @@ export function useExecutionDraft() {
       loadStatus.value = 'loaded'
       step.value = draft.step ?? 'data'
       tableChanges.restoreState(draft.pendingChanges as any)
+      keptEdits.restore(draft.keptEdits)
       if (draft.etlReview) {
         etlFlow.initializeFromEtlResponse(draft.etlReview.initialData)
         Object.assign(etlFlow.state.tableSwitches, draft.etlReview.tableSwitches)
@@ -1392,6 +1444,7 @@ export function useExecutionDraft() {
     warningCount,
     missing,
     canLaunch,
+    lostEdits,
     isLaunched,
     launchedExecution,
     launchedRunning,
@@ -1412,6 +1465,8 @@ export function useExecutionDraft() {
     registerPendingChangesApplier,
     registerPendingChangesPreview,
     applyPendingChanges,
+    loadedTable: keptEdits.loadedTable,
+    acknowledgeLostEdits,
     markEtlChanged,
     setParameter,
     setName,

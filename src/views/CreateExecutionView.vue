@@ -182,6 +182,7 @@ import {
 } from '@cornflow-ui/core/composables/create-execution/useExecutionDraft'
 import type { ExecutionDraft } from '@cornflow-ui/core/composables/create-execution/executionDraftStore'
 import { useExecutionLanding } from '@cornflow-ui/core/composables/navigation/useExecutionLanding'
+import { readableName } from '@cornflow-ui/core/utils/tablePresentation'
 import { showSnackbar } from '@cornflow-ui/core/services/SnackbarService'
 import { useGeneralStore } from '@cornflow-ui/core/stores/general'
 
@@ -192,7 +193,7 @@ const autosave = useDraftAutosave(draft)
 const store = useGeneralStore()
 const route = useRoute()
 const router = useRouter()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { openSelectedExecution } = useExecutionLanding()
 
 // ── Layout ───────────────────────────────────────────────────────────────────
@@ -280,6 +281,18 @@ watch(
     review.value?.focus()
     const { tables, rows } = draft.dataSize
     announcement.value = t('createExecution.steps.readAnnouncement', { tables, rows })
+  },
+)
+
+// Said when the review opens: until then the user can still choose the file the edits were made on
+watch(
+  [shownStep, () => draft.lostEdits],
+  ([step, lost]) => {
+    if (step !== 'review' || lost.length === 0) return
+    const properties = store.schemaConfig?.instanceSchema?.properties ?? {}
+    const tables = lost.map((key) => readableName(properties[key]?.title, key, locale.value)).join(', ')
+    showSnackbar(t('createExecution.files.editsLost', { tables }, lost.length), 'warning')
+    draft.acknowledgeLostEdits()
   },
 )
 

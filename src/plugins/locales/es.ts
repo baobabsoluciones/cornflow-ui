@@ -197,6 +197,8 @@ export default {
       startOverMessage:
         'Se quitan los archivos, los datos leídos de ellos y los cambios que hayas hecho. El nombre y los ajustes de la ejecución se mantienen.',
       dropToAdd: 'Suelta los archivos para añadirlos',
+      editsLost:
+        'Los archivos han cambiado {tables}: tus cambios en esa tabla se han perdido. | Los archivos han cambiado {tables}: tus cambios en esas tablas se han perdido.',
     },
     loadErrors: {
       general: 'Datos',

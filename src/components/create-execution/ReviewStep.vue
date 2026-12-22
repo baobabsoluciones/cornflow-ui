@@ -595,9 +595,20 @@ function onReveal(key: string) {
 /** The tables of one record as they were uploaded, to tell and undo what changed since. */
 const uploaded = shallowRef<Record<string, Record<string, unknown>>>({})
 
-/** New data came in: what it holds is "the uploaded value" from now on. */
-function rememberUploaded() {
-  const data = ((props.draft.execution.instance as any)?.data ?? {}) as Record<string, unknown>
+/**
+ * New data came in: what it holds is "the uploaded value" from now on. Data read again from the
+ * files can come with edits made before (`fromFiles`): for those tables it is what the files say.
+ */
+function rememberUploaded(fromFiles = false) {
+  const instanceData = ((props.draft.execution.instance as any)?.data ?? {}) as Record<string, unknown>
+  const data = fromFiles
+    ? Object.fromEntries(
+        Object.entries(instanceData).map(([key, value]) => [
+          key,
+          Array.isArray(value) ? value : (props.draft.loadedTable(key) ?? value),
+        ]),
+      )
+    : instanceData
   uploaded.value = Object.fromEntries(
     Object.entries(data)
       .filter(([, value]) => value && typeof value === 'object' && !Array.isArray(value))
@@ -611,7 +622,7 @@ function rememberUploaded() {
 watch(
   () => [props.draft.loadStatus, props.draft.reading, props.draft.fromExecution] as const,
   ([status]) => {
-    if (status === 'loaded') rememberUploaded()
+    if (status === 'loaded') rememberUploaded(true)
   },
   { immediate: true },
 )

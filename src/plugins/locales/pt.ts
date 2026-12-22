@@ -185,6 +185,8 @@ export default {
       startOverMessage:
         'Os ficheiros, os dados lidos e as alterações que fez são removidos. O nome e as definições da execução mantêm-se.',
       dropToAdd: 'Largue os ficheiros para os adicionar',
+      editsLost:
+        'Os ficheiros mudaram {tables}: as suas alterações a essa tabela perderam-se. | Os ficheiros mudaram {tables}: as suas alterações a essas tabelas perderam-se.',
     },
     loadErrors: {
       general: 'Dados',
