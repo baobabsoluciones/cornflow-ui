@@ -319,6 +319,23 @@ describe('useMasterTableMatch.detectMatches', () => {
     expect(m.matches.value[0].hasDifferences).toBe(false)
   })
 
+  test('leaves the instance rows writable when it snapshots a table the ETL loaded from the database', async () => {
+    store.rawConfigurations = { masterData: { table_a: masterCfg() } }
+    // Rows loaded from the database have no `id`: the review table assigns one to each row.
+    const row: Record<string, any> = { v: 'x' }
+
+    const m = useMasterTableMatch()
+    await m.detectMatches({ table_a: [row] }, { etlTablesFromDb: ['table_a'] })
+
+    expect(Object.isFrozen(row)).toBe(false)
+    expect(() => {
+      row.id = 'table_a_0'
+    }).not.toThrow()
+    const [baselineRow] = m.matches.value[0].masterData
+    expect(Object.isFrozen(baselineRow)).toBe(true)
+    expect(baselineRow).toEqual({ v: 'x' })
+  })
+
   test('compares the tables the ETL did not load from the database against the master table', async () => {
     store.rawConfigurations = {
       masterData: { table_a: masterCfg(), table_b: masterCfg({ title: 'B' }) },
@@ -436,6 +453,17 @@ describe('useMasterTableMatch.updateMatchAfterAction', () => {
     m.updateMatchAfterAction('table_a', 'replace_master')
     expect(m.matches.value[0].hasDifferences).toBe(false)
     expect(m.matches.value[0].masterData).toEqual(m.matches.value[0].instanceData)
+  })
+
+  test('replace_master leaves the instance rows writable when it refreshes the database snapshot', async () => {
+    store.rawConfigurations = { masterData: { table_a: masterCfg() } }
+    const row = { v: 'x' }
+    const m = useMasterTableMatch()
+    await m.detectMatches({ table_a: [row] }, { etlTablesFromDb: ['table_a'] })
+
+    m.updateMatchAfterAction('table_a', 'replace_master')
+
+    expect(Object.isFrozen(row)).toBe(false)
   })
 
   test('is a no-op for unknown table keys', async () => {

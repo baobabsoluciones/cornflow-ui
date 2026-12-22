@@ -88,21 +88,21 @@ export interface DetectMasterTableMatchesOptions {
 /**
  * Snapshot the rows used as the ETL master baseline. We freeze the array and
  * its rows so any accidental mutation from the compare UI fails loudly in dev
- * instead of silently corrupting the baseline. We deliberately do **not**
+ * instead of silently corrupting the baseline. Each row is a shallow copy:
+ * the incoming rows are the instance's own rows, which must stay writable
+ * (the review table assigns an `id` to rows that have none), and the copy
+ * keeps the baseline from following later edits. We deliberately do **not**
  * `structuredClone` the rows: at 500k+ rows a deep clone blocked the main
  * thread for seconds on every detection cycle. Consumers must treat the
  * returned rows as read-only.
  */
 function snapshotRowsForEtlMasterBaseline(rows: any[]): any[] {
-  const snapshot = Array.isArray(rows) ? rows.slice() : []
-  if (typeof Object.freeze === 'function') {
-    for (const row of snapshot) {
-      if (row && typeof row === 'object' && !Object.isFrozen(row)) {
-        Object.freeze(row)
-      }
-    }
-    Object.freeze(snapshot)
-  }
+  const snapshot = Array.isArray(rows)
+    ? rows.map((row) =>
+        row && typeof row === 'object' ? Object.freeze({ ...row }) : row,
+      )
+    : []
+  Object.freeze(snapshot)
   return snapshot
 }
 
