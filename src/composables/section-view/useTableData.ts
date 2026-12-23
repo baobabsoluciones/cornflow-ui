@@ -51,7 +51,12 @@ import {
 import { getAppParameters } from '@cornflow-ui/core/utils/appParameters'
 import { useFilePreProcessing } from '@cornflow-ui/core/composables/useFilePreProcessing'
 import { resolveTableColumnOrder } from '@cornflow-ui/core/utils/tableColumnOrder'
-import { cellText, columnsFromHeaders, sortRows } from '@cornflow-ui/core/utils/dataTable'
+import {
+  cellText,
+  columnsFromHeaders,
+  isEmptyValue,
+  sortRows,
+} from '@cornflow-ui/core/utils/dataTable'
 import type {
   DataFilter,
   DataRowState,
@@ -332,8 +337,38 @@ export function useTableData(
   const pollIdRef = ref(0)
   let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null
 
+  /**
+   * The tables of the execution on screen, by name. A join of its data reads the other tables of
+   * the same execution: those of the table's own part (instance or solution) win over the other.
+   */
+  const executionTables = computed<Record<string, any[]>>(() => {
+    const execution = shouldUseExecutionData.value ? generalStore.selectedExecution : null
+    if (!execution) return {}
+    const instance = (execution.experiment?.instance || execution.instance)?.data
+    const solution = (execution.experiment?.solution || execution.solution)?.data
+    const [own, other] = executionType.value === 'solution' ? [solution, instance] : [instance, solution]
+    const tables: Record<string, any[]> = {}
+    for (const data of [other, own]) {
+      if (!data || typeof data !== 'object') continue
+      for (const [name, rows] of Object.entries(data)) {
+        if (Array.isArray(rows)) tables[name] = rows
+      }
+    }
+    return tables
+  })
+
+  /** The referenced tables loaded so far, and in the data of an execution its own tables. */
+  const referencedTables = computed<Record<string, any[]>>(() =>
+    shouldUseExecutionData.value
+      ? { ...tableDataCache.value, ...executionTables.value }
+      : tableDataCache.value,
+  )
+
   // Function to load data from related tables (for foreign key selectors)
   const loadTableData = async (tableName: string): Promise<any[]> => {
+    const executionRows = executionTables.value[tableName]
+    if (executionRows) return executionRows
+
     const schema = generalStore.getSchemaName
     if (schema !== sharedTableDataCacheSchema) {
       invalidateAllTableDataCaches()
@@ -1504,6 +1539,41 @@ export function useTableData(
     },
   )
 
+  /**
+   * The data of an execution keeps the foreign key of a reference and its joined columns in the
+   * row: picking a value in the main selector of the reference sets the foreign key and the other
+   * joined columns to those of the row picked, and clearing it clears them.
+   */
+  const linkedChangesOf = (fieldKey: string, newValue: unknown): Record<string, unknown> => {
+    if (!shouldUseExecutionData.value) return {}
+    const properties = getListResponseRowProperties(tableConfig.value)?.properties
+    const prop = properties?.[fieldKey]
+    const fkField = prop?.isMainSelector ? prop.foreignKeyField : undefined
+    const fkProp = fkField ? properties?.[fkField] : undefined
+    const join = parseJoinFrom(prop?.joinFrom ?? '')
+    if (!properties || !fkField || !fkProp || !join) return {}
+
+    const joinedColumns: string[] = (fkProp.columnsToJoin ?? []).filter(
+      (key: string) => key !== fieldKey,
+    )
+    if (isEmptyValue(newValue) || displayValueMatchesValueNone(newValue, prop)) {
+      return Object.fromEntries([fkField, ...joinedColumns].map((key) => [key, null]))
+    }
+    const picked = (executionTables.value[join.table] ?? []).find(
+      (row) => cellText(row?.[join.field]) === cellText(newValue),
+    )
+    if (!picked) return {}
+
+    const changes: Record<string, unknown> = {
+      [fkField]: picked[getFkJoinKeyColumn(fkProp) ?? 'id'],
+    }
+    for (const key of joinedColumns) {
+      const columnJoin = parseJoinFrom(properties[key]?.joinFrom ?? '')
+      if (columnJoin && columnJoin.field in picked) changes[key] = picked[columnJoin.field]
+    }
+    return changes
+  }
+
   /** True when the table schema uses frontend join (columns_to_join + referenced master table). */
   const schemaHasColumnsToJoin = computed(() => {
     const properties = getListResponseRowProperties(tableConfig.value)?.properties
@@ -1569,11 +1639,13 @@ export function useTableData(
         }
       }
     },
+    // Immediate: the execution data is already loaded when the table mounts.
     // No `deep: true`: this flow replaces `executionTableData.items.value`
     // wholesale when the execution changes (see `useExecutionTableData`),
     // and row-level edits go through `useTableChanges` (a separate reactive
     // map). Deep-tracking 500k rows here would freeze the UI on every section
     // change.
+    { immediate: true },
   )
 
   // Full filtered set for execution data (search + filters applied, no windowing).
@@ -2225,10 +2297,14 @@ export function useTableData(
       const tableTitle = tableConfig.value?.title || rawKey
 
       tableChanges.setTableTitle(keyToUse, tableTitle)
+      const linked = linkedChangesOf(fieldKey, newValue)
       if (isTempId(rowId)) {
-        tableChanges.updateCreateField(keyToUse, cellText(rowId), fieldKey, newValue)
+        const values = { [fieldKey]: newValue, ...linked }
+        for (const [key, value] of Object.entries(values)) {
+          tableChanges.updateCreateField(keyToUse, cellText(rowId), key, value)
+        }
         items.value = items.value.map((item: any) =>
-          item.id === rowId ? { ...item, [fieldKey]: newValue } : item,
+          item.id === rowId ? { ...item, ...values } : item,
         )
         return
       }
@@ -2241,6 +2317,21 @@ export function useTableData(
         fieldTitle,
         tableTitle,
       )
+      if (Object.keys(linked).length === 0) return
+      const row = executionTableData.items.value.find(
+        (item: any) => String(item.id) === String(rowId),
+      )
+      for (const [key, value] of Object.entries(linked)) {
+        tableChanges.recordChange(
+          keyToUse,
+          rowId,
+          key,
+          tableChanges.getCurrentValue(keyToUse, rowId, key, row?.[key]),
+          value,
+          dynamicHeaders.value.find((h: any) => h.key === key)?.title || key,
+          tableTitle,
+        )
+      }
     },
     hasPendingChanges: computed(() => {
       const storageKey = normalizeTableKeyForStorage(tableKey.value)
@@ -2290,7 +2381,7 @@ export function useTableData(
     downloading,
     resetting,
     loadTableData,
-    tableData: tableDataCache,
+    tableData: referencedTables,
 
     // Filter functions
     apiDateRangeFilterConfigs,

@@ -25,6 +25,7 @@
         :props="{ execution }"
       />
       <CoreButton
+        v-if="canDelete"
         variant="icon"
         size="small"
         tone="danger"
@@ -155,6 +156,8 @@ const props = withDefaults(
     loading?: boolean
     downloading?: boolean
     deleting?: boolean
+    /** Offers deleting the execution. */
+    canDelete?: boolean
     /** Shows "Back to the list" (narrow screens, where the detail replaces the list). */
     showBack?: boolean
   }>(),
@@ -164,6 +167,7 @@ const props = withDefaults(
     loading: false,
     downloading: false,
     deleting: false,
+    canDelete: true,
     showBack: false,
   },
 )

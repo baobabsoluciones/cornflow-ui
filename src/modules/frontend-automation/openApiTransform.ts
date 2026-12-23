@@ -7,15 +7,15 @@
  * core's generic schema utilities don't carry feature-specific logic.
  *
  * Reuses generic helpers that stay in the core (`@cornflow-ui/core/utils/schemaUtils`):
- * `formatTitle`, `hasValidChoices`, `findFieldWithColumnsRef` (shared with the core's
- * master-data comparison/diff logic) and `resolveTitleWithLocale` (`@cornflow-ui/core/utils/i18nUtils`).
+ * `formatTitle`, `hasValidChoices`, `joinPropertiesOf` (shared with the instance and solution
+ * schemas of the DAGs) and `resolveTitleWithLocale` (`@cornflow-ui/core/utils/i18nUtils`).
  */
 import { resolveTitleWithLocale } from '@cornflow-ui/core/utils/i18nUtils'
 import { readDeclaredColumnOrder } from '@cornflow-ui/core/utils/tableColumnOrder'
 import {
   formatTitle,
   hasValidChoices,
-  findFieldWithColumnsRef,
+  joinPropertiesOf,
 } from '@cornflow-ui/core/utils/schemaUtils'
 
 /** Result of transforming OpenAPI automation schema: table config, sections and groups. */
@@ -466,18 +466,6 @@ export function convertDefinitionToSchema(
   const properties: any = {}
 
   Object.entries(rawProperties).forEach(([key, prop]: [string, any]) => {
-    const hasColumnsToJoin =
-      prop.columns_to_join && Array.isArray(prop.columns_to_join)
-    const hasJoinFrom = prop.join_from && typeof prop.join_from === 'string'
-    const isMainSelector =
-      hasJoinFrom && isMainSelectorField(key, prop, rawProperties)
-    const foreignKeyField = hasJoinFrom
-      ? findForeignKeyFieldForDependent(key, rawProperties)
-      : undefined
-    const foreignKeyJoinKey = foreignKeyField
-      ? rawProperties[foreignKeyField]?.join_key
-      : undefined
-
     const { type, format } = resolveFieldType(prop)
 
     properties[key] = {
@@ -488,24 +476,7 @@ export function convertDefinitionToSchema(
       ...(prop.pinsRow && { pinsRow: true }),
       required: requiredSet.has(key),
       ...(hasValidChoices(prop) && { choices: prop.choices }),
-      ...(hasColumnsToJoin && {
-        columnsToJoin: prop.columns_to_join,
-        isForeignKey: true,
-        hidden: true,
-        ...(typeof prop.join_key === 'string' && { joinKey: prop.join_key }),
-      }),
-      ...(hasJoinFrom && {
-        joinFrom: prop.join_from,
-        isDependentField: true,
-        isMainSelector,
-        foreignKeyField,
-        ...(typeof foreignKeyJoinKey === 'string' && { foreignKeyJoinKey }),
-        ...(prop.value_none &&
-          typeof prop.value_none === 'object' &&
-          prop.value_none.title != null && {
-            valueNone: { title: prop.value_none.title },
-          }),
-      }),
+      ...joinPropertiesOf(key, prop, rawProperties),
       _originalTitle: prop.title,
     }
   })
@@ -531,42 +502,3 @@ export function convertDefinitionToSchema(
   }
 }
 
-// ─── Foreign key / dependent field helpers ────────────────────────────────────
-
-/**
- * Find the FK field that includes `dependentFieldKey` in its `columns_to_join`
- * (raw OpenAPI format, used during schema conversion).
- */
-function findForeignKeyFieldForDependent(
-  dependentFieldKey: string,
-  properties: any,
-): string | null {
-  return findFieldWithColumnsRef(
-    dependentFieldKey,
-    properties,
-    'columns_to_join',
-  )
-}
-
-function isMainSelectorField(
-  fieldKey: string,
-  _fieldProp: any,
-  properties: any,
-): boolean {
-  const foreignKeyField = findForeignKeyFieldForDependent(fieldKey, properties)
-  if (!foreignKeyField) return false
-
-  const foreignKeyProp = properties[foreignKeyField]
-  const columnsToJoin = foreignKeyProp?.columns_to_join
-  if (!Array.isArray(columnsToJoin) || !columnsToJoin.includes(fieldKey)) {
-    return false
-  }
-
-  for (const columnKey of columnsToJoin) {
-    const columnProp = properties[columnKey]
-    if (!columnProp) continue
-    if (!columnProp.frontendReadOnly) return columnKey === fieldKey
-  }
-
-  return columnsToJoin[0] === fieldKey
-}

@@ -99,9 +99,13 @@ body {
   */
   --bottom-bar-height: 48px;
 
-  /* Layers of what opens over the page; above Vuetify's overlays while both live together. */
+  /*
+    Layers of what opens over the page; above Vuetify's overlays while both live together. A
+    popover, menu or hover card opened from inside a dialog goes over it, on --z-dialog-popover.
+  */
   --z-popover: 2500;
   --z-dialog: 2600;
+  --z-dialog-popover: 2650;
   --z-toast: 2700;
   --color-scrim: rgba(15, 23, 32, 0.5);
 

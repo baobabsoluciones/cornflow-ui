@@ -16,6 +16,7 @@ import { useI18n } from 'vue-i18n'
 import { useGeneralStore } from '@cornflow-ui/core/stores/general'
 import appConfig from '@/app/config'
 import { isViewAllowed } from '@/app/rolesConfig'
+import { useCanEditExecutions } from '@cornflow-ui/core/composables/useExecutionPermissions'
 import { getAppParameters } from '@cornflow-ui/core/utils/appParameters'
 import {
   getNavigationItemsFromConfig,
@@ -92,7 +93,10 @@ export function useDrawerSections() {
       : null,
   )
 
-  const canCreateExecution = computed(() => allowed('project-execution'))
+  const canEditExecutions = useCanEditExecutions()
+  const canCreateExecution = computed(
+    () => allowed('project-execution') && canEditExecutions.value,
+  )
 
   /** Entries contributed by premium modules (enterprise), e.g. the agent. */
   const premiumEntries = computed(() => getPremiumDrawerSections())

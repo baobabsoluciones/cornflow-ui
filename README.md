@@ -171,6 +171,29 @@ On a Cornflow server with the security hardening:
   administrator can reset a user's two-factor authentication, for a changed or lost phone. Both
   ask for a confirmation first.
 
+### What each role may do (`rolesConfig`)
+
+The app's `src/app/rolesConfig.ts` says, by role name, what each role may not do. A role it doesn't
+name, or a user without roles, has no restriction. The backend still decides what each role may
+call; this file hides what it would refuse.
+
+- `forbidden_views`: the views the role doesn't open (out of the menu and of the router), such as
+  `'project-execution'`. A user with several roles is kept out of a view when one of them forbids
+  it.
+- `defaultView`: where the role lands when the app's `defaultView` is forbidden to it.
+- `read_only_schemas`: the DAGs whose executions the role only reads, `'*'` for every DAG. On them
+  the user doesn't create executions, delete them, mark them as the current plan or edit their
+  data or their instance. A user with several roles edits a DAG when one of them does.
+  `useCanEditExecutions()` (`composables/useExecutionPermissions`) tells the app's own components
+  whether the user edits the executions of the active DAG.
+
+```ts
+const rolesConfig: Record<string, RolePermissions> = {
+  viewer: { read_only_schemas: ['*'] },
+  analyst: { read_only_schemas: ['dag_a'] },
+}
+```
+
 ## Help menu and guided tours
 
 The "?" button at the top right of every view opens the help menu: a tour of the app, the tour of
@@ -691,6 +714,45 @@ Example schema with a foreign key that holds a business key of the referenced ta
 ```
 
 Here `origin_building = "North"` sends the `building_code` of the "North" row, and a stored `origin_building_code = 19` shows the name of the building whose `building_code` is 19.
+
+#### Joins between the tables of an execution
+
+The instance and solution schemas of a DAG use the same three keys between their own tables. The
+`<table>` of `join_key` and `join_from` is the table's name in the schema:
+
+```json
+{
+  "rooms": {
+    "type": "array",
+    "items": {
+      "type": "object",
+      "properties": {
+        "room_code": { "type": "integer" },
+        "building_code": {
+          "type": "integer",
+          "join_key": "buildings.building_code",
+          "columns_to_join": ["building_name"]
+        },
+        "building_name": {
+          "type": "string",
+          "readOnly": true,
+          "join_from": "buildings.name"
+        }
+      }
+    }
+  }
+}
+```
+
+- The referenced rows are those of the table of that name in the same execution: in the part the
+  table belongs to (instance or solution) or, when it has no such table, in the other one. The
+  backend is not asked for them.
+- The foreign key is hidden; `building_name` shows the name of the building whose
+  `building_code` is the row's.
+- When the data of the execution can be edited (replanning or solution recalculation),
+  `building_name` is a selector with the names of `buildings`. The row keeps the foreign key and
+  the joined columns in the execution's data, so picking a building also sets `building_code`
+  and the other joined columns to those of the row picked; clearing it clears them.
 
 #### Implementation details
 
@@ -1930,7 +1992,8 @@ Tones (`neutral`, `primary`, `info`, `success`, `warning`, `danger`) have four t
 `core-tone--<tone>` (`tone.css`, imported by `main.css`) gives an element and what it holds the
 tone's colours as `--tone`, `--tone-soft`, `--tone-strong` and `--tone-border`; `CoreAlert`,
 `CoreBadge`, `CoreButton`, `CoreProgressBar` and `CoreTimeline` paint with them. Overlays sit
-above Vuetify's with `--z-popover`, `--z-dialog` and `--z-toast`.
+above Vuetify's with `--z-popover`, `--z-dialog` and `--z-toast`. A popover, menu or hover card
+opened from inside a `CoreDialog` goes over it, on `--z-dialog-popover` (`composables/overlayLayer.ts`).
 The execution tab bar at the foot of the window is `--bottom-bar-height` tall, as is the side
 menu's user row beside it; an app view that fills the window leaves it free:
 `height: calc(100vh - var(--bottom-bar-height))`.

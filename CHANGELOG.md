@@ -11,6 +11,10 @@
   - Guide for applications in `docs/dashboard-components.md`; every piece is in the catalog ("Charts and KPIs")
   *Contributors:* [@HelenaCA](#)  
 
+- **Joins between the tables of an execution**  
+  - The instance and solution schemas of a DAG take `join_key`, `columns_to_join` and `join_from` like the frontend-automation tables: the foreign key is hidden and its joined columns show the referenced row, read from the tables of the same execution (those of its own part first, instance or solution, then the other one). Editing the data of an execution, picking a value in the selector of a reference also sets its foreign key and its other joined columns
+  *Contributors:* [@HelenaCA](#)  
+
 ### Changed
 - **The charts follow the dark mode**  
   - `useChartTheme` reads the palette again when the app switches between light and dark, and lightens the series colours on the dark surfaces
@@ -19,6 +23,25 @@
 ### Fixed
 - **`apexcharts` and `vue3-apexcharts` are dependencies of core**  
   - The dashboard charts import them; they were installed only as dependencies of `mango-vue`
+  *Contributors:* [@HelenaCA](#)  
+
+## [4.3.10] - 21-12-2026
+
+### Added
+- **DAGs a role only reads**  
+  - `read_only_schemas` in `rolesConfig` lists the DAGs where a role only reads (`'*'` for every DAG). On them the role does not create executions (the menu entry is hidden and `/project-execution` resolves to not-found), does not delete them or set them as the current plan, and does not edit an execution's data or its input data. A user with several roles edits a DAG if any of them can. `useCanEditExecutions()` gives apps the same rule for their own actions
+  *Contributors:* [@HelenaCA](#)  
+
+### Fixed
+- **Permissions on a reload follow the active DAG**  
+  - The first navigation after a reload checks the views against the DAG the session keeps, not the default one
+  *Contributors:* [@HelenaCA](#)  
+
+## [4.3.9] - 18-12-2026
+
+### Fixed
+- **Popovers, menus and hover cards open over the dialog they are in**  
+  - A `CoreMultiSelect`, `CoreMenu`, `CorePopover` or `CoreHoverCard` inside a `CoreDialog` opened behind the dialog's overlay; it now opens on `--z-dialog-popover`, over the dialog and below the toasts. Outside a dialog they stay on `--z-popover`
   *Contributors:* [@HelenaCA](#)  
 
 ## [4.3.8] - 16-12-2026

@@ -42,6 +42,7 @@ import {
   normalizeMasterListToParameterRows,
   parameterRowsToParameterObject,
   transformJsonSchemaToAutomationFormat,
+  joinPropertiesOf,
   displayValueMatchesValueNone,
   resolveDisplayValuesToFkIds,
   getExecutionConfigFromSchemaConfig,
@@ -900,6 +901,87 @@ describe('transformJsonSchemaToAutomationFormat', () => {
     }
     const result = transformJsonSchemaToAutomationFormat(schema, null, 'solution')
     expect(Object.keys(result).sort()).toEqual(['explicitlyShown', 'shown'])
+  })
+  test('a foreign key to another table of the schema hides behind the columns it joins', () => {
+    const schema = {
+      properties: {
+        buildings: {
+          type: 'array',
+          items: {
+            properties: {
+              building_code: { type: 'integer' },
+              name: { type: 'string' },
+            },
+          },
+        },
+        rooms: {
+          type: 'array',
+          items: {
+            properties: {
+              room_code: { type: 'integer' },
+              building_code: {
+                type: 'integer',
+                join_key: 'buildings.building_code',
+                columns_to_join: ['building_name'],
+              },
+              building_name: {
+                type: 'string',
+                readOnly: true,
+                join_from: 'buildings.name',
+              },
+            },
+          },
+        },
+      },
+    }
+    const { properties } =
+      transformJsonSchemaToAutomationFormat(schema, null, 'solution').rooms.get_list
+        .response_schema.items
+    expect(properties.room_code).not.toHaveProperty('isForeignKey')
+    expect(properties.building_code).toMatchObject({
+      isForeignKey: true,
+      hidden: true,
+      columnsToJoin: ['building_name'],
+      joinKey: 'buildings.building_code',
+    })
+    expect(properties.building_name).toMatchObject({
+      joinFrom: 'buildings.name',
+      isDependentField: true,
+      isMainSelector: true,
+      foreignKeyField: 'building_code',
+      foreignKeyJoinKey: 'buildings.building_code',
+    })
+  })
+})
+
+describe('joinPropertiesOf', () => {
+  const properties = {
+    plant_code: {
+      type: 'string',
+      join_key: 'plants.code',
+      columns_to_join: ['plant_code_shown', 'plant_name'],
+    },
+    plant_code_shown: { type: 'string', join_from: 'plants.code', frontendReadOnly: true },
+    plant_name: {
+      type: 'string',
+      join_from: 'plants.name',
+      value_none: { title: { en: 'All', es: 'Todas' } },
+    },
+    quantity: { type: 'number' },
+  }
+
+  test('the selector of a foreign key is its first joined column that can be edited', () => {
+    expect(joinPropertiesOf('plant_name', properties.plant_name, properties)).toMatchObject({
+      isMainSelector: true,
+      valueNone: { title: { en: 'All', es: 'Todas' } },
+    })
+    expect(
+      joinPropertiesOf('plant_code_shown', properties.plant_code_shown, properties),
+    ).toMatchObject({ isDependentField: true, isMainSelector: false })
+  })
+
+  test('a column without a join has no join metadata', () => {
+    expect(joinPropertiesOf('quantity', properties.quantity, properties)).toEqual({})
   })
 })
 
