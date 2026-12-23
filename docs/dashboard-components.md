@@ -168,6 +168,10 @@ Values and deltas of the tiles come already formatted (`value: '96%'`). The char
 `formatter` for their axes, tooltips and legends; without one, they write numbers in the app's
 language with up to two decimals (`formatChartNumber`).
 
+A chart draws again, with its animation, only when what it shows changes. Props written inline,
+arrays or a `formatter` like the one above, give new objects on every render of the page with the
+same content: the chart stays as it is and only takes the new functions.
+
 ## Colours and dark mode
 
 The series take `--chart-color-1` to `--chart-color-6` from the application's variables, in
@@ -185,7 +189,8 @@ take `loading` too.
 ## A chart the pieces do not cover
 
 `CoreChart` draws any ApexCharts chart and keeps the functions of its options (formatters, events)
-when they change. Start its options from `useChartTheme`, so it shares the font, colours and
+when they change. It draws the chart again when the content of the options changes, a function
+counting by its code; the same content in new objects only hands the chart their functions. Start its options from `useChartTheme`, so it shares the font, colours and
 dark mode of the others:
 
 ```ts

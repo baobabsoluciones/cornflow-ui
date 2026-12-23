@@ -12,6 +12,7 @@
   <PopoverPortal>
     <PopoverContent
       class="core-popover-panel"
+      :class="{ 'is-over-dialog': overDialog }"
       :side="side"
       :align="align"
       :side-offset="6"
@@ -34,6 +35,7 @@
 <script setup lang="ts">
 import { PopoverContent, PopoverPortal } from 'reka-ui'
 import { useTour } from '@cornflow-ui/core/composables/onboarding/useTour'
+import { useOverDialog } from '@cornflow-ui/core/composables/overlayLayer'
 
 defineOptions({ name: 'CorePopoverPanel' })
 
@@ -48,6 +50,9 @@ withDefaults(
 )
 
 const { tour } = useTour()
+
+/** Opened from inside a dialog: it goes over it. */
+const overDialog = useOverDialog()
 
 /** Opened by a guided tour. */
 let forTour = false
@@ -87,5 +92,9 @@ function keepForTour(event: Event) {
   font-family: var(--font-sans);
   color: var(--color-text);
   outline: none;
+}
+
+.core-popover-panel.is-over-dialog {
+  z-index: var(--z-dialog-popover);
 }
 </style>

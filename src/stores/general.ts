@@ -72,6 +72,11 @@ import {
   resolveSchemaParameters,
   type SchemaOverrides,
 } from '@cornflow-ui/core/utils/schemaOverrides'
+import {
+  clearStoredActiveSchema,
+  readStoredActiveSchema,
+  storeActiveSchema,
+} from '@cornflow-ui/core/utils/activeSchemaStorage'
 
 export type HistoricalBannerMode =
   | 'idle'
@@ -126,33 +131,6 @@ function clearHistoricalPollTimer() {
   if (historicalPollTimer) {
     clearTimeout(historicalPollTimer)
     historicalPollTimer = null
-  }
-}
-
-/** sessionStorage key of the DAG the session works on (only with several DAGs). */
-const ACTIVE_SCHEMA_STORAGE_KEY = 'activeSchema'
-
-function readStoredActiveSchema(): string | null {
-  try {
-    return sessionStorage.getItem(ACTIVE_SCHEMA_STORAGE_KEY)
-  } catch {
-    return null
-  }
-}
-
-function storeActiveSchema(schema: string): void {
-  try {
-    sessionStorage.setItem(ACTIVE_SCHEMA_STORAGE_KEY, schema)
-  } catch {
-    /* storage unavailable: the choice lasts until the page is reloaded */
-  }
-}
-
-function clearStoredActiveSchema(): void {
-  try {
-    sessionStorage.removeItem(ACTIVE_SCHEMA_STORAGE_KEY)
-  } catch {
-    /* storage unavailable: nothing was kept */
   }
 }
 

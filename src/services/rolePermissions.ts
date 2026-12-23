@@ -21,6 +21,11 @@ export interface RolePermissions {
    * Uses the same path-segment format as the app config (e.g. 'configuration').
    */
   defaultView?: string
+  /**
+   * DAGs (schema names) this role only reads: it doesn't create, edit or delete their executions.
+   * `'*'` stands for every DAG.
+   */
+  read_only_schemas?: string[]
 }
 
 /** Map of role name → forbidden views & endpoints (project-provided data). */
@@ -95,5 +100,25 @@ export function isEndpointAllowed(
     if (!(name in config)) return true
     const forbidden = config[name]?.forbidden_endpoints ?? []
     return !forbidden.some((pattern) => matchesEndpointPattern(pattern, key))
+  })
+}
+
+/**
+ * Returns true if the user may create, edit and delete the executions of the DAG `schema`, given
+ * the project's role `config` (`read_only_schemas`).
+ *
+ * Multi-role permissive union: one role that doesn't make the DAG read-only is enough; unconfigured
+ * roles add no restrictions; no roles → always allowed.
+ */
+export function canEditSchema(
+  roleNames: string[] | string | undefined,
+  schema: string,
+  config: RolesConfig,
+): boolean {
+  const names = normaliseRoleNames(roleNames)
+  if (names.length === 0) return true
+  return names.some((name) => {
+    const readOnly = config[name]?.read_only_schemas ?? []
+    return !readOnly.includes('*') && !readOnly.includes(schema)
   })
 }
