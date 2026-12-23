@@ -1932,6 +1932,24 @@ take their look from the tokens, with the styles inside each component.
 | `table/CoreSearchInput`, `filters/*` | The search box and the filter chips |
 | `CoreTitleView` | The title of a view, with an `actions` slot |
 
+### Dashboard components
+
+The pieces a dashboard page is built from take the page's numbers (series, categories,
+thresholds) rather than chart options, and follow the app's colours and the dark mode:
+
+| Component | What it is |
+| --- | --- |
+| `CoreKpiRow`, `CoreKpiTile` | Headline figures with their delta against a comparison, their trend and a sparkline |
+| `CoreStat`, `CoreStatusBanner` | A figure and its label; the verdict of the page with its figures |
+| `CoreBarChart`, `CoreLineChart` | Columns and lines, with reference lines, bands, markers and a dashed comparison series |
+| `CoreDonut`, `CoreShareBar`, `CoreGauge` | A whole split into parts; one figure against its range |
+| `CoreHeatmap`, `CoreFigureGrid` | Values by row and column, shaded or as figures |
+| `CoreSparkline`, `CoreChartLegend` | A small trend line; a legend shared by several charts |
+| `CoreCard` | The block around a chart, with its loading, error and empty states |
+| `CoreChart`, `useChartTheme` | Any other ApexCharts chart, in the same colours |
+
+How to use them in a page: [docs/dashboard-components.md](docs/dashboard-components.md).
+
 ### Data tables
 
 Every table of data (master data, the input data and results of an execution, the review of a new
