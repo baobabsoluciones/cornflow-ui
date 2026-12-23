@@ -135,6 +135,7 @@ export default {
 
         const instance = await this.generalStore.getInstanceDataChecksById(
           result.id,
+          result.schema,
           this.newExecution.config,
         )
         if (instance) {

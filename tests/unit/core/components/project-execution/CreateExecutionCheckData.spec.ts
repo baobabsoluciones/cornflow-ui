@@ -237,7 +237,7 @@ describe('CreateExecutionCheckData', () => {
 
   describe('createInstance Method - Success Flow', () => {
     test('successfully creates instance and runs data checks', async () => {
-      const mockInstanceResult = { id: 'instance-123' }
+      const mockInstanceResult = { id: 'instance-123', schema: 'dag_a' }
       const mockCheckedInstance = { id: 'instance-123', status: 'checked' }
 
       mockGeneralStore.createInstance.mockResolvedValueOnce(mockInstanceResult)
@@ -252,10 +252,11 @@ describe('CreateExecutionCheckData', () => {
       expect(mockGeneralStore.createInstance).toHaveBeenCalledWith(
         wrapper.props('newExecution'),
       )
-      // The execution config goes with the data-check request so the checks run under
-      // the same parameters as the solve will.
+      // The data-check request carries the DAG of the instance just created, and the
+      // execution config so the checks run under the same parameters as the solve will.
       expect(mockGeneralStore.getInstanceDataChecksById).toHaveBeenCalledWith(
         'instance-123',
+        'dag_a',
         { horizon_days: 3 },
       )
       expect(wrapper.vm.checksFinished).toBe(true)
