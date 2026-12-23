@@ -17,6 +17,7 @@
     <HoverCardPortal>
       <HoverCardContent
         class="core-hover-card"
+        :class="{ 'is-over-dialog': overDialog }"
         :side="side"
         :align="align"
         :side-offset="12"
@@ -36,6 +37,7 @@ import {
   HoverCardRoot,
   HoverCardTrigger,
 } from 'reka-ui'
+import { useOverDialog } from '@cornflow-ui/core/composables/overlayLayer'
 
 defineOptions({ name: 'CoreHoverCard' })
 
@@ -58,6 +60,9 @@ withDefaults(
     disabled: false,
   },
 )
+
+/** Opened from inside a dialog: it goes over it. */
+const overDialog = useOverDialog()
 </script>
 
 <!--
@@ -79,5 +84,9 @@ withDefaults(
   box-shadow: var(--shadow-xl);
   font-family: var(--font-sans);
   pointer-events: none;
+}
+
+.core-hover-card.is-over-dialog {
+  z-index: var(--z-dialog-popover);
 }
 </style>

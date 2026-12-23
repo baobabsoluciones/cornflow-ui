@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, test, expect, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { h } from 'vue'
 import { createI18n } from 'vue-i18n'
 import CoreAlert from '@cornflow-ui/core/components/core/CoreAlert.vue'
 import CoreBadge from '@cornflow-ui/core/components/core/CoreBadge.vue'
@@ -409,6 +410,48 @@ describe('CoreDialog', () => {
       )
     await flushPromises()
     expect(persistent.emitted('update:modelValue')).toBeUndefined()
+  })
+})
+
+describe('Floating panels', () => {
+  const options = [
+    { value: 1, label: 'Item 1' },
+    { value: 2, label: 'Item 2' },
+  ]
+
+  /** Opens a multi-select's list, inside a dialog or on its own. */
+  async function openPanel(inDialog: boolean) {
+    const select = () => h(CoreMultiSelect, { options })
+    const wrapper = inDialog
+      ? mount(CoreDialog, {
+          props: { modelValue: true, title: 'Pick' },
+          slots: { default: select },
+          global: { plugins: [i18n] },
+          attachTo: document.body,
+        })
+      : mount(CoreMultiSelect, { props: { options }, attachTo: document.body })
+    await flushPromises()
+    await wrapper.findComponent(CoreMultiSelect).find('button').trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+
+  test('one opened from inside a dialog goes over it', async () => {
+    const wrapper = await openPanel(true)
+
+    const panel = document.body.querySelector('.core-popover-panel')!
+    expect(panel.textContent).toContain('Item 1')
+    expect(panel.classList).toContain('is-over-dialog')
+    wrapper.unmount()
+  })
+
+  test('one opened outside a dialog stays on the popover layer', async () => {
+    const wrapper = await openPanel(false)
+
+    const panel = document.body.querySelector('.core-popover-panel')!
+    expect(panel.textContent).toContain('Item 1')
+    expect(panel.classList).not.toContain('is-over-dialog')
+    wrapper.unmount()
   })
 })
 

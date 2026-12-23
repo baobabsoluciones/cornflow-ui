@@ -127,6 +127,10 @@ const rows = computed(() => filterRows(allRows.value))
   when it has an `accessor`; its `allValue` leaves every row.
 - With `syncWithUrl`, the filters that differ from their defaults are query parameters of the
   page, so a filtered view can be reloaded or shared; `syncWithUrl: 'f_'` puts them under `f_<key>`.
+- Until the user changes a filter, the filters follow the URL the page was opened with and the
+  `defaults`, read again when the fields or the defaults change. Options that come from the API
+  after the page opens still take the values in the URL, and the URL only changes when the user
+  changes a filter.
 - A page that filters on the server reads `filters` and asks its backend; the bar is the same.
 
 ## Maps
@@ -253,6 +257,10 @@ Values and deltas of the tiles come already formatted (`value: '96%'`). The char
 `formatter` for their axes, tooltips and legends; without one, they write numbers in the app's
 language with up to two decimals (`formatChartNumber`).
 
+A chart draws again, with its animation, only when what it shows changes. Props written inline,
+arrays or a `formatter` like the one above, give new objects on every render of the page with the
+same content: the chart stays as it is and only takes the new functions.
+
 ## Colours and dark mode
 
 The series take `--chart-color-1` to `--chart-color-6` from the application's variables, in
@@ -270,7 +278,8 @@ take `loading` too.
 ## A chart the pieces do not cover
 
 `CoreChart` draws any ApexCharts chart and keeps the functions of its options (formatters, events)
-when they change. Start its options from `useChartTheme`, so it shares the font, colours and
+when they change. It draws the chart again when the content of the options changes, a function
+counting by its code; the same content in new objects only hands the chart their functions. Start its options from `useChartTheme`, so it shares the font, colours and
 dark mode of the others:
 
 ```ts

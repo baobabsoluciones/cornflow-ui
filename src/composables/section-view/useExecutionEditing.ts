@@ -7,7 +7,8 @@
  *   (`RecalculationController.replanExecutionEdits`). Saving hands the edits over to it.
  * - `recalculation`: `enableSolutionRecalculation` of the app config. Saving relaunches the edits
  *   as a new execution with its KPIs recalculated (`runSolutionRecalculation`).
- * - `null`: the tables of an execution are read-only.
+ * - `null`: the tables of an execution are read-only. They are on the DAGs the user's roles only
+ *   read (`read_only_schemas` of `rolesConfig`).
  *
  * A DAG with the block always replans, whatever `enableSolutionRecalculation` says.
  */
@@ -15,6 +16,7 @@ import { computed, type ComputedRef } from 'vue'
 import { useGeneralStore } from '@cornflow-ui/core/stores/general'
 import { useRecalculationController } from '@cornflow-ui/core/composables/section-view/useRecalculationController'
 import { getAppParameters } from '@cornflow-ui/core/utils/appParameters'
+import { useCanEditExecutions } from '@cornflow-ui/core/composables/useExecutionPermissions'
 import {
   replanningSettingsOf,
   type ReplanningSettings,
@@ -48,12 +50,15 @@ export function useExecutionEditing(
   const replanning = computed(() =>
     replanningSettingsOf(general.frontendConfig, general.getSchemaName),
   )
+  const canEdit = useCanEditExecutions()
   const mode = computed(() =>
-    executionEditingModeOf({
-      replanning: replanning.value,
-      canReplan: typeof controller.replanExecutionEdits === 'function',
-      solutionRecalculation: getAppParameters()?.enableSolutionRecalculation === true,
-    }),
+    canEdit.value
+      ? executionEditingModeOf({
+          replanning: replanning.value,
+          canReplan: typeof controller.replanExecutionEdits === 'function',
+          solutionRecalculation: getAppParameters()?.enableSolutionRecalculation === true,
+        })
+      : null,
   )
   return { mode, replanning }
 }
