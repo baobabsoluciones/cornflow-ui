@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [4.3.11] - 23-12-2026
 
 ### Added
 - **Charts and KPI components for dashboards**  
@@ -44,6 +44,12 @@
 - **`apexcharts` and `vue3-apexcharts` are dependencies of core**  
   - The dashboard charts import them; they were installed only as dependencies of `mango-vue`
   *Contributors:* [@HelenaCA](#)  
+
+- **Master table comparison of the tables the ETL loads from the database**  
+  - The tables listed in `__metadata__.tables_from_db` of the ETL response are compared against the rows the ETL returned, not against the full master table, whatever `etl.enableEtlMetadataAndReview` says. Rows the ETL leaves out on purpose (e.g. filtered by date) no longer show up as differences; the flag only adds the review switches and the `POST /etl/update/` call
+  - The baseline keeps a copy of each row, so the review table can still give an `id` to rows without one, and later edits show up as differences
+  - A saved draft keeps those tables as the ETL returned them, so a resumed draft still compares against them. After `POST /etl/update/`, a response with `tables_from_db` takes a new baseline from its own rows; one without it keeps the baseline of the load
+  *Contributors:* [@HelenaCA](#), [@david-hidalgo-baobab](#)  
 
 ## [4.3.10] - 21-12-2026
 
