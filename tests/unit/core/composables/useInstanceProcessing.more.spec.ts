@@ -359,6 +359,31 @@ describe('useInstanceProcessing - processFiles (ETL backend)', () => {
     expect(result.rawData).toBeUndefined()
   })
 
+  test('reports the tables the ETL loaded from the database when review disabled', async () => {
+    etlStore()
+    mockUseEtlBackend.mockResolvedValue({
+      __metadata__: { tables_from_db: ['table_a', 3, null] },
+      table_a: [],
+    })
+
+    const { processFiles } = useInstanceProcessing()
+    const result = await processFiles([makeFile('a.xlsx')])
+
+    expect(result.success).toBe(true)
+    expect(result.etlTablesFromDb).toEqual(['table_a'])
+  })
+
+  test('reports no tables from the database when the ETL response has no metadata', async () => {
+    etlStore()
+    mockUseEtlBackend.mockResolvedValue({ table_a: [] })
+
+    const { processFiles } = useInstanceProcessing()
+    const result = await processFiles([makeFile('a.xlsx')])
+
+    expect(result.success).toBe(true)
+    expect(result.etlTablesFromDb).toEqual([])
+  })
+
   test('surfaces a warning from the ETL envelope', async () => {
     etlStore()
     mockUseEtlBackend.mockResolvedValue({
@@ -426,6 +451,20 @@ describe('useInstanceProcessing - processFromDb', () => {
     await processFromDb({ plant: 4, covers: [1, 2] })
 
     expect(mockUseEtlBackendFromDb).toHaveBeenCalledWith({ plant: 4, covers: [1, 2] })
+  })
+
+  test('reports the tables loaded from the database', async () => {
+    mockUseEtlBackendFromDb.mockResolvedValue({
+      __metadata__: { tables_from_db: ['table_a'] },
+      table_a: [{ id: 1 }],
+    })
+
+    const { processFromDb } = useInstanceProcessing()
+    const result = await processFromDb()
+
+    expect(result.success).toBe(true)
+    expect(result.etlTablesFromDb).toEqual(['table_a'])
+    expect((result.instance as any).data).toEqual({ table_a: [{ id: 1 }] })
   })
 
   test('exposes rawData when review enabled and __metadata__ present', async () => {

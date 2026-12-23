@@ -64,3 +64,16 @@ export interface EtlUnwrapResult {
     return null
   }
   
+
+  /**
+   * Table names in `__metadata__.tables_from_db` of ETL instance data (from `POST /etl/` or
+   * `POST /etl/update/`), or `null` when the data carries no such list.
+   */
+  export function tablesFromDbOf(
+    data: Record<string, any> | null | undefined,
+  ): string[] | null {
+    const tables = data?.__metadata__?.tables_from_db
+    return Array.isArray(tables)
+      ? tables.filter((name: unknown): name is string => typeof name === 'string')
+      : null
+  }

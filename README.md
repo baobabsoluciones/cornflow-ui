@@ -643,6 +643,21 @@ Examples of matched table names:
 
 What is done here stays as pending changes of the table, reviewed and applied like any other edit.
 
+#### Tables loaded from the database by the ETL
+
+When the data is loaded through the ETL backend (`etl.useEtlBackend`), its response may carry
+`__metadata__.tables_from_db` with the names of the tables it read from the database. The ETL
+often filters those tables (for example by date), so comparing them with the full master table
+would flag rows that were left out on purpose. For those tables the comparison baseline is the set
+of rows the ETL returned: they start as identical, and only the edits made in the review show up
+as differences. Loading the data again takes a new baseline; a saved draft keeps it, so a resumed
+draft still shows the edits saved before as differences. After `POST /etl/update/`, a response that
+carries `__metadata__.tables_from_db` takes a new baseline from its own rows; one without it keeps the
+baseline of the load.
+
+This needs no configuration and does not depend on `etl.enableEtlMetadataAndReview`, which only
+adds the origin switches and the `POST /etl/update/` call.
+
 #### Configuration
 
 Enable or disable the feature in `src/app/config.ts`:

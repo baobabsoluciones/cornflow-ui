@@ -559,6 +559,78 @@ describe('useExecutionDraft', () => {
     expect(processing.processFiles).toHaveBeenCalledWith([expect.any(File)], { full: false })
   })
 
+  test('a load keeps the tables the ETL read from the database and their rows, with or without an ETL review', async () => {
+    const loaded = { lines: [{ id: 'r1', cap: 1 }], parameters: { start: '2026-10-26' } }
+    processing.processFiles.mockResolvedValueOnce({ ...loadedOk(loaded), etlTablesFromDb: ['lines'] })
+    const draft = setup()
+    draft.addFiles([file('a.xlsx')])
+    await draft.load()
+    expect(draft.etlReviewFlow).toBeNull()
+    expect(draft.etlTablesFromDb).toEqual(['lines'])
+    expect(draft.etlTablesAsLoaded).toEqual({ lines: [{ id: 'r1', cap: 1 }] })
+
+    // The rows as loaded are a copy: an edit of the instance does not reach them.
+    draft.execution.instance.data.lines[0].cap = 9
+    expect(draft.etlTablesAsLoaded).toEqual({ lines: [{ id: 'r1', cap: 1 }] })
+
+    processing.processFiles.mockResolvedValueOnce(loadedOk({ lines: [] }))
+    await draft.load()
+    expect(draft.etlTablesFromDb).toEqual([])
+    expect(draft.etlTablesAsLoaded).toEqual({})
+
+    processing.processFiles.mockResolvedValueOnce({ ...loadedOk(loaded), etlTablesFromDb: ['lines'] })
+    await draft.load()
+    draft.reset()
+    expect(draft.etlTablesFromDb).toEqual([])
+    expect(draft.etlTablesAsLoaded).toEqual({})
+  })
+
+  test('an ETL update that does not report its tables keeps those of the load', async () => {
+    extensions.etlFlow = fakeEtlFlow()
+    processing.processFiles.mockResolvedValue({
+      ...etlLoaded(),
+      instance: new FakeInstance(null, { lines: [{ id: 'r1' }] }),
+      etlTablesFromDb: ['lines'],
+    })
+    store.getInstanceDataChecksById.mockResolvedValue(new FakeInstance('i1', { lines: [], synced: true }))
+    const draft = setup()
+    draft.addFiles([file('a.xlsx')])
+    await draft.load()
+    const tablesOfLoad = draft.etlTablesFromDb
+
+    await draft.runChecks()
+    expect(extensions.etlFlow.submitUpdate).toHaveBeenCalled()
+    expect(draft.etlTablesFromDb).toBe(tablesOfLoad)
+    expect(draft.etlTablesAsLoaded).toEqual({ lines: [{ id: 'r1' }] })
+  })
+
+  test('an ETL update that reports its tables takes them, with its rows, and leaves its metadata out of the data', async () => {
+    extensions.etlFlow = fakeEtlFlow()
+    extensions.etlFlow.submitUpdate.mockResolvedValueOnce({
+      data: { lines: [{ id: 'r2' }], __metadata__: { tables_from_db: ['lines'] } },
+      warning: null,
+    })
+    processing.processFiles.mockResolvedValue({
+      ...etlLoaded(),
+      instance: new FakeInstance(null, { lines: [{ id: 'r1' }] }),
+      etlTablesFromDb: ['lines'],
+    })
+    store.getInstanceDataChecksById.mockResolvedValue(new FakeInstance('i1', { lines: [{ id: 'r2' }] }))
+    const draft = setup()
+    draft.addFiles([file('a.xlsx')])
+    await draft.load()
+    const tablesOfLoad = draft.etlTablesFromDb
+
+    await draft.runChecks()
+    expect(store.createInstance).toHaveBeenCalledWith(
+      expect.objectContaining({ instance: expect.objectContaining({ data: { lines: [{ id: 'r2' }] } }) }),
+    )
+    // A new array: the review takes a new baseline from the rows of the update.
+    expect(draft.etlTablesFromDb).toEqual(['lines'])
+    expect(draft.etlTablesFromDb).not.toBe(tablesOfLoad)
+    expect(draft.etlTablesAsLoaded).toEqual({ lines: [{ id: 'r2' }] })
+  })
+
   test('the ETL review is sent to the backend before the checks, and its result is what runs', async () => {
     extensions.etlFlow = fakeEtlFlow()
     processing.processFiles.mockResolvedValue(etlLoaded())
@@ -895,6 +967,27 @@ describe('useExecutionDraft', () => {
       expect(draft.filesChanged).toBe(false)
       expect(draft.etlNeedsSync).toBe(false)
       expect(await draft.readDraft()).toBeNull()
+    })
+
+    test('a draft puts back the tables the ETL read from the database, with their rows as loaded', async () => {
+      processing.processFiles.mockResolvedValue({
+        ...loadedOk({ lines: [{ id: 'r1', cap: 1 }] }),
+        etlTablesFromDb: ['lines'],
+      })
+      let draft = setup()
+      draft.addFiles([file('plan.json')])
+      await draft.load()
+      // An edit saved in the review replaces the instance before the draft is saved.
+      draft.setInstance(new FakeInstance(null, { lines: [{ id: 'r1', cap: 5 }] }))
+      await draft.saveDraft()
+
+      draft = setup()
+      expect(draft.etlTablesFromDb).toEqual([])
+      await draft.resumeDraft((await draft.readDraft())!)
+
+      expect(draft.execution.instance.data).toEqual({ lines: [{ id: 'r1', cap: 5 }] })
+      expect(draft.etlTablesFromDb).toEqual(['lines'])
+      expect(draft.etlTablesAsLoaded).toEqual({ lines: [{ id: 'r1', cap: 1 }] })
     })
 
     test('a draft puts back the load filters and the ones the data was brought with', async () => {
