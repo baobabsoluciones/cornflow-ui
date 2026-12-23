@@ -1961,7 +1961,8 @@ mode:
 | `CoreDonut`, `CoreShareBar`, `CoreGauge` | A whole split into parts; one figure against its range |
 | `CoreHeatmap`, `CoreFigureGrid` | Values by row and column, shaded or as figures |
 | `CoreSparkline`, `CoreChartLegend` | A small trend line; a legend shared by several charts |
-| `CoreMap` | Places and routes on a map, one of them picked, with its detail |
+| `CoreMap` | A map of layers, one item picked with its detail, base maps, full screen and an area to filter by |
+| `CoreMapPoints`, `CoreMapRoutes`, `CoreMapAreas`, `CoreMapHeat` | Its layers: pins and clusters, routes with direction and progress, areas coloured by a figure, heat |
 | `CoreCalendar` | Events by month or by week |
 | `CoreGantt` | Rows on a timeline with their bars, progress, inner parts, markers and the line of now |
 | `CoreDatePicker`, `CoreCalendarMonth` | A field to pick a day or a period; the month calendar it opens |

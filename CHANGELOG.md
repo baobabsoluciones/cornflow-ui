@@ -18,6 +18,13 @@
   - `useDashboardFilters`: keeps the filters' values, filters rows held in the browser and can keep the filters in the URL
   *Contributors:* [@HelenaCA](#)  
 
+- **Map layers**  
+  - `CoreMap` holds layers drawn from the bottom up: `CoreMapAreas` (polygons, circles and GeoJSON regions coloured on a value scale), `CoreMapHeat`, `CoreMapRoutes` (direction arrows, flowing dashes, progress with the vehicle) and `CoreMapPoints` (pins with icons, written labels, clusters); `points` and `routes` stay as its simple form
+  - Its own tools: zoom, show everything, full screen, a layer switch with base maps (`CORE_MAP_TILES`) and an area picked with a rectangle (`select-area`)
+  - A layer with a `name` picks its items as `{ layer, id }`, and `select-area` gives the layer of each item inside (`items`), so layers whose ids repeat stay apart
+  - The legend holds the colour scales of the layers; `useMapLayer` and `useCoreMap` let an application write a layer of its own
+  *Contributors:* [@HelenaCA](#)  
+
 - **Calendar, date picker and Gantt**  
   - `CoreDatePicker`: a field that opens a month calendar to pick a day or a period, with presets, days left out and marks; `CoreCalendarMonth` is that calendar on its own
   - `CoreCalendar`: events by month or by week; whole days as bars across their days, the rest at their time, "+n more" that opens the week

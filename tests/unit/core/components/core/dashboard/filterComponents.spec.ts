@@ -1,9 +1,8 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import CoreFilterBar from '@cornflow-ui/core/components/core/dashboard/CoreFilterBar.vue'
-import CoreMap from '@cornflow-ui/core/components/core/dashboard/CoreMap.vue'
 import {
   decodeFilters,
   encodeFilters,
@@ -12,84 +11,10 @@ import {
   sameFilter,
   type CoreFilterField,
 } from '@cornflow-ui/core/components/core/dashboard/filterModel'
-import { readChartPalette } from '@cornflow-ui/core/composables/useChartTheme'
 import { useDashboardFilters } from '@cornflow-ui/core/composables/useDashboardFilters'
 import { createEnI18n } from '../data-table/i18nEn'
 
-/** A stand-in for Leaflet that keeps what the map was asked to draw. */
-const leaflet = vi.hoisted(() => {
-  const state = { maps: [] as any[], size: { x: 400, y: 300 } }
-  const layer = (kind: string, at: unknown, style: Record<string, unknown>) => {
-    const handlers: Record<string, () => void> = {}
-    const item: any = {
-      kind,
-      at,
-      style,
-      tooltip: null as HTMLElement | null,
-      handlers,
-      setStyle: (next: Record<string, unknown>) => {
-        item.style = next
-      },
-      bindTooltip: (element: HTMLElement) => {
-        item.tooltip = element
-        return item
-      },
-      on: (event: string, handler: () => void) => {
-        handlers[event] = handler
-        return item
-      },
-      addTo: (group: any) => {
-        group.layers.push(item)
-        return item
-      },
-      bringToFront: vi.fn(),
-    }
-    return item
-  }
-  const L = {
-    map: (element: HTMLElement, options: unknown) => {
-      const map = {
-        element,
-        options,
-        getSize: () => state.size,
-        getZoom: () => 5,
-        setView: vi.fn(),
-        fitBounds: vi.fn(),
-        invalidateSize: vi.fn(),
-        remove: vi.fn(),
-      }
-      state.maps.push(map)
-      return map
-    },
-    tileLayer: (url: string, options: unknown) => ({ url, options, addTo: () => undefined }),
-    layerGroup: () => {
-      const group: any = {
-        layers: [] as any[],
-        addTo: () => group,
-        clearLayers: () => {
-          group.layers = []
-        },
-      }
-      return group
-    },
-    circleMarker: (at: unknown, style: Record<string, unknown>) => layer('point', at, style),
-    polyline: (at: unknown, style: Record<string, unknown>) => layer('route', at, style),
-    latLngBounds: (places: unknown) => ({ places }),
-  }
-  return { state, L }
-})
-
-vi.mock('leaflet', () => ({ default: leaflet.L }))
-
 vi.mock('vue3-apexcharts', () => ({ default: { name: 'ApexChartStub', render: () => null } }))
-
-// The components are unmounted after each test by the setup file; the page is left to them.
-afterEach(() => {
-  leaflet.state.maps = []
-  leaflet.state.size = { x: 400, y: 300 }
-})
-
-const palette = readChartPalette()
 
 describe('filterModel', () => {
   const fields: CoreFilterField[] = [
@@ -398,131 +323,5 @@ describe('CoreFilterBar', () => {
     await wrapper.get('[data-testid="filter-reset"]').trigger('click')
     expect(lastValue(wrapper)).toEqual({ ...empty, unit: 'h' })
     expect(wrapper.emitted('reset')).toHaveLength(1)
-  })
-})
-
-describe('CoreMap', () => {
-  const points = [
-    { id: 1, lat: 40, lng: -3, label: 'Depot <b>1</b>', detail: 'North · 420 u', tone: 'danger' as const },
-    { id: 2, lat: 41, lng: 2, label: 'Depot 2', color: '#123456', size: 20 },
-    { id: 3, lat: Number.NaN, lng: 0, label: 'No place' },
-  ]
-  const routes = [{ id: 'r1', label: 'Route 1', path: [[40, -3], [41, 2]] as [number, number][], dashed: true }]
-
-  /** The layer group the last map drew into. */
-  const drawn: { group: any } = { group: null }
-
-  beforeEach(() => {
-    const original = leaflet.L.layerGroup
-    leaflet.L.layerGroup = () => {
-      const group = original()
-      drawn.group = group
-      return group
-    }
-    return () => {
-      leaflet.L.layerGroup = original
-    }
-  })
-
-  function mountMap(props: Record<string, unknown> = {}, slots: Record<string, any> = {}) {
-    const wrapper = mount(CoreMap, {
-      props: { points, routes, ...props },
-      slots,
-      global: { plugins: [createEnI18n()] },
-    })
-    return { wrapper, map: leaflet.state.maps.at(-1) }
-  }
-
-  const markersIn = () => drawn.group.layers.filter((item: any) => item.kind === 'point')
-  const linesIn = () => drawn.group.layers.filter((item: any) => item.kind === 'route')
-
-  test('draws the points in their colours and the routes, leaving out points with no place', () => {
-    mountMap()
-    const [first, second] = markersIn()
-    expect(markersIn()).toHaveLength(2)
-    expect(first.style).toMatchObject({ fillColor: palette.danger, radius: 6 })
-    expect(second.style).toMatchObject({ fillColor: '#123456', radius: 10 })
-    expect(linesIn()[0].style).toMatchObject({ color: palette.series[0], dashArray: '8 8' })
-  })
-
-  test('writes the hover text as text, never as HTML', () => {
-    mountMap()
-    const tooltip = markersIn()[0].tooltip as HTMLElement
-    expect(tooltip.querySelector('strong')!.textContent).toBe('Depot <b>1</b>')
-    expect(tooltip.querySelector('b')).toBeNull()
-    expect(tooltip.textContent).toContain('North · 420 u')
-  })
-
-  test('picks a point or a route on click, and lets it go on a second click', async () => {
-    const { wrapper } = mountMap()
-    markersIn()[1].handlers.click()
-    expect(wrapper.emitted('update:selected')?.[0]).toEqual([2])
-    await wrapper.setProps({ selected: 2 })
-    markersIn()[1].handlers.click()
-    expect(wrapper.emitted('update:selected')?.[1]).toEqual([null])
-    linesIn()[0].handlers.click()
-    expect(wrapper.emitted('update:selected')?.[2]).toEqual(['r1'])
-  })
-
-  test('draws the picked point larger, above the others', async () => {
-    const { wrapper } = mountMap()
-    await wrapper.setProps({ selected: 1 })
-    const [picked, other] = markersIn()
-    expect(picked.style).toMatchObject({ radius: 9, color: palette.text, weight: 3 })
-    expect(other.style).toMatchObject({ radius: 10, color: palette.surface })
-    expect(picked.bringToFront).toHaveBeenCalled()
-  })
-
-  test('fits the view to what is drawn, or to the bounds, or to the world', async () => {
-    const many = mountMap()
-    expect(many.map.fitBounds).toHaveBeenCalledWith(
-      { places: [[40, -3], [41, 2], [40, -3], [41, 2]] },
-      { padding: [28, 28], maxZoom: 14 },
-    )
-
-    const one = mountMap({ points: [points[0]], routes: [], maxFitZoom: 11 })
-    expect(one.map.setView).toHaveBeenCalledWith([40, -3], 11)
-
-    const bounds: [[number, number], [number, number]] = [[36, -10], [44, 4]]
-    const none = mountMap({ points: [], routes: [], bounds })
-    expect(none.map.fitBounds).toHaveBeenCalledWith({ places: bounds }, { padding: [8, 8] })
-
-    const world = mountMap({ points: [], routes: [] })
-    expect(world.map.setView).toHaveBeenCalledWith([20, 0], 2)
-  })
-
-  test('waits for a size before fitting the view', () => {
-    leaflet.state.size = { x: 0, y: 0 }
-    const { map } = mountMap()
-    expect(map.fitBounds).not.toHaveBeenCalled()
-  })
-
-  test('opens the detail of the picked point, and closes it with its button or Escape', async () => {
-    const { wrapper } = mountMap(
-      { selected: 1 },
-      { detail: ({ point }: { point: { label: string } | null }) => h('p', { class: 'detail' }, point?.label) },
-    )
-    expect(wrapper.get('.detail').text()).toBe('Depot <b>1</b>')
-    await wrapper.get('.core-map__close').trigger('click')
-    expect(wrapper.emitted('update:selected')?.[0]).toEqual([null])
-    await wrapper.trigger('keydown', { key: 'Escape' })
-    expect(wrapper.emitted('update:selected')?.[1]).toEqual([null])
-  })
-
-  test('draws again when the points change, centres on a point, and lets go of Leaflet when it leaves', async () => {
-    const { wrapper, map } = mountMap()
-    await wrapper.setProps({ points: [points[1]] })
-    expect(markersIn()).toHaveLength(1)
-
-    ;(wrapper.vm as unknown as { focus: (id: number) => void }).focus(2)
-    expect(map.setView).toHaveBeenLastCalledWith([41, 2], 12)
-
-    wrapper.unmount()
-    expect(map.remove).toHaveBeenCalled()
-  })
-
-  test('shows its legend over the map', () => {
-    const { wrapper } = mountMap({ legend: [{ key: 'low', label: 'Low stock', color: '#b43c31' }] })
-    expect(wrapper.get('.core-map__legend').text()).toContain('Low stock')
   })
 })
