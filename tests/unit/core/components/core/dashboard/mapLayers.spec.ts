@@ -14,7 +14,10 @@ import {
   flattenPlaces,
   mixColor,
   safeIcon,
+  sameSelection,
   scaleColors,
+  selectedIn,
+  selectionOf,
   useCoreMap,
   valueColor,
 } from '@cornflow-ui/core/components/core/dashboard/mapModel'
@@ -231,6 +234,24 @@ function mountMap(props: Record<string, unknown> = {}, slots: Record<string, any
 }
 
 describe('mapModel', () => {
+  test('picks an item by its id, or by its layer and id when the layer has a name', () => {
+    expect(selectionOf(1)).toBe(1)
+    expect(selectionOf(1, 'depots')).toEqual({ layer: 'depots', id: 1 })
+
+    expect(selectedIn(1)).toBe(1)
+    expect(selectedIn(1, 'depots')).toBe(1)
+    expect(selectedIn({ layer: 'depots', id: 1 }, 'depots')).toBe(1)
+    expect(selectedIn({ layer: 'depots', id: 1 }, 'clients')).toBeNull()
+    expect(selectedIn({ layer: 'depots', id: 1 })).toBeNull()
+    expect(selectedIn(null, 'depots')).toBeNull()
+
+    expect(sameSelection({ layer: 'depots', id: 1 }, { layer: 'depots', id: '1' })).toBe(true)
+    expect(sameSelection({ layer: 'depots', id: 1 }, { layer: 'clients', id: 1 })).toBe(false)
+    expect(sameSelection({ layer: 'depots', id: 1 }, 1)).toBe(false)
+    expect(sameSelection(2, '2')).toBe(true)
+    expect(sameSelection(null, 2)).toBe(false)
+  })
+
   test('gathers the items that fall in the same square on screen', () => {
     const items = [
       { id: 1, lat: 1, lng: 1 },
@@ -581,12 +602,61 @@ describe('map layers', () => {
     map.fire('mouseup', { latlng: { lat: 3, lng: 3 } })
     expect(map.dragging.enable).toHaveBeenCalled()
     expect(wrapper.emitted('select-area')?.[0]).toEqual([
-      { bounds: [[0, 0], [3, 3]], ids: ['in', 'zone'] },
+      {
+        bounds: [[0, 0], [3, 3]],
+        ids: ['in', 'zone'],
+        items: [{ layer: null, id: 'in' }, { layer: null, id: 'zone' }],
+      },
     ])
     await nextTick()
     expect(wrapper.get('[data-tool="area"]').attributes('aria-pressed')).toBe('true')
     await wrapper.get('[data-tool="area"]').trigger('click')
     expect(wrapper.emitted('select-area')?.[1]).toEqual([null])
+  })
+
+  test('keeps apart the items of named layers that share an id', async () => {
+    const { wrapper } = layered(
+      () => [
+        h(CoreMapPoints, { name: 'clients', points: [{ id: 1, lat: 1, lng: 1, label: 'Client 1' }] }),
+        h(CoreMapPoints, { name: 'depots', points: [{ id: 1, lat: 5, lng: 5, label: 'Depot 1' }] }),
+      ],
+      {},
+      { detail: ({ point }: { point: { label: string } | null }) => h('p', { class: 'detail' }, point?.label) },
+    )
+    await flushPromises()
+    drawn().of('circle')[1].handlers.click()
+    expect(wrapper.emitted('update:selected')?.[0]).toEqual([{ layer: 'depots', id: 1 }])
+
+    await wrapper.setProps({ selected: { layer: 'depots', id: 1 } })
+    await flushPromises()
+    expect(wrapper.get('.detail').text()).toBe('Depot 1')
+    const [client, depot] = drawn().of('circle')
+    expect(depot.style).toMatchObject({ weight: 3 })
+    expect(client.style).not.toMatchObject({ weight: 3 })
+
+    // A second click on the same item lets it go; the client with the same id is another item.
+    depot.handlers.click()
+    expect(wrapper.emitted('update:selected')?.[1]).toEqual([null])
+    client.handlers.click()
+    expect(wrapper.emitted('update:selected')?.[2]).toEqual([{ layer: 'clients', id: 1 }])
+  })
+
+  test('tells the layer of each item inside the area picked', async () => {
+    const { wrapper, map } = layered(
+      () => [
+        h(CoreMapPoints, { name: 'clients', points: [{ id: 1, lat: 1, lng: 1 }] }),
+        h(CoreMapPoints, { name: 'depots', points: [{ id: 1, lat: 1.5, lng: 1.5 }] }),
+      ],
+      { controls: ['area'] },
+    )
+    await flushPromises()
+    await wrapper.get('[data-tool="area"]').trigger('click')
+    map.fire('mousedown', { latlng: { lat: 0, lng: 0 } })
+    map.fire('mouseup', { latlng: { lat: 3, lng: 3 } })
+    expect(wrapper.emitted('select-area')?.[0]?.[0]).toMatchObject({
+      ids: [1, 1],
+      items: [{ layer: 'clients', id: 1 }, { layer: 'depots', id: 1 }],
+    })
   })
 
   test('goes full screen and back', async () => {

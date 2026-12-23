@@ -9,7 +9,7 @@
 
     <CatalogBlock
       name="CoreMap · CoreMapAreas · CoreMapHeat · CoreMapRoutes · CoreMapPoints"
-      api="CoreMap: controls (layers | fullscreen | area) · baseMaps (CORE_MAP_TILES) · v-model:selected · slot detail ({ point, route, area, item, kind }) · slot legend → select-area · ready — layers: label · visible; CoreMapPoints: points (icon?) · cluster · clusterUntil · labels; CoreMapRoutes: routes (progress?, icon?) · arrows · animated; CoreMapAreas: areas (polygon | center + radius) · geojson · values · valueKey · midpoint · scaleLabel · formatter; CoreMapHeat: points (weight?) · radius · blur · max · scaleLabel"
+      api="CoreMap: controls (layers | fullscreen | area) · baseMaps (CORE_MAP_TILES) · v-model:selected · slot detail ({ point, route, area, item, kind }) · slot legend → select-area · ready — layers: label · name (the selection is { layer, id }) · visible; CoreMapPoints: points (icon?) · cluster · clusterUntil · labels; CoreMapRoutes: routes (progress?, icon?) · arrows · animated; CoreMapAreas: areas (polygon | center + radius) · geojson · values · valueKey · midpoint · scaleLabel · formatter; CoreMapHeat: points (weight?) · radius · blur · max · scaleLabel"
       note="Zoom in to break the client clusters apart. Pick a zone, a depot, a client or a trip to open its detail; the area tool picks the clients and zones inside a rectangle."
     >
       <div class="samples">
@@ -46,6 +46,7 @@
           >
             <CoreMapAreas
               label="Zones"
+              name="zones"
               :areas="zones"
               :scale-label="diverging ? 'Demand vs target' : 'Demand'"
               :midpoint="diverging ? 0 : undefined"
@@ -71,11 +72,13 @@
             />
             <CoreMapPoints
               label="Clients"
+              name="clients"
               :points="clients"
               :cluster="clusterClients"
             />
             <CoreMapPoints
               label="Depots"
+              name="depots"
               :points="depots"
               :labels="showLabels"
             />
@@ -103,7 +106,7 @@
           </CoreMap>
         </CoreCard>
         <p class="summary">
-          Picked: <code>{{ picked ?? '—' }}</code>
+          Picked: <code>{{ picked == null ? '—' : JSON.stringify(picked) }}</code>
         </p>
       </div>
     </CatalogBlock>
@@ -134,7 +137,7 @@ import CoreMapAreas, { type CoreMapArea } from '@cornflow-ui/core/components/cor
 import CoreMapHeat, { type CoreMapHeatPoint } from '@cornflow-ui/core/components/core/dashboard/CoreMapHeat.vue'
 import CoreMapPoints, { type CoreMapPoint } from '@cornflow-ui/core/components/core/dashboard/CoreMapPoints.vue'
 import CoreMapRoutes, { type CoreMapRoute } from '@cornflow-ui/core/components/core/dashboard/CoreMapRoutes.vue'
-import { CORE_MAP_TILES, type CoreMapLatLng } from '@cornflow-ui/core/components/core/dashboard/mapModel'
+import { CORE_MAP_TILES, type CoreMapLatLng, type CoreMapSelection } from '@cornflow-ui/core/components/core/dashboard/mapModel'
 import CatalogBlock from '../CatalogBlock.vue'
 
 /** The same numbers on every load. */
@@ -156,7 +159,7 @@ const showLabels = ref(true)
 const clusterClients = ref(true)
 const animated = ref(false)
 const diverging = ref(false)
-const picked = ref<string | number | null>(null)
+const picked = ref<CoreMapSelection | null>(null)
 const area = ref<CoreMapAreaSelection | null>(null)
 
 const thousands = (value: number) => `${Math.round(value).toLocaleString('en')} u`
@@ -276,8 +279,8 @@ const trips: CoreMapRoute[] = [
 
 const areaSummary = computed(() => {
   if (!area.value) return 'Use the area tool to pick clients and zones'
-  const clientsInside = area.value.ids.filter((id) => String(id).startsWith('client-')).length
-  const zonesInside = area.value.ids.filter((id) => String(id).startsWith('zone-')).length
+  const clientsInside = area.value.items.filter((item) => item.layer === 'clients').length
+  const zonesInside = area.value.items.filter((item) => item.layer === 'zones').length
   return `${clientsInside} clients and ${zonesInside} zones in the area picked`
 })
 </script>

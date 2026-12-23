@@ -11,7 +11,8 @@
   - With figures, the areas are coloured on a scale shown in the legend of the map (`scale-label`,
     `formatter`); `midpoint` colours above and below it apart. Without them, by `tone` or `color`.
   - `label` names the layer in the layer switch; `visible` shows or hides it.
-  - A click picks an area (the `v-model:selected` of the map).
+  - A click picks an area (the `v-model:selected` of the map); with a `name`, the selection is
+    `{ layer: name, id }` (see CoreMapPoints).
 
   <CoreMap>
     <CoreMapAreas :geojson="regions" :values="demandByRegion" scale-label="Demand" />
@@ -80,6 +81,7 @@ const props = withDefaults(
     formatter?: (value: number) => string
     opacity?: number
     label?: string
+    name?: string
     visible?: boolean
   }>(),
   {
@@ -94,6 +96,7 @@ const props = withDefaults(
     formatter: undefined,
     opacity: 0.55,
     label: undefined,
+    name: undefined,
     visible: true,
   },
 )
@@ -157,9 +160,10 @@ function middle(area: CoreMapArea): CoreMapLatLng | null {
 /** The map, taken before the layer joins it: the view of the layer reads its palette. */
 const context = useCoreMap()
 
-const { group } = useMapLayer(
+const { group, selected, pick } = useMapLayer(
   'areas',
   {
+    name: () => props.name,
     view: () => ({
       label: props.label,
       color: allAreas.value[0] ? fillOf(allAreas.value[0]) : undefined,
@@ -209,7 +213,7 @@ function style(area: CoreMapArea, picked: boolean, hovered = false): L.PathOptio
 function draw() {
   group.clearLayers()
   for (const area of allAreas.value) {
-    const picked = sameId(area.id, context.selected.value)
+    const picked = sameId(area.id, selected.value)
     let shape: L.Path
     if (area.center && area.radius) shape = L.circle(area.center, { radius: area.radius, ...style(area, picked) })
     else if (area.polygon?.length) shape = L.polygon(area.polygon as L.LatLngExpression[][], style(area, picked))
@@ -222,7 +226,7 @@ function draw() {
     if (text) shape.bindTooltip(text, { sticky: true })
     shape.on('mouseover', () => shape.setStyle(style(area, picked, true)))
     shape.on('mouseout', () => shape.setStyle(style(area, picked)))
-    shape.on('click', () => context.pick(area.id))
+    shape.on('click', () => pick(area.id))
     shape.addTo(group)
   }
 }
@@ -236,7 +240,7 @@ watch(
   { deep: true },
 )
 
-watch([() => props.opacity, () => props.midpoint, context.selected, context.palette], draw)
+watch([() => props.opacity, () => props.midpoint, selected, context.palette], draw)
 
 watch(context.map, draw, { immediate: true })
 </script>

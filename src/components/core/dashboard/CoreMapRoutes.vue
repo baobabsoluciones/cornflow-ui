@@ -9,7 +9,8 @@
   - `animated`: dashes flow along the routes, the way they go (still when the user asks for less
     motion).
   - `label` names the layer in the layer switch; `visible` shows or hides it.
-  - A click picks a route (the `v-model:selected` of the map).
+  - A click picks a route (the `v-model:selected` of the map); with a `name`, the selection is
+    `{ layer: name, id }` (see CoreMapPoints).
 
   <CoreMap>
     <CoreMapRoutes label="Trips" :routes="trips" arrows />
@@ -59,9 +60,10 @@ const props = withDefaults(
     arrows?: boolean
     animated?: boolean
     label?: string
+    name?: string
     visible?: boolean
   }>(),
-  { routes: () => [], arrows: false, animated: false, label: undefined, visible: true },
+  { routes: () => [], arrows: false, animated: false, label: undefined, name: undefined, visible: true },
 )
 
 const ARROW_GAP = 110
@@ -81,9 +83,10 @@ const colors = computed(() =>
   ),
 )
 
-const { group } = useMapLayer(
+const { group, selected, pick } = useMapLayer(
   'routes',
   {
+    name: () => props.name,
     view: () => ({ label: props.label, color: props.routes[0] ? colors.value[0] : undefined }),
     places: () => drawable().flatMap((route) => route.path),
     find: (id) => {
@@ -95,7 +98,7 @@ const { group } = useMapLayer(
 )
 
 function line(route: CoreMapRoute, path: CoreMapLatLng[], color: string, picked: boolean, faint = false) {
-  const anySelected = context.selected.value != null
+  const anySelected = selected.value != null
   const flowing = props.animated && !faint
   return L.polyline(path, {
     pane: MAP_PANES.routes.name,
@@ -163,7 +166,7 @@ function draw() {
   props.routes.forEach((route, index) => {
     if (route.path.length < 2) return
     const color = colors.value[index]
-    const picked = sameId(route.id, context.selected.value)
+    const picked = sameId(route.id, selected.value)
     const text = mapTooltip(route.label, route.detail)
     const parts: L.Layer[] = []
     if (route.progress === undefined) {
@@ -175,7 +178,7 @@ function draw() {
     }
     for (const part of parts) {
       if (text) part.bindTooltip(text, { sticky: !(part instanceof L.Marker), direction: 'top' })
-      part.on('click', () => context.pick(route.id))
+      part.on('click', () => pick(route.id))
       part.addTo(group)
     }
     if (props.arrows && map) arrowsAlong(route.path, color, map)
@@ -191,7 +194,7 @@ watch(
   { deep: true },
 )
 
-watch([() => props.arrows, () => props.animated, context.selected, context.palette], draw)
+watch([() => props.arrows, () => props.animated, selected, context.palette], draw)
 
 watch(
   context.map,

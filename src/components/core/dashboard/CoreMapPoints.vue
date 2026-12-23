@@ -8,7 +8,9 @@
     `cluster-until` zoom; a click on the bubble zooms into it. The picked point never hides in one.
   - `labels`: the label of each point stays written beside it, not only on hover.
   - `label` names the layer in the layer switch; `visible` shows or hides it.
-  - A click picks a point (the `v-model:selected` of the map).
+  - A click picks a point (the `v-model:selected` of the map). With a `name`, the selection is
+    `{ layer: name, id }`, so a point does not share it with an item of another layer that has the
+    same id (client 1 and depot 1).
 
   <CoreMap :controls="['layers']">
     <CoreMapPoints label="Clients" :points="clients" cluster />
@@ -62,6 +64,7 @@ const props = withDefaults(
     clusterUntil?: number
     labels?: boolean
     label?: string
+    name?: string
     visible?: boolean
   }>(),
   {
@@ -71,6 +74,7 @@ const props = withDefaults(
     clusterUntil: 15,
     labels: false,
     label: undefined,
+    name: undefined,
     visible: true,
   },
 )
@@ -86,9 +90,10 @@ const context = useCoreMap()
 
 const pointColor = (point: CoreMapPoint) => point.color ?? toneColor(context.palette.value, point.tone ?? 'primary')
 
-const { group } = useMapLayer(
+const { group, selected, pick } = useMapLayer(
   'points',
   {
+    name: () => props.name,
     view: () => ({ label: props.label, color: props.points[0] ? pointColor(props.points[0]) : undefined }),
     places: () => placed().map((point) => [point.lat, point.lng]),
     find: (id) => {
@@ -135,7 +140,7 @@ function pin(point: CoreMapPoint, picked: boolean) {
 }
 
 function drawPoint(point: CoreMapPoint) {
-  const picked = sameId(point.id, context.selected.value)
+  const picked = sameId(point.id, selected.value)
   const marker = safeIcon(point.icon) ? pin(point, picked) : circle(point, picked)
   const half = (point.size ?? (point.icon ? PIN_SIZE : CIRCLE_SIZE)) / 2
   if (props.labels && point.label) {
@@ -149,7 +154,7 @@ function drawPoint(point: CoreMapPoint) {
     const text = mapTooltip(point.label, point.detail)
     if (text) marker.bindTooltip(text, { direction: 'top', offset: [0, -half] })
   }
-  marker.on('click', () => context.pick(point.id))
+  marker.on('click', () => pick(point.id))
   marker.addTo(group)
   if (picked && marker instanceof L.CircleMarker) marker.bringToFront()
 }
@@ -189,8 +194,8 @@ function draw() {
     return
   }
   const zoom = map.getZoom()
-  const free = points.filter((point) => sameId(point.id, context.selected.value))
-  const rest = points.filter((point) => !sameId(point.id, context.selected.value))
+  const free = points.filter((point) => sameId(point.id, selected.value))
+  const rest = points.filter((point) => !sameId(point.id, selected.value))
   for (const cluster of clusterItems(rest, (point) => map.project([point.lat, point.lng], zoom), props.clusterRadius)) {
     if (cluster.items.length === 1) drawPoint(cluster.items[0])
     else drawCluster(cluster.items, cluster.lat, cluster.lng, map)
@@ -207,7 +212,7 @@ watch(
   { deep: true },
 )
 
-watch([() => props.cluster, () => props.labels, context.selected, context.palette], draw)
+watch([() => props.cluster, () => props.labels, selected, context.palette], draw)
 
 watch(
   context.map,

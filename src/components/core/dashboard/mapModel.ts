@@ -8,11 +8,17 @@
  *   const map = useCoreMap()
  *   watch(map.map, (leaflet) => leaflet && L.marker(at).addTo(leaflet), { immediate: true })
  */
-import { inject, onBeforeUnmount, watch, type InjectionKey, type Ref, type ShallowRef } from 'vue'
+import { computed, inject, onBeforeUnmount, watch, type InjectionKey, type Ref, type ShallowRef } from 'vue'
 import L from 'leaflet'
 import type { ChartPalette } from '@cornflow-ui/core/composables/useChartTheme'
 
 export type CoreMapId = string | number
+
+/**
+ * What is picked on the map: the id of an item, or `{ layer, id }` for an item of a layer with a
+ * `name`, so items of different layers that share an id stay apart.
+ */
+export type CoreMapSelection = CoreMapId | { layer: string; id: CoreMapId }
 export type CoreMapLatLng = [number, number]
 
 /** A tile server: its URL template, the credit it asks for and its deepest zoom. */
@@ -116,6 +122,8 @@ export interface CoreMapPicked {
  */
 export interface CoreMapLayerHandle {
   id: string
+  /** The layer's `name`, which goes with the ids of its items when it has one. */
+  name?: () => string | undefined
   /** The places the view fits to. */
   places: () => CoreMapLatLng[]
   /** The item with that id. */
@@ -128,9 +136,9 @@ export interface CoreMapContext {
   /** The Leaflet map, once it exists. */
   map: ShallowRef<L.Map | null>
   palette: Ref<ChartPalette>
-  selected: Ref<CoreMapId | null>
+  selected: Ref<CoreMapSelection | null>
   /** Picks an item, or lets it go when it is the one picked. */
-  pick: (id: CoreMapId) => void
+  pick: (selection: CoreMapSelection) => void
   register: (handle: CoreMapLayerHandle) => () => void
   /** A layer tells how it shows, and which of its items is picked; the map keeps what changed. */
   publish: (id: string, view: CoreMapLayerView) => void
@@ -153,9 +161,34 @@ export function useCoreMap(): CoreMapContext {
 let layerCount = 0
 
 /**
+ * The id picked among the items of a layer named `name` (or with no name): a bare id is looked
+ * for in every layer, `{ layer, id }` only in the layer with that name.
+ */
+export function selectedIn(selection: CoreMapSelection | null | undefined, name?: string): CoreMapId | null {
+  if (selection == null) return null
+  if (typeof selection === 'object') return name !== undefined && selection.layer === name ? selection.id : null
+  return selection
+}
+
+/** What a click on an item of a layer picks: its id, with the layer's name when it has one. */
+export const selectionOf = (id: CoreMapId, name?: string): CoreMapSelection =>
+  name === undefined ? id : { layer: name, id }
+
+/** Whether two selections pick the same item. */
+export function sameSelection(a: CoreMapSelection | null | undefined, b: CoreMapSelection | null | undefined) {
+  if (a == null || b == null) return false
+  if (typeof a === 'object' || typeof b === 'object') {
+    return typeof a === 'object' && typeof b === 'object' && a.layer === b.layer && sameId(a.id, b.id)
+  }
+  return sameId(a, b)
+}
+
+/**
  * Joins a layer to the map it is inside: the layer draws into the group it gets, which is on the
  * map while the layer is shown (`visible`, or the layer switch). `view` tells the map how the
- * layer shows in the layer switch and the legend.
+ * layer shows in the layer switch and the legend; `name` is the layer's, when it has one.
+ *
+ * `selected` is the id picked among the layer's items, and `pick(id)` picks one of them.
  */
 export function useMapLayer(
   kind: string,
@@ -167,9 +200,11 @@ export function useMapLayer(
   const group = L.layerGroup()
   const { view, ...calls } = handle
   const unregister = context.register({ id, ...calls })
+  const selected = computed(() => selectedIn(context.selected.value, calls.name?.()))
+  const pick = (itemId: CoreMapId) => context.pick(selectionOf(itemId, calls.name?.()))
   watch(view, (next) => context.publish(id, next), { immediate: true })
   watch(
-    () => (context.selected.value == null ? null : (calls.find?.(context.selected.value) ?? null)),
+    () => (selected.value == null ? null : (calls.find?.(selected.value) ?? null)),
     (picked) => context.publishPicked(id, picked),
     { immediate: true },
   )
@@ -186,7 +221,7 @@ export function useMapLayer(
     group.remove()
     unregister()
   })
-  return { context, id, group }
+  return { context, id, group, selected, pick }
 }
 
 /** A colour scale as the legend draws it: the gradient, and its ends written. */

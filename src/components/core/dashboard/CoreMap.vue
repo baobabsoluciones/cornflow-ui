@@ -13,22 +13,24 @@
       <CoreMapPoints label="Clients" :points="clients" cluster />
     </CoreMap>
 
-  - `v-model:selected`: the id of the item picked in any layer; a click picks it, a second click
-    or Escape lets it go. The `detail` slot opens over the map for it, with
+  - `v-model:selected`: the item picked in any layer; a click picks it, a second click or Escape
+    lets it go. It is the item's id, or `{ layer, id }` when its layer has a `name`: give layers
+    whose ids can repeat (client 1 and depot 1) a `name`, so picking one does not pick the other.
+    A bare id is looked for in every layer. The `detail` slot opens over the map for it, with
     `{ point, route, area, item, kind, close }`.
   - The view fits what the layers draw whenever their data changes; with nothing drawn, it shows
     `bounds` (`[[south, west], [north, east]]`), or the whole world.
   - The tools on the left zoom and show everything. `controls` adds `layers` (base maps and the
     layers that have a `label`, to show or hide), `fullscreen` and `area` (drag a rectangle:
-    `select-area` gives its bounds and the ids of the points and areas inside, or `null` when
-    cleared).
+    `select-area` gives its bounds and the ids of the points and areas inside, with `items` telling
+    the layer `name` of each, or `null` when cleared).
   - `base-maps`: tile servers to choose from (`CORE_MAP_TILES` has some ready); `tiles`, the one
     server when there is no choice. OpenStreetMap by default. In dark mode light tiles are
     darkened.
   - The legend in the corner holds `legend` (entries as CoreChartLegend takes them), the colour
     scales of the layers and the `legend` slot.
   - `scroll-zoom`: the mouse wheel zooms; off by default, so the wheel scrolls the page.
-  - Exposed: `focus(id)` centres the map on an item, `fit()` shows everything, `getMap()` gives
+  - Exposed: `focus(selection)` centres the map on an item (an id or `{ layer, id }`), `fit()` shows everything, `getMap()` gives
     the Leaflet map. `ready` gives it too, once it exists. A layer of the application's own takes
     it with `useCoreMap()`.
 -->
@@ -276,6 +278,8 @@ import {
   MAP_CONTEXT,
   MAP_PANES,
   flattenPlaces,
+  sameSelection,
+  selectedIn,
   type CoreMapContext,
   type CoreMapId,
   type CoreMapLatLng,
@@ -283,6 +287,7 @@ import {
   type CoreMapLayerView,
   type CoreMapPicked,
   type CoreMapScaleView,
+  type CoreMapSelection,
   type CoreMapTiles,
 } from '@cornflow-ui/core/components/core/dashboard/mapModel'
 import { useChartTheme } from '@cornflow-ui/core/composables/useChartTheme'
@@ -294,17 +299,20 @@ export type { CoreMapPoint, CoreMapRoute, CoreMapTiles }
 
 export type CoreMapControl = 'layers' | 'fullscreen' | 'area'
 
-/** A stretch picked on the map, and the ids of what falls inside it. */
+/** A stretch picked on the map, and what falls inside it. */
 export interface CoreMapAreaSelection {
   bounds: [CoreMapLatLng, CoreMapLatLng]
+  /** The ids of the points and areas inside, from every layer shown. */
   ids: CoreMapId[]
+  /** The same, each with the `name` of its layer (`null` for a layer without one). */
+  items: { layer: string | null; id: CoreMapId }[]
 }
 
 const props = withDefaults(
   defineProps<{
     points?: CoreMapPoint[]
     routes?: CoreMapRoute[]
-    selected?: CoreMapId | null
+    selected?: CoreMapSelection | null
     height?: number
     bounds?: [CoreMapLatLng, CoreMapLatLng]
     legend?: CoreChartLegendItem[]
@@ -334,7 +342,7 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
-  'update:selected': [id: CoreMapId | null]
+  'update:selected': [selection: CoreMapSelection | null]
   'select-area': [selection: CoreMapAreaSelection | null]
   ready: [map: L.Map]
 }>()
@@ -380,7 +388,7 @@ const context: CoreMapContext = {
   map: leaflet,
   palette,
   selected: computed(() => props.selected),
-  pick: (id) => emit('update:selected', sameSelected(id) ? null : id),
+  pick: (selection) => emit('update:selected', sameSelection(selection, props.selected) ? null : selection),
   register: (handle) => {
     layers.value = [...layers.value, handle]
     return () => {
@@ -412,8 +420,6 @@ const context: CoreMapContext = {
 provide(MAP_CONTEXT, context)
 
 const { isVisible, setVisible } = context
-
-const sameSelected = (id: CoreMapId) => props.selected != null && String(id) === String(props.selected)
 
 const namedLayers = computed(() =>
   layers.value.flatMap((layer) => {
@@ -490,9 +496,14 @@ function fit() {
 }
 
 /** Centres the map on an item of any layer. */
-function focus(id: CoreMapId) {
+function focus(selection: CoreMapSelection) {
   if (!map) return
-  const found = layers.value.map((layer) => layer.find?.(id)).find(Boolean)
+  const found = layers.value
+    .map((layer) => {
+      const id = selectedIn(selection, layer.name?.())
+      return id == null ? null : layer.find?.(id)
+    })
+    .find(Boolean)
   if (!found) return
   const item = found.item as { lat?: number; lng?: number; path?: unknown; polygon?: unknown; center?: CoreMapLatLng }
   if (typeof item.lat === 'number' && typeof item.lng === 'number') {
@@ -574,8 +585,17 @@ function onAreaEnd(event: L.LeafletMouseEvent) {
       [bounds.getSouth(), bounds.getWest()],
       [bounds.getNorth(), bounds.getEast()],
     ],
-    ids: shownLayers.value.flatMap((layer) => layer.within?.(bounds) ?? []),
+    ...insideArea(bounds),
   })
+}
+
+/** The points and areas of the layers shown inside an area picked on the map. */
+function insideArea(bounds: L.LatLngBounds): Pick<CoreMapAreaSelection, 'ids' | 'items'> {
+  const items = shownLayers.value.flatMap((layer) => {
+    const name = layer.name?.() ?? null
+    return (layer.within?.(bounds) ?? []).map((id) => ({ layer: name, id }))
+  })
+  return { ids: items.map((item) => item.id), items }
 }
 
 function onEscape() {

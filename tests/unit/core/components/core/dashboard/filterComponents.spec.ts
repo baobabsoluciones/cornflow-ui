@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, h, nextTick } from 'vue'
+import { defineComponent, h, nextTick, ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import CoreFilterBar from '@cornflow-ui/core/components/core/dashboard/CoreFilterBar.vue'
 import {
@@ -95,7 +95,11 @@ describe('useDashboardFilters', () => {
     { key: 'q', label: 'Search', type: 'search' },
   ]
 
-  async function mountWith(options: Parameters<typeof useDashboardFilters>[1], path = '/dash') {
+  async function mountWith(
+    options: Parameters<typeof useDashboardFilters>[1],
+    path = '/dash',
+    withFields: Parameters<typeof useDashboardFilters>[0] = fields,
+  ) {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/dash', component: { render: () => null } }],
@@ -104,7 +108,7 @@ describe('useDashboardFilters', () => {
     let api!: ReturnType<typeof useDashboardFilters>
     const Host = defineComponent({
       setup() {
-        api = useDashboardFilters(fields, options)
+        api = useDashboardFilters(withFields, options)
         return () => h('div')
       },
     })
@@ -139,6 +143,55 @@ describe('useDashboardFilters', () => {
     api.reset()
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ tab: '2' })
+  })
+
+  test('takes the values in the URL once the options come, and leaves the URL as it was until then', async () => {
+    const lazyFields = ref<CoreFilterField[]>([
+      { key: 'line', label: 'Line', type: 'select', options: [] },
+      { key: 'products', label: 'Products', type: 'multi', options: [] },
+      { key: 'q', label: 'Search', type: 'search' },
+    ])
+    const { api, router } = await mountWith({ syncWithUrl: true }, '/dash?line=2&products=a,b', lazyFields)
+    expect(api.filters.value).toMatchObject({ line: null, products: [] })
+
+    // The options arrive from the API after the page opened.
+    lazyFields.value = [
+      { key: 'line', label: 'Line', type: 'select', options: [{ value: 1, title: 'L1' }, { value: 2, title: 'L2' }] },
+      {
+        key: 'products',
+        label: 'Products',
+        type: 'multi',
+        options: [{ value: 'a', title: 'A' }, { value: 'b', title: 'B' }, { value: 'c', title: 'C' }],
+      },
+      { key: 'q', label: 'Search', type: 'search' },
+    ]
+    await flushPromises()
+    expect(api.filters.value).toMatchObject({ line: 2, products: ['a', 'b'] })
+    expect(router.currentRoute.value.query).toEqual({ line: '2', products: 'a,b' })
+
+    // Another filter the user changes keeps them in the URL.
+    api.filters.value = { ...api.filters.value, q: 'north' }
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ line: '2', products: 'a,b', q: 'north' })
+  })
+
+  test('follows defaults that change until the user changes a filter', async () => {
+    const defaults = ref<Record<string, unknown>>({ line: 'a' })
+    const { api } = await mountWith({ defaults })
+    expect(api.filters.value.line).toBe('a')
+
+    defaults.value = { line: 'b' }
+    await flushPromises()
+    expect(api.filters.value.line).toBe('b')
+
+    api.filters.value = { ...api.filters.value, q: 'north' }
+    await flushPromises()
+    defaults.value = { line: 'a' }
+    await flushPromises()
+    expect(api.filters.value).toEqual({ line: 'b', q: 'north' })
+
+    api.reset()
+    expect(api.filters.value).toEqual({ line: 'a', q: '' })
   })
 })
 

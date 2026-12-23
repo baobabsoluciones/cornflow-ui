@@ -161,8 +161,8 @@ points, whatever their order, and each one is optional:
   <CoreMapAreas label="Zones" :geojson="zones" :values="demandByZone" scale-label="Demand" />
   <CoreMapHeat label="Orders" :points="orders" :visible="false" />
   <CoreMapRoutes label="Trips" :routes="trips" arrows />
-  <CoreMapPoints label="Clients" :points="clients" cluster />
-  <CoreMapPoints label="Depots" :points="depots" labels />
+  <CoreMapPoints label="Clients" name="clients" :points="clients" cluster />
+  <CoreMapPoints label="Depots" name="depots" :points="depots" labels />
   <template #detail="{ point, route, area }">…</template>
 </CoreMap>
 ```
@@ -176,16 +176,19 @@ points, whatever their order, and each one is optional:
 
 - Every layer takes a `label`, its name in the layer switch, and `visible`, whether it starts
   shown.
-- A click picks an item of any layer (`v-model:selected`, its id); a second click or Escape lets
-  it go. The `detail` slot opens over the map for it, with `{ point, route, area, item, kind }`.
-  Share the pick with a table or a chart beside the map, so they move together.
+- A click picks an item of any layer (`v-model:selected`); a second click or Escape lets it go.
+  The pick is the item's id, or `{ layer, id }` when its layer has a `name`. Layers whose ids can
+  repeat, because they come from different tables (client 1 and depot 1), need a `name` each: with
+  bare ids, picking one picks every item with that id. The `detail` slot opens over the map for
+  it, with `{ point, route, area, item, kind }`. Share the pick with a table or a chart beside the
+  map, so they move together.
 - The tools on the left zoom and show everything. `controls` adds the layer switch (`layers`:
   base maps and the named layers), `fullscreen`, and `area`: the user drags a rectangle and
   `select-area` gives its bounds and the ids of the points and areas inside (`null` when cleared),
-  to filter the rest of the page.
+  to filter the rest of the page; `items` gives them with the `name` of their layer.
 - The view fits what the shown layers draw whenever their data changes. With nothing drawn it
-  shows `bounds` (`[[south, west], [north, east]]`), or the whole world. `focus(id)`, through a
-  template ref, centres it on one item.
+  shows `bounds` (`[[south, west], [north, east]]`), or the whole world. `focus(selection)`, through
+  a template ref, centres it on one item (an id, or `{ layer, id }`).
 - `base-maps` lists the tile servers to choose from; `CORE_MAP_TILES` has streets, light, dark and
   satellite ready. `tiles` sets the one server when there is no choice. Each server has its terms
   of use: keep its credit and stay within its limits. In dark mode light tiles are darkened and
