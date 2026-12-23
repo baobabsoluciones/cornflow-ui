@@ -8,6 +8,7 @@
   - `CoreBarChart` and `CoreLineChart` take series, categories, reference lines, bands and markers (today, the frozen horizon) instead of ApexCharts options; a `comparison` series is drawn dashed, to read the plan against the published one; a click gives `select` with the category and the series
   - `CoreDonut`, `CoreShareBar`, `CoreGauge`, `CoreHeatmap` (sequential or around a midpoint), `CoreSparkline` and `CoreChartLegend`, whose entries hide and show their series
   - `CoreCard` takes `loading`, `error` (with "Try again" when the page listens to `retry`) and `empty`
+  - A chart draws again, with its animation, only when the content of its options changes; props written inline, which give new objects with the same content on every render, only hand it their functions
   - Guide for applications in `docs/dashboard-components.md`; every piece is in the catalog ("Charts and KPIs")
   *Contributors:* [@HelenaCA](#)  
 
