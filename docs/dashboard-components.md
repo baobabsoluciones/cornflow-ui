@@ -227,6 +227,9 @@ const jobs: CoreGanttBar[] = [
 - The window is `start` to `end`, or the span of the bars. The scale (`hour`, `day`, `week`,
   `month`) follows the window; `v-model:scale` fixes it and `scales` shows a switch between those
   given. With few columns they widen to fill the width.
+- A timeline draws at most 5000 columns. A scale that would need more for the window (hours over
+  about 200 days) is not offered in the switch, and one asked for with `v-model:scale` gives way
+  to the next coarser scale that fits, so every bar stays in the window.
 - Bars that overlap in a row sit one under the other. `progress` fills the bar up to it;
   `segments` mark parts inside it (hatched, or in their own tone): a set-up, a stop on the way;
   `warning` puts a sign on the bar and is read after its label.

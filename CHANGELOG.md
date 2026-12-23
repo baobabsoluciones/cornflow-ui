@@ -21,7 +21,7 @@
 - **Calendar, date picker and Gantt**  
   - `CoreDatePicker`: a field that opens a month calendar to pick a day or a period, with presets, days left out and marks; `CoreCalendarMonth` is that calendar on its own
   - `CoreCalendar`: events by month or by week; whole days as bars across their days, the rest at their time, "+n more" that opens the week
-  - `CoreGantt`: rows on a timeline with their bars (progress, inner parts, warnings), points, markers, shaded ranges and the line of now; the scale follows the window or a switch, rows fold by group and only the rows in view are drawn
+  - `CoreGantt`: rows on a timeline with their bars (progress, inner parts, warnings), points, markers, shaded ranges and the line of now; the scale follows the window or a switch, which offers only the scales that fit the window (at most 5000 columns), rows fold by group and only the rows in view are drawn
   *Contributors:* [@HelenaCA](#)  
 
 - **Joins between the tables of an execution**  
