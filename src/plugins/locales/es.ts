@@ -1131,6 +1131,10 @@ export default {
     },
   },
   dashboard: {
+    card: {
+      empty: 'No hay datos que mostrar',
+      retry: 'Reintentar',
+    },
     range: {
       shown: '{shown} de {count}',
     },

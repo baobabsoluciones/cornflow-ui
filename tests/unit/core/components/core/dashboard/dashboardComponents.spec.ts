@@ -12,11 +12,14 @@ import CoreStatusBanner from '@cornflow-ui/core/components/core/dashboard/CoreSt
 
 vi.mock('vue3-apexcharts', async () => {
   const { defineComponent, h } = await import('vue')
+  const { vi } = await import('vitest')
   return {
     default: defineComponent({
       name: 'ApexChartStub',
       props: ['options', 'type', 'height', 'series'],
-      setup: () => () => h('div', { class: 'chart' }),
+      // vue3-apexcharts returns the ApexCharts instance from its setup as `chart`.
+      setup: () => ({ chart: { updateOptions: vi.fn() } }),
+      render: () => h('div', { class: 'chart' }),
     }),
   }
 })
@@ -230,12 +233,53 @@ describe('CoreChart', () => {
       },
     })
     const chart = () => wrapper.findComponent({ name: 'ApexChartStub' })
-    const first = chart().vm
+    const first = chart().vm.$.uid
     expect(chart().props('height')).toBe(240)
 
     const formatter = (value: number) => `${value} kg`
     await wrapper.setProps({ options: { yaxis: { labels: { formatter } } } })
-    expect(chart().vm).not.toBe(first)
+    expect(chart().vm.$.uid).not.toBe(first)
     expect(chart().props('options').yaxis.labels.formatter).toBe(formatter)
+  })
+
+  test('keeps the chart drawn when its options come again with the same content, and hands it their functions', async () => {
+    const unit = (value: number) => `${value} u`
+    const wrapper = mount(CoreChart, {
+      props: {
+        type: 'bar',
+        options: { xaxis: { categories: ['Mon', 'Tue'] }, yaxis: { labels: { formatter: unit } } },
+        series: [{ name: 'Line A', data: [1, 2] }],
+      },
+    })
+    const chart = () => wrapper.findComponent({ name: 'ApexChartStub' })
+    const first = chart().vm.$.uid
+
+    // A page that writes its props inline gives new objects and a new function on each render.
+    const again = {
+      xaxis: { categories: ['Mon', 'Tue'] },
+      yaxis: { labels: { formatter: (value: number) => `${value} u` } },
+    }
+    await wrapper.setProps({ options: again })
+
+    expect(chart().vm.$.uid).toBe(first)
+    expect(chart().props('options').yaxis.labels.formatter).toBe(unit)
+    expect((chart().vm as any).chart.updateOptions).toHaveBeenCalledWith(again, false, false)
+  })
+
+  test('draws the chart again when only a value of the options changes', async () => {
+    const wrapper = mount(CoreChart, {
+      props: {
+        type: 'bar',
+        options: { xaxis: { categories: ['Mon', 'Tue'] } },
+        series: [{ name: 'Line A', data: [1, 2] }],
+      },
+    })
+    const chart = () => wrapper.findComponent({ name: 'ApexChartStub' })
+    const first = chart().vm.$.uid
+
+    await wrapper.setProps({ options: { xaxis: { categories: ['Mon', 'Wed'] } } })
+
+    expect(chart().vm.$.uid).not.toBe(first)
+    expect(chart().props('options').xaxis.categories).toEqual(['Mon', 'Wed'])
   })
 })

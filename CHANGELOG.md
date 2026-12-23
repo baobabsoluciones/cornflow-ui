@@ -3,8 +3,27 @@
 ## [Unreleased]
 
 ### Added
+- **Charts and KPI components for dashboards**  
+  - `CoreKpiTile` and `CoreKpiRow`: headline figures with their delta against a comparison (green or red by which way is good), their trend and a sparkline
+  - `CoreBarChart` and `CoreLineChart` take series, categories, reference lines, bands and markers (today, the frozen horizon) instead of ApexCharts options; a `comparison` series is drawn dashed, to read the plan against the published one; a click gives `select` with the category and the series
+  - `CoreDonut`, `CoreShareBar`, `CoreGauge`, `CoreHeatmap` (sequential or around a midpoint), `CoreSparkline` and `CoreChartLegend`, whose entries hide and show their series
+  - `CoreCard` takes `loading`, `error` (with "Try again" when the page listens to `retry`) and `empty`
+  - A chart draws again, with its animation, only when the content of its options changes; props written inline, which give new objects with the same content on every render, only hand it their functions
+  - Guide for applications in `docs/dashboard-components.md`; every piece is in the catalog ("Charts and KPIs")
+  *Contributors:* [@HelenaCA](#)  
+
 - **Joins between the tables of an execution**  
   - The instance and solution schemas of a DAG take `join_key`, `columns_to_join` and `join_from` like the frontend-automation tables: the foreign key is hidden and its joined columns show the referenced row, read from the tables of the same execution (those of its own part first, instance or solution, then the other one). Editing the data of an execution, picking a value in the selector of a reference also sets its foreign key and its other joined columns
+  *Contributors:* [@HelenaCA](#)  
+
+### Changed
+- **The charts follow the dark mode**  
+  - `useChartTheme` reads the palette again when the app switches between light and dark, and lightens the series colours on the dark surfaces
+  *Contributors:* [@HelenaCA](#)  
+
+### Fixed
+- **`apexcharts` and `vue3-apexcharts` are dependencies of core**  
+  - The dashboard charts import them; they were installed only as dependencies of `mango-vue`
   *Contributors:* [@HelenaCA](#)  
 
 ## [4.3.10] - 21-12-2026
