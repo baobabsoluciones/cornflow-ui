@@ -29,6 +29,62 @@ export function findFieldWithColumnsRef(
 }
 
 /**
+ * The column of `columns_to_join` the user picks to set its foreign key: the first one that is
+ * not `frontendReadOnly` (or the first one when all of them are).
+ */
+function isMainSelectorField(fieldKey: string, properties: Record<string, any>): boolean {
+  const foreignKeyField = findFieldWithColumnsRef(fieldKey, properties, 'columns_to_join')
+  if (!foreignKeyField) return false
+  const columnsToJoin: string[] = properties[foreignKeyField].columns_to_join
+  for (const columnKey of columnsToJoin) {
+    const columnProp = properties[columnKey]
+    if (!columnProp) continue
+    if (!columnProp.frontendReadOnly) return columnKey === fieldKey
+  }
+  return columnsToJoin[0] === fieldKey
+}
+
+/**
+ * The join metadata of a column of a raw schema (`join_key`, `columns_to_join`, `join_from`,
+ * `value_none`), in the format of the table configs. A foreign key with `columns_to_join` is
+ * hidden: its joined columns show it. A column with `join_from` takes its value from a column of
+ * another table of the same schema (frontend automation, or the instance and the solution of a
+ * DAG); the main one of its foreign key is the selector that sets it.
+ */
+export function joinPropertiesOf(
+  key: string,
+  prop: any,
+  properties: Record<string, any>,
+): Record<string, any> {
+  const joined: Record<string, any> = {}
+  if (Array.isArray(prop?.columns_to_join)) {
+    Object.assign(joined, {
+      columnsToJoin: prop.columns_to_join,
+      isForeignKey: true,
+      hidden: true,
+      ...(typeof prop.join_key === 'string' && { joinKey: prop.join_key }),
+    })
+  }
+  if (typeof prop?.join_from === 'string' && prop.join_from) {
+    const foreignKeyField = findFieldWithColumnsRef(key, properties, 'columns_to_join')
+    const foreignKeyJoinKey = foreignKeyField ? properties[foreignKeyField]?.join_key : undefined
+    Object.assign(joined, {
+      joinFrom: prop.join_from,
+      isDependentField: true,
+      isMainSelector: isMainSelectorField(key, properties),
+      foreignKeyField: foreignKeyField ?? undefined,
+      ...(typeof foreignKeyJoinKey === 'string' && { foreignKeyJoinKey }),
+      ...(prop.value_none &&
+        typeof prop.value_none === 'object' &&
+        prop.value_none.title != null && {
+          valueNone: { title: prop.value_none.title },
+        }),
+    })
+  }
+  return joined
+}
+
+/**
  * Field keys to skip when comparing uploaded instance rows vs master table rows.
  *
  * Only **raw foreign-key id columns** are excluded (e.g. `factoria_id`, `puerto_id`).
@@ -1350,6 +1406,7 @@ function convertJsonSchemaItemToSchema(itemSchema: any): any {
         ...(prop.maximum !== undefined && { maximum: prop.maximum }),
         ...(hasValidChoices(prop) && { choices: prop.choices }),
         ...(isAllowLoadFromDbDisabled(prop) && { allowLoadFromDb: false }),
+        ...joinPropertiesOf(key, prop, itemSchema.properties),
         _originalTitle: prop.title || formatTitle(key),
       }
     },

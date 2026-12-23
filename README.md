@@ -727,6 +727,45 @@ Example schema with a foreign key that holds a business key of the referenced ta
 
 Here `origin_building = "North"` sends the `building_code` of the "North" row, and a stored `origin_building_code = 19` shows the name of the building whose `building_code` is 19.
 
+#### Joins between the tables of an execution
+
+The instance and solution schemas of a DAG use the same three keys between their own tables. The
+`<table>` of `join_key` and `join_from` is the table's name in the schema:
+
+```json
+{
+  "rooms": {
+    "type": "array",
+    "items": {
+      "type": "object",
+      "properties": {
+        "room_code": { "type": "integer" },
+        "building_code": {
+          "type": "integer",
+          "join_key": "buildings.building_code",
+          "columns_to_join": ["building_name"]
+        },
+        "building_name": {
+          "type": "string",
+          "readOnly": true,
+          "join_from": "buildings.name"
+        }
+      }
+    }
+  }
+}
+```
+
+- The referenced rows are those of the table of that name in the same execution: in the part the
+  table belongs to (instance or solution) or, when it has no such table, in the other one. The
+  backend is not asked for them.
+- The foreign key is hidden; `building_name` shows the name of the building whose
+  `building_code` is the row's.
+- When the data of the execution can be edited (replanning or solution recalculation),
+  `building_name` is a selector with the names of `buildings`. The row keeps the foreign key and
+  the joined columns in the execution's data, so picking a building also sets `building_code`
+  and the other joined columns to those of the row picked; clearing it clears them.
+
 #### Implementation details
 
 - **Composable**: `useMasterTableMatch.ts` manages detection, comparison, and synchronization
