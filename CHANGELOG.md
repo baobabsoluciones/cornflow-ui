@@ -12,6 +12,12 @@
   - Guide for applications in `docs/dashboard-components.md`; every piece is in the catalog ("Charts and KPIs")
   *Contributors:* [@HelenaCA](#)  
 
+- **Maps and filters for dashboards**  
+  - `CoreMap`: places and routes on OpenStreetMap tiles in the app's colours, one of them picked (`v-model:selected`) with its detail over the map, a legend, a view that fits what is drawn and dark tiles in dark mode
+  - `CoreFilterBar`: the page's filters declared as data (`select`, `multi`, `dateRange` with presets, `segmented`, `search`), with "Reset" back to their defaults
+  - `useDashboardFilters`: keeps the filters' values, filters rows held in the browser and can keep the filters in the URL
+  *Contributors:* [@HelenaCA](#)  
+
 - **Joins between the tables of an execution**  
   - The instance and solution schemas of a DAG take `join_key`, `columns_to_join` and `join_from` like the frontend-automation tables: the foreign key is hidden and its joined columns show the referenced row, read from the tables of the same execution (those of its own part first, instance or solution, then the other one). Editing the data of an execution, picking a value in the selector of a reference also sets its foreign key and its other joined columns
   *Contributors:* [@HelenaCA](#)  

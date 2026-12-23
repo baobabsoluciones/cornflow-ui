@@ -1,14 +1,14 @@
 # Dashboard components
 
-Core ships the pieces a dashboard page is built from: headline figures, charts and the cards that
-hold them. They take the numbers of the page (series, categories, thresholds) rather than chart
-library options, draw them in the app's colours, follow the dark mode, and look the same in every
-application.
+Core ships the pieces a dashboard page is built from: headline figures, charts, maps, the filters
+of the page and the cards that hold them. They take the page's data (series, categories,
+thresholds, places) rather than chart or map library options, draw it in the app's colours, follow
+the dark mode, and look the same in every application.
 
 In an application this guide ships with the package, at
 `node_modules/@cornflow-ui/core/docs/dashboard-components.md`. Every piece is in the component
-catalog (`npm run catalog` in core, sections "Dashboards" and "Charts and KPIs"), with its
-variants and states.
+catalog (`npm run catalog` in core, sections "Dashboards", "Charts and KPIs" and "Maps and
+filters"), with its variants and states.
 
 ## The pieces
 
@@ -26,6 +26,8 @@ All of them live in `@cornflow-ui/core/components/core/` (`CoreCard`, `CoreStat`
 | `CoreHeatmap` | A value per row and column, shaded by size, on one scale or around a midpoint |
 | `CoreSparkline` | The trend of a figure in a small line with no axes |
 | `CoreFigureGrid` | A table of figures by row and column, with a detail for the one picked |
+| `CoreMap` | Places and routes on a map, one of them picked, with its detail |
+| `CoreFilterBar`, `useDashboardFilters` | The filters of the page, declared as data, with their defaults, the rows they leave and the URL |
 | `CoreRangeFilter`, `CoreRangeSlider` | The stretch of an ordered scale the page shows |
 | `CoreCard` | The block around a chart or a table, with its loading, error and empty states |
 | `CoreChartLegend` | A legend shared by several charts |
@@ -84,6 +86,73 @@ The charts share their types, in `components/core/dashboard/chartModel.ts`:
 
 `tone` is one of the design tones (`neutral`, `primary`, `info`, `success`, `warning`,
 `danger`), so a threshold reads the same in every chart and in the rest of the app.
+
+## Filters
+
+A page declares its filters once, as data (`CoreFilterField[]`, in
+`components/core/dashboard/filterModel.ts`), and `useDashboardFilters` keeps their values:
+
+```ts
+const fields: CoreFilterField[] = [
+  { key: 'line', label: 'Line', type: 'select', options: lineOptions },
+  { key: 'products', label: 'Products', type: 'multi', options: productOptions },
+  { key: 'horizon', label: 'Horizon', type: 'dateRange', min: firstDay, max: lastDay },
+  { key: 'unit', label: 'Show', type: 'segmented', options: [{ value: 'u', label: 'Units' }, { value: 'h', label: 'Hours' }] },
+  { key: 'q', label: 'Search', type: 'search' },
+]
+const defaults = { horizon: { from: firstDay, to: null } }
+const { filters, filterRows } = useDashboardFilters(fields, { defaults, syncWithUrl: true })
+const rows = computed(() => filterRows(allRows.value))
+```
+
+```vue
+<CoreFilterBar v-model="filters" :fields="fields" :defaults="defaults" sticky />
+```
+
+| Type | Value | Filters nothing at |
+| --- | --- | --- |
+| `select` | one option's `value` | `null` ("All") |
+| `multi` | the values ticked, in the order of the options | `[]` |
+| `dateRange` | `{ from, to }`, days as `YYYY-MM-DD`; `presets` offer ready-made ranges | `{ from: null, to: null }` |
+| `segmented` | one option's `value`, always one | its first option |
+| `search` | the text typed, once the user stops typing | `''` |
+
+- "Reset" shows while a filter differs from `defaults` and takes every filter back to them.
+- `filterRows` and `matches` filter rows held in the browser: each filter compares the row's
+  property named as its `key`, or what its `accessor(row)` returns. A search looks in every value
+  of the row. A `segmented` filter usually switches a view (units or hours) and filters rows only
+  when it has an `accessor`; its `allValue` leaves every row.
+- With `syncWithUrl`, the filters that differ from their defaults are query parameters of the
+  page, so a filtered view can be reloaded or shared; `syncWithUrl: 'f_'` puts them under `f_<key>`.
+- Until the user changes a filter, the filters follow the URL the page was opened with and the
+  `defaults`, read again when the fields or the defaults change. Options that come from the API
+  after the page opens still take the values in the URL, and the URL only changes when the user
+  changes a filter.
+- A page that filters on the server reads `filters` and asks its backend; the bar is the same.
+
+## Maps
+
+`CoreMap` draws places (`points`: `{ id, lat, lng, label?, detail?, tone?, color?, size? }`) and
+`routes` (`{ id, path: [lat, lng][], label?, tone?, color?, dashed? }`) on OpenStreetMap tiles:
+
+```vue
+<CoreMap v-model:selected="depot" :points="depots" :routes="routes" :legend="legend" :height="420">
+  <template #detail="{ point }">
+    <CoreDescriptionList :items="detailOf(point)" />
+  </template>
+</CoreMap>
+```
+
+- A click picks a point or a route (`v-model:selected`, its id); a second click or Escape lets it
+  go. The `detail` slot opens over the map for the item picked. Share the pick with a table or a
+  chart beside the map, so they move together.
+- The view fits what is drawn whenever it changes. With nothing drawn it shows `bounds`
+  (`[[south, west], [north, east]]`), or the whole world. `focus(id)`, through a template ref,
+  centres it on one item.
+- The wheel scrolls the page; `scroll-zoom` lets it zoom the map instead.
+- `tiles` takes another tile server (`{ url, attribution, maxZoom }`), as the terms of use of the
+  application ask. In dark mode the tiles are darkened.
+- The hover texts are written as text, so a label never runs as HTML.
 
 ## Comparing with another plan
 
