@@ -83,6 +83,12 @@ export interface DetectMasterTableMatchesOptions {
    * compared against a snapshot of that payload instead of full `get_list` master data.
    */
   etlTablesFromDb?: string[]
+  /**
+   * Those tables as the ETL returned them, by instance table key (`etlTablesAsLoadedOf`). The
+   * baseline of a table found here is taken from these rows instead of the instance on screen,
+   * which may already hold saved edits (a resumed draft).
+   */
+  etlTablesAsLoaded?: Record<string, any>
 }
 
 /**
@@ -198,6 +204,30 @@ function shouldUseEtlPrefilteredMasterBaseline(
   return etlTablesFromDb.some(
     (name) => collapseTableNameForMatch(name) === collapsedInstance,
   )
+}
+
+/**
+ * The instance tables listed in `etlTablesFromDb`, by instance table key, as they are in
+ * `instanceData`: the `etlTablesAsLoaded` of `detectMatches`. Rows and parameter objects are
+ * shallow copies, so later edits of the instance do not reach them.
+ */
+export function etlTablesAsLoadedOf(
+  instanceData: Record<string, any> | null | undefined,
+  etlTablesFromDb: string[],
+): Record<string, any> {
+  const tables: Record<string, any> = {}
+  if (!instanceData || typeof instanceData !== 'object') return tables
+  for (const [key, table] of Object.entries(instanceData)) {
+    if (!shouldUseEtlPrefilteredMasterBaseline(key, etlTablesFromDb)) continue
+    if (Array.isArray(table)) {
+      tables[key] = table.map((row) =>
+        row && typeof row === 'object' ? { ...row } : row,
+      )
+    } else if (table && typeof table === 'object') {
+      tables[key] = { ...table }
+    }
+  }
+  return tables
 }
 
 function getCompareStrategyForTable(tableKey: string | undefined) {
@@ -321,17 +351,18 @@ export function useMasterTableMatch() {
 
   /**
    * Returns the frozen ETL baseline for compare UI, building it from
-   * `currentRows` only on first use for that `instanceKey`. The returned
-   * array (and its rows) is frozen — callers must not mutate it.
+   * `rows` (the table as the ETL returned it, else as it is on screen) only on
+   * first use for that `instanceKey`. The returned array (and its rows) is
+   * frozen — callers must not mutate it.
    */
   const getEtlPrefilteredMasterDataFromBaseline = (
     instanceKey: string,
-    currentRows: any[],
+    rows: any[],
   ): any[] => {
     const cache = etlPrefilteredMasterBaselineByTableKey.value
     let stored = cache[instanceKey]
     if (!stored) {
-      stored = snapshotRowsForEtlMasterBaseline(currentRows)
+      stored = snapshotRowsForEtlMasterBaseline(rows)
       etlPrefilteredMasterBaselineByTableKey.value = {
         ...cache,
         [instanceKey]: stored,
@@ -405,8 +436,12 @@ export function useMasterTableMatch() {
       instanceKey,
       options?.etlTablesFromDb,
     )
+    const loadedTable = options?.etlTablesAsLoaded?.[instanceKey]
     const masterData = useEtlPrefilteredBaseline
-      ? getEtlPrefilteredMasterDataFromBaseline(instanceKey, instanceTableData)
+      ? getEtlPrefilteredMasterDataFromBaseline(
+          instanceKey,
+          Array.isArray(loadedTable) ? loadedTable : instanceTableData,
+        )
       : await loadMasterData(matchingMasterKey, masterTableConfig)
 
     newMatches?.push(
@@ -438,25 +473,34 @@ export function useMasterTableMatch() {
     } = {},
   ): Promise<void> => {
     const { options, newMatches } = context
-    const filteredObj = filterParameterObjectByVisibleProperties(
-      instanceTableData,
-      instanceKey,
-      instanceSchema,
-    )
-    const instanceRows = Object.keys(filteredObj)
-      .filter((k) => !k.startsWith('__'))
-      .map((k) => ({
-        id: k,
-        parameter: k,
-        value: filteredObj[k],
-      }))
+    const parameterRowsOf = (table: Record<string, any>) => {
+      const filteredObj = filterParameterObjectByVisibleProperties(
+        table,
+        instanceKey,
+        instanceSchema,
+      )
+      return Object.keys(filteredObj)
+        .filter((k) => !k.startsWith('__'))
+        .map((k) => ({
+          id: k,
+          parameter: k,
+          value: filteredObj[k],
+        }))
+    }
+    const instanceRows = parameterRowsOf(instanceTableData)
 
     const useEtlPrefilteredBaseline = shouldUseEtlPrefilteredMasterBaseline(
       instanceKey,
       options?.etlTablesFromDb,
     )
+    const loadedTable = options?.etlTablesAsLoaded?.[instanceKey]
     const masterRows = useEtlPrefilteredBaseline
-      ? getEtlPrefilteredMasterDataFromBaseline(instanceKey, instanceRows)
+      ? getEtlPrefilteredMasterDataFromBaseline(
+          instanceKey,
+          loadedTable && typeof loadedTable === 'object' && !Array.isArray(loadedTable)
+            ? parameterRowsOf(loadedTable)
+            : instanceRows,
+        )
       : normalizeMasterListToParameterRows(
           await loadMasterData(matchingMasterKey, masterTableConfig),
           masterTableConfig,

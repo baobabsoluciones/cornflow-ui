@@ -150,6 +150,7 @@ vi.mock('@cornflow-ui/core/stores/general', () => ({
 import {
   useMasterTableMatch,
   getMasterCompareRowContext,
+  etlTablesAsLoadedOf,
   type TableMatch,
 } from '@cornflow-ui/core/composables/project-execution/useMasterTableMatch'
 
@@ -353,6 +354,72 @@ describe('useMasterTableMatch.detectMatches', () => {
     const byKey = Object.fromEntries(m.matches.value.map((x) => [x.tableKey, x]))
     expect(byKey.table_a.hasDifferences).toBe(false)
     expect(byKey.table_b.diffSummary.onlyInMaster).toBe(1)
+  })
+
+  test('compares a table the ETL loaded against the rows it returned when the data already holds saved edits', async () => {
+    store.rawConfigurations = { masterData: { table_a: masterCfg() } }
+
+    const m = useMasterTableMatch()
+    await m.detectMatches(
+      { table_a: [{ id: 1, v: 'edited' }] },
+      {
+        etlTablesFromDb: ['table_a'],
+        etlTablesAsLoaded: { table_a: [{ id: 1, v: 'x' }] },
+      },
+    )
+
+    expect(getListSpy).not.toHaveBeenCalled()
+    expect(m.matches.value[0].masterData).toEqual([{ id: 1, v: 'x' }])
+    expect(m.matches.value[0].hasDifferences).toBe(true)
+    expect(m.matches.value[0].diffSummary.different).toBe(1)
+  })
+
+  test('compares a parameter table the ETL loaded against the values it returned', async () => {
+    store.rawConfigurations = {
+      masterData: { params: masterCfg({ isParameterObject: true }) },
+    }
+
+    const m = useMasterTableMatch()
+    await m.detectMatches(
+      { params: { a: 2 } },
+      { etlTablesFromDb: ['params'], etlTablesAsLoaded: { params: { a: 1 } } },
+    )
+
+    expect(getListSpy).not.toHaveBeenCalled()
+    expect(m.matches.value[0].masterData).toEqual([
+      { id: 'a', parameter: 'a', value: 1 },
+    ])
+    expect(m.matches.value[0].hasDifferences).toBe(true)
+  })
+})
+
+describe('etlTablesAsLoadedOf', () => {
+  test('keeps the instance tables the ETL loaded from the database, by instance key', () => {
+    const data = {
+      tableA: [{ id: 1, v: 'x' }],
+      table_b: [{ id: 2 }],
+      params: { a: 1 },
+    }
+
+    expect(etlTablesAsLoadedOf(data, ['table_a', 'params'])).toEqual({
+      tableA: [{ id: 1, v: 'x' }],
+      params: { a: 1 },
+    })
+  })
+
+  test('copies the rows and parameter objects, so later edits do not reach them', () => {
+    const data = { table_a: [{ id: 1, v: 'x' }], params: { a: 1 } }
+
+    const loaded = etlTablesAsLoadedOf(data, ['table_a', 'params'])
+    data.table_a[0].v = 'edited'
+    data.params.a = 2
+
+    expect(loaded).toEqual({ table_a: [{ id: 1, v: 'x' }], params: { a: 1 } })
+  })
+
+  test('is empty without tables or data', () => {
+    expect(etlTablesAsLoadedOf({ table_a: [] }, [])).toEqual({})
+    expect(etlTablesAsLoadedOf(null, ['table_a'])).toEqual({})
   })
 })
 

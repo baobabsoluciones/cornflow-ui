@@ -245,6 +245,7 @@
         :instance-errors="draft.dataErrors"
         :external-etl-flow="draft.etlReviewFlow"
         :etl-tables-from-db="draft.etlTablesFromDb"
+        :etl-tables-as-loaded="draft.etlTablesAsLoaded"
         @update:instance="draft.setInstance"
         @update:instance-errors="draft.setDataErrors"
       />

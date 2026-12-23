@@ -39,6 +39,8 @@ export interface ExecutionDraft {
   } | null
   /** Tables the ETL loaded from the database (`__metadata__.tables_from_db`); empty without them. */
   etlTablesFromDb?: string[]
+  /** Those tables as the ETL returned them, by instance table key: the review's baseline for them. */
+  etlTablesAsLoaded?: Record<string, any>
 }
 
 function openDb(): Promise<IDBDatabase | null> {

@@ -433,11 +433,15 @@ describe('CreateExecutionReviewInstance', () => {
       expect(mtm.detectMatches).toHaveBeenCalled()
     })
 
-    test('passes the tables the ETL loaded from the database to the detection', () => {
-      wrapper = createWrapper({ ...withOrders(), etlTablesFromDb: ['orders'] })
+    test('passes the tables the ETL loaded from the database, as it returned them, to the detection', () => {
+      wrapper = createWrapper({
+        ...withOrders(),
+        etlTablesFromDb: ['orders'],
+        etlTablesAsLoaded: { orders: [{ id: 1, qty: 2 }] },
+      })
       expect(mtm.detectMatches).toHaveBeenCalledWith(
         { orders: [{ id: 1, qty: 3 }] },
-        { etlTablesFromDb: ['orders'] },
+        { etlTablesFromDb: ['orders'], etlTablesAsLoaded: { orders: [{ id: 1, qty: 2 }] } },
       )
     })
 
@@ -455,7 +459,10 @@ describe('CreateExecutionReviewInstance', () => {
 
       expect(mtm.reset).toHaveBeenCalledTimes(1)
       expect(mtm.detectMatches).toHaveBeenCalledTimes(1)
-      expect(mtm.detectMatches).toHaveBeenCalledWith({ orders: [] }, { etlTablesFromDb: ['orders'] })
+      expect(mtm.detectMatches).toHaveBeenCalledWith(
+        { orders: [] },
+        { etlTablesFromDb: ['orders'], etlTablesAsLoaded: {} },
+      )
     })
 
     test('saving edits keeps the comparison baseline of the current load', async () => {
@@ -473,7 +480,7 @@ describe('CreateExecutionReviewInstance', () => {
       expect(mtm.reset).not.toHaveBeenCalled()
       expect(mtm.detectMatches).toHaveBeenCalledWith(
         { orders: [{ id: 1, qty: 4 }] },
-        { etlTablesFromDb },
+        { etlTablesFromDb, etlTablesAsLoaded: {} },
       )
     })
 

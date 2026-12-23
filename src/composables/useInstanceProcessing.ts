@@ -22,7 +22,7 @@ import {
   isExcelExtension,
   getFileExtension,
 } from '@cornflow-ui/core/utils/fileConstants'
-import { unwrapEtlResponse } from '@cornflow-ui/core/utils/etlResponse'
+import { tablesFromDbOf, unwrapEtlResponse } from '@cornflow-ui/core/utils/etlResponse'
 
 export interface ProcessingResult {
   instance: Instance | null
@@ -150,10 +150,7 @@ export function useInstanceProcessing() {
       delete instanceData.__metadata__
     }
 
-    const tablesFromDb = responseData.__metadata__?.tables_from_db
-    const etlTablesFromDb: string[] = Array.isArray(tablesFromDb)
-      ? tablesFromDb.filter((name: unknown) => typeof name === 'string')
-      : []
+    const etlTablesFromDb = tablesFromDbOf(responseData) ?? []
 
     const schemas = store.getSchemaConfig
     const instance = new Instance(

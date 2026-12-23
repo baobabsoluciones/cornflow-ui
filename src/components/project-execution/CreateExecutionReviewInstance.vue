@@ -116,6 +116,11 @@ interface Props {
    */
   etlTablesFromDb?: string[]
   /**
+   * Those tables as the ETL returned them, by instance table key. Their baseline is taken from
+   * here when given, so data that already holds saved edits (a resumed draft) still shows them.
+   */
+  etlTablesAsLoaded?: Record<string, any>
+  /**
    * Show the floating Excel menu and maximize button. A screen that offers them in its own header
    * turns it off and calls the exposed `downloadExcel`, `uploadExcel` and `toggleMaximize`.
    */
@@ -126,6 +131,7 @@ const props = withDefaults(defineProps<Props>(), {
   instanceErrors: null,
   externalEtlFlow: null,
   etlTablesFromDb: () => [],
+  etlTablesAsLoaded: () => ({}),
   showToolbar: true,
 })
 
@@ -289,17 +295,18 @@ const runMasterTableMatchDetection = async () => {
   if (newData && typeof newData === 'object') {
     await masterTableMatch.detectMatches(newData as Record<string, any>, {
       etlTablesFromDb: props.etlTablesFromDb,
+      etlTablesAsLoaded: props.etlTablesAsLoaded,
     })
   } else {
     masterTableMatch.reset()
   }
 }
 
-// A new load hands over a new `etlTablesFromDb` array, while saving review edits
-// only replaces the instance. A new load therefore drops the ETL baselines
-// snapshotted from the previous one; a save keeps them, so edits are still
-// compared against the rows the ETL returned. One watcher for both sources keeps
-// the reset and the detection in a single run.
+// A new load, or an ETL update that reports its tables, hands over a new
+// `etlTablesFromDb` array, while saving review edits only replaces the instance.
+// A new array therefore drops the ETL baselines taken before; a save keeps them,
+// so edits are still compared against the rows the ETL returned. One watcher for
+// both sources keeps the reset and the detection in a single run.
 watch(
   [() => props.newExecution.instance?.data, () => props.etlTablesFromDb],
   ([, tablesFromDb], previous) => {
