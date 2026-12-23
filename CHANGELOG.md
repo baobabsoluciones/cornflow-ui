@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.5.9] - 23-12-2026
+
+### Fixed
+- **The data checks send the DAG of the instance or execution they check**  
+  - A deployment closed to the DAGs of each user rejects a data check without `schema` (400, "The request does not specify a schema to use") and creates no check execution. `POST /data-check/instance/<id>/` sends the DAG of the instance just created next to the execution `config`, and `POST /data-check-kpis/execution/<id>/` sends the DAG of the execution, read from `GET /execution/<id>/`, both in the historical KPIs and when the execution files are regenerated
+  - `startDataCheckKpisForExecution` takes the schema as an optional second argument: without it, it reads the DAG of the execution, so modules that call it with the execution id alone send it too
+  *Contributors:* [@HelenaCA](#)  
+  *Commit ID:* #355
+
 ## [3.5.8] - 22-12-2026
 
 ### Fixed
