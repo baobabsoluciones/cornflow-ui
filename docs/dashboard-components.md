@@ -124,6 +124,10 @@ const rows = computed(() => filterRows(allRows.value))
   when it has an `accessor`; its `allValue` leaves every row.
 - With `syncWithUrl`, the filters that differ from their defaults are query parameters of the
   page, so a filtered view can be reloaded or shared; `syncWithUrl: 'f_'` puts them under `f_<key>`.
+- Until the user changes a filter, the filters follow the URL the page was opened with and the
+  `defaults`, read again when the fields or the defaults change. Options that come from the API
+  after the page opens still take the values in the URL, and the URL only changes when the user
+  changes a filter.
 - A page that filters on the server reads `filters` and asks its backend; the bar is the same.
 
 ## Maps
