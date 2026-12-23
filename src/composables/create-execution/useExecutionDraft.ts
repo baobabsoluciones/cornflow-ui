@@ -25,6 +25,8 @@ import { useTableChanges } from '@cornflow-ui/core/composables/useTableChanges'
 import { getPremiumEtlBackend } from '@cornflow-ui/core/plugins/extensions'
 import { showSnackbar } from '@cornflow-ui/core/services/SnackbarService'
 import { pickLoadFilterValues } from '@cornflow-ui/core/utils/schemaUtils'
+import { tablesFromDbOf } from '@cornflow-ui/core/utils/etlResponse'
+import { etlTablesAsLoadedOf } from '@cornflow-ui/core/composables/project-execution/useMasterTableMatch'
 import { pickedSummary } from '@cornflow-ui/core/components/core/CoreMultiSelect.vue'
 import session from '@cornflow-ui/core/services/AuthService'
 import {
@@ -117,6 +119,17 @@ export function useExecutionDraft() {
   const fromDataKeys = ref<string[]>([])
   /** Schema errors left by an edit of the data (HTML, from the review). */
   const dataErrors = ref<string | null>(null)
+  /**
+   * Tables the last ETL load read from the database (`__metadata__.tables_from_db`). The review
+   * compares them with the rows the ETL returned, not with the full master table. Every load, and
+   * an ETL update that reports them, sets a new array, which tells the review to take a new baseline.
+   */
+  const etlTablesFromDb = ref<string[]>([])
+  /**
+   * Those tables as the ETL returned them, by instance table key: the review's baseline for them,
+   * kept here so a resumed draft, whose data holds the saved edits, still compares against it.
+   */
+  const etlTablesAsLoaded = ref<Record<string, any>>({})
 
   const checks = reactive({
     status: 'none' as ChecksStatus,
@@ -508,6 +521,8 @@ export function useExecutionDraft() {
 
     tableChanges.clearAllChanges()
     etlFlow.reset()
+    etlTablesFromDb.value = result.etlTablesFromDb ?? []
+    etlTablesAsLoaded.value = etlTablesAsLoadedOf(result.instance.data, etlTablesFromDb.value)
     execution.instance = result.instance
     loadedFileNames.value = files.value.map((f) => f.name)
     loadedFilters.value = currentFilters.value
@@ -595,16 +610,25 @@ export function useExecutionDraft() {
         error instanceof Error && error.message ? error.message : t('createExecution.snackbar.syncError'),
       )
     }
+    // The update may report the tables it read from the database again; without that list the
+    // tables of the load keep their baseline.
+    const tablesFromDb = tablesFromDbOf(result.data)
+    const data = { ...result.data }
+    delete data.__metadata__
     const { Instance } = store.appConfig
     const schemas = store.getSchemaConfig
     execution.instance = new Instance(
       null,
-      result.data,
+      data,
       schemas.instanceSchema,
       schemas.instanceChecksSchema,
       store.getSchemaName,
     )
     etlFlow.reset()
+    if (tablesFromDb) {
+      etlTablesFromDb.value = tablesFromDb
+      etlTablesAsLoaded.value = etlTablesAsLoadedOf(data, tablesFromDb)
+    }
     etlNeedsSync.value = false
     if (result.warning) loadWarning.value = result.warning
   }
@@ -722,6 +746,8 @@ export function useExecutionDraft() {
     nameProposed.value = false
     fromDataKeys.value = []
     dataErrors.value = null
+    etlTablesFromDb.value = []
+    etlTablesAsLoaded.value = {}
     etlNeedsSync.value = false
     resetChecks()
     launch.executionId = null
@@ -777,6 +803,8 @@ export function useExecutionDraft() {
               }),
             )
           : null,
+      etlTablesFromDb: [...etlTablesFromDb.value],
+      etlTablesAsLoaded: JSON.parse(JSON.stringify(etlTablesAsLoaded.value)),
     }
     return writeExecutionDraft(key.value, draft)
   }
@@ -813,6 +841,8 @@ export function useExecutionDraft() {
       loadedFilters.value = draft.loadedFilters ? JSON.stringify(draft.loadedFilters) : null
       loadStatus.value = 'loaded'
       tableChanges.restoreState(draft.pendingChanges as any)
+      etlTablesFromDb.value = draft.etlTablesFromDb ?? []
+      etlTablesAsLoaded.value = draft.etlTablesAsLoaded ?? {}
       if (draft.etlReview) {
         etlFlow.initializeFromEtlResponse(draft.etlReview.initialData)
         Object.assign(etlFlow.state.tableSwitches, draft.etlReview.tableSwitches)
@@ -865,6 +895,8 @@ export function useExecutionDraft() {
     solution,
     etlFlow: markRaw(etlFlow),
     etlReviewFlow,
+    etlTablesFromDb,
+    etlTablesAsLoaded,
     etlNeedsSync,
     // configuration
     /** File extensions the data can be loaded from (e.g. `['xlsx', 'csv']`). */
