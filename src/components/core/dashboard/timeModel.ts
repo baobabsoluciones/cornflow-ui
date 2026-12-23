@@ -199,7 +199,13 @@ export function nextUnit(time: number, unit: CoreTimeScale['unit'] | CoreTimeSca
   }
 }
 
-/** The columns between two moments, each with its start and end. */
+/** The most columns a timeline draws: a scale that needs more for a window does not fit it. */
+export const MAX_COLUMNS = 5000
+
+/**
+ * The columns between two moments, each with its start and end; at most `MAX_COLUMNS`, so the
+ * last one may end before `end` (see `unitFits`).
+ */
 export function unitsBetween(
   start: number,
   end: number,
@@ -208,12 +214,23 @@ export function unitsBetween(
 ): CoreTimeSpan[] {
   const units: CoreTimeSpan[] = []
   let from = startOfUnit(start, unit, weekStartsOn)
-  while (from < end && units.length < 5000) {
+  while (from < end && units.length < MAX_COLUMNS) {
     const to = nextUnit(from, unit)
     units.push({ start: from, end: to })
     from = to
   }
   return units
+}
+
+/** Whether the columns of `unit` cover the span between two moments within `MAX_COLUMNS`. */
+export function unitFits(
+  start: number,
+  end: number,
+  unit: CoreTimeScale['unit'] | CoreTimeScale['group'],
+  weekStartsOn = 1,
+): boolean {
+  const units = unitsBetween(start, end, unit, weekStartsOn)
+  return !units.length || units[units.length - 1].end >= end
 }
 
 /**

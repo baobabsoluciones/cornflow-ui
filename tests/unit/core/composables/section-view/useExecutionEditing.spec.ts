@@ -1,12 +1,14 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest'
 import type { RecalculationController } from '@cornflow-ui/core/types/recalculation'
 
-const { storeState, appParameters } = vi.hoisted(() => ({
-  storeState: { frontendConfig: null as any, getSchemaName: 'planning_a' },
+const { storeState, appParameters, rolesConfig } = vi.hoisted(() => ({
+  storeState: { frontendConfig: null as any, getSchemaName: 'planning_a', getUser: null as any },
+  rolesConfig: { analyst: { read_only_schemas: ['planning_a'] } },
   appParameters: { enableSolutionRecalculation: false } as Record<string, unknown>,
 }))
 
 vi.mock('@cornflow-ui/core/stores/general', () => ({ useGeneralStore: () => storeState }))
+vi.mock('@/app/rolesConfig', () => ({ default: rolesConfig }))
 vi.mock('@cornflow-ui/core/utils/appParameters', () => ({ getAppParameters: () => appParameters }))
 vi.mock('@cornflow-ui/core/composables/section-view/useRecalculationController', () => ({
   useRecalculationController: () => ({}),
@@ -32,6 +34,7 @@ const controller = (withReplanning: boolean) =>
 beforeEach(() => {
   storeState.frontendConfig = null
   storeState.getSchemaName = 'planning_a'
+  storeState.getUser = null
   appParameters.enableSolutionRecalculation = false
 })
 
@@ -87,5 +90,15 @@ describe('useExecutionEditing', () => {
 
   test('nothing is editable without the block nor the switch', () => {
     expect(useExecutionEditing(controller(true)).mode.value).toBeNull()
+  })
+
+  test('nothing is editable on a DAG the user only reads', () => {
+    storeState.frontendConfig = replanningBlock
+    appParameters.enableSolutionRecalculation = true
+    storeState.getUser = { roles: [{ name: 'analyst' }] }
+    expect(useExecutionEditing(controller(true)).mode.value).toBeNull()
+
+    storeState.getSchemaName = 'planning_b'
+    expect(useExecutionEditing(controller(true)).mode.value).toBe('recalculation')
   })
 })

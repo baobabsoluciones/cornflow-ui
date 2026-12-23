@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { defineComponent, h, nextTick, ref } from 'vue'
 import CoreCard from '@cornflow-ui/core/components/core/CoreCard.vue'
 import CoreBarChart from '@cornflow-ui/core/components/core/dashboard/CoreBarChart.vue'
 import CoreChartLegend from '@cornflow-ui/core/components/core/dashboard/CoreChartLegend.vue'
@@ -24,11 +24,14 @@ import { currentLocale } from '@cornflow-ui/core/plugins/i18n'
 
 vi.mock('vue3-apexcharts', async () => {
   const { defineComponent, h } = await import('vue')
+  const { vi } = await import('vitest')
   return {
     default: defineComponent({
       name: 'ApexChartStub',
       props: ['options', 'type', 'height', 'series'],
-      setup: () => () => h('div', { class: 'chart' }),
+      // vue3-apexcharts returns the ApexCharts instance from its setup as `chart`.
+      setup: () => ({ chart: { updateOptions: vi.fn() } }),
+      render: () => h('div', { class: 'chart' }),
     }),
   }
 })
@@ -222,6 +225,34 @@ describe('CoreBarChart', () => {
     const { dataPointSelection } = apex(wrapper).props('options').chart.events
     dataPointSelection({}, {}, { seriesIndex: 1, dataPointIndex: 2 })
     expect(wrapper.emitted('select')?.[0]).toEqual([{ index: 2, category: 'Wed', series: 'b' }])
+  })
+
+  test('a page that writes its props inline keeps the chart drawn when it renders again', async () => {
+    const page = defineComponent({
+      setup() {
+        const ticks = ref(0)
+        return { ticks }
+      },
+      render() {
+        return h('div', [
+          h('span', this.ticks),
+          h(CoreBarChart, {
+            categories: ['Mon', 'Tue', 'Wed'],
+            series: [{ key: 'a', name: 'Line A', data: [420, 380, 510] }],
+            referenceLines: [{ value: 450, label: 'Capacity' }],
+            formatter: (value: number) => `${value} u`,
+          }),
+        ])
+      },
+    })
+    const wrapper = mount(page)
+    const first = apex(wrapper).vm.$.uid
+
+    ;(wrapper.vm as any).ticks += 1
+    await nextTick()
+
+    expect(wrapper.find('span').text()).toBe('1')
+    expect(apex(wrapper).vm.$.uid).toBe(first)
   })
 })
 

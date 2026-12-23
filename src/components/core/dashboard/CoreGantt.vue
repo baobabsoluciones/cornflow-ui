@@ -14,7 +14,9 @@
     shaded spans across every row (a stop of the plant, the frozen horizon).
   - `start` / `end`: the window; without them, the span of the bars.
   - `v-model:scale`: `hour`, `day`, `week` or `month`; without it the scale follows the window.
-    `scales` shows a switch between those given.
+    `scales` shows a switch between those given that fit the window: a scale that would need more
+    than 5000 columns (hours over about 200 days) is not offered, and one asked for that does not
+    fit gives way to the next coarser one, so no bar is left outside the window.
   - `v-model:selected`: the id of the bar picked; a click also emits `select` with the bar, and a
     click on a point emits `select-point`.
   - The line of now shows while now is in the window (`show-now`), and the Gantt opens scrolled to
@@ -28,7 +30,7 @@
 <template>
   <section class="core-gantt">
     <header
-      v-if="title || scales.length > 1"
+      v-if="title || offeredScales.length > 1"
       class="core-gantt__toolbar"
     >
       <h3
@@ -38,11 +40,11 @@
         {{ title }}
       </h3>
       <CoreSegmentedControl
-        v-if="scales.length > 1"
+        v-if="offeredScales.length > 1"
         :model-value="activeScale"
         size="small"
         variant="soft"
-        :options="scales.map((key) => ({ value: key, label: t(`dashboard.gantt.scales.${key}`) }))"
+        :options="offeredScales.map((key) => ({ value: key, label: t(`dashboard.gantt.scales.${key}`) }))"
         @update:model-value="scale = $event as CoreGanttScale"
       />
     </header>
@@ -295,6 +297,7 @@ import {
   scaleFor,
   startOfUnit,
   toTime,
+  unitFits,
   unitsBetween,
   type CoreGanttScale,
   type CoreTimeSpan,
@@ -425,9 +428,21 @@ const rawWindow = computed<CoreTimeSpan>(() => {
   return { start, end }
 })
 
-const activeScale = computed<CoreGanttScale>(
-  () => scale.value ?? scaleFor(rawWindow.value.end - rawWindow.value.start),
-)
+/** The scales from the finest to the coarsest. */
+const SCALE_ORDER: CoreGanttScale[] = ['hour', 'day', 'week', 'month']
+
+/** Whether a scale draws the whole window within the columns a timeline can hold. */
+const fitsWindow = (key: CoreGanttScale) =>
+  unitFits(rawWindow.value.start, rawWindow.value.end, GANTT_SCALES[key].unit, props.weekStartsOn)
+
+/** The scales of the switch that fit the window. */
+const offeredScales = computed(() => props.scales.filter(fitsWindow))
+
+const activeScale = computed<CoreGanttScale>(() => {
+  const asked = scale.value ?? scaleFor(rawWindow.value.end - rawWindow.value.start)
+  if (fitsWindow(asked)) return asked
+  return SCALE_ORDER.slice(SCALE_ORDER.indexOf(asked)).find(fitsWindow) ?? 'month'
+})
 
 const activeScaleDef = computed(() => GANTT_SCALES[activeScale.value])
 

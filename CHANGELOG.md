@@ -8,22 +8,30 @@
   - `CoreBarChart` and `CoreLineChart` take series, categories, reference lines, bands and markers (today, the frozen horizon) instead of ApexCharts options; a `comparison` series is drawn dashed, to read the plan against the published one; a click gives `select` with the category and the series
   - `CoreDonut`, `CoreShareBar`, `CoreGauge`, `CoreHeatmap` (sequential or around a midpoint), `CoreSparkline` and `CoreChartLegend`, whose entries hide and show their series
   - `CoreCard` takes `loading`, `error` (with "Try again" when the page listens to `retry`) and `empty`
+  - A chart draws again, with its animation, only when the content of its options changes; props written inline, which give new objects with the same content on every render, only hand it their functions
   - Guide for applications in `docs/dashboard-components.md`; every piece is in the catalog ("Charts and KPIs")
   *Contributors:* [@HelenaCA](#)  
+
 - **Maps and filters for dashboards**  
   - `CoreMap`: places and routes on OpenStreetMap tiles in the app's colours, one of them picked (`v-model:selected`) with its detail over the map, a legend, a view that fits what is drawn and dark tiles in dark mode
   - `CoreFilterBar`: the page's filters declared as data (`select`, `multi`, `dateRange` with presets, `segmented`, `search`), with "Reset" back to their defaults
   - `useDashboardFilters`: keeps the filters' values, filters rows held in the browser and can keep the filters in the URL
   *Contributors:* [@HelenaCA](#)  
+
 - **Map layers**  
   - `CoreMap` holds layers drawn from the bottom up: `CoreMapAreas` (polygons, circles and GeoJSON regions coloured on a value scale), `CoreMapHeat`, `CoreMapRoutes` (direction arrows, flowing dashes, progress with the vehicle) and `CoreMapPoints` (pins with icons, written labels, clusters); `points` and `routes` stay as its simple form
   - Its own tools: zoom, show everything, full screen, a layer switch with base maps (`CORE_MAP_TILES`) and an area picked with a rectangle (`select-area`)
   - The legend holds the colour scales of the layers; `useMapLayer` and `useCoreMap` let an application write a layer of its own
   *Contributors:* [@HelenaCA](#)  
+
 - **Calendar, date picker and Gantt**  
   - `CoreDatePicker`: a field that opens a month calendar to pick a day or a period, with presets, days left out and marks; `CoreCalendarMonth` is that calendar on its own
   - `CoreCalendar`: events by month or by week; whole days as bars across their days, the rest at their time, "+n more" that opens the week
-  - `CoreGantt`: rows on a timeline with their bars (progress, inner parts, warnings), points, markers, shaded ranges and the line of now; the scale follows the window or a switch, rows fold by group and only the rows in view are drawn
+  - `CoreGantt`: rows on a timeline with their bars (progress, inner parts, warnings), points, markers, shaded ranges and the line of now; the scale follows the window or a switch, which offers only the scales that fit the window (at most 5000 columns), rows fold by group and only the rows in view are drawn
+  *Contributors:* [@HelenaCA](#)  
+
+- **Joins between the tables of an execution**  
+  - The instance and solution schemas of a DAG take `join_key`, `columns_to_join` and `join_from` like the frontend-automation tables: the foreign key is hidden and its joined columns show the referenced row, read from the tables of the same execution (those of its own part first, instance or solution, then the other one). Editing the data of an execution, picking a value in the selector of a reference also sets its foreign key and its other joined columns
   *Contributors:* [@HelenaCA](#)  
 
 ### Changed
@@ -34,6 +42,25 @@
 ### Fixed
 - **`apexcharts` and `vue3-apexcharts` are dependencies of core**  
   - The dashboard charts import them; they were installed only as dependencies of `mango-vue`
+  *Contributors:* [@HelenaCA](#)  
+
+## [4.3.10] - 21-12-2026
+
+### Added
+- **DAGs a role only reads**  
+  - `read_only_schemas` in `rolesConfig` lists the DAGs where a role only reads (`'*'` for every DAG). On them the role does not create executions (the menu entry is hidden and `/project-execution` resolves to not-found), does not delete them or set them as the current plan, and does not edit an execution's data or its input data. A user with several roles edits a DAG if any of them can. `useCanEditExecutions()` gives apps the same rule for their own actions
+  *Contributors:* [@HelenaCA](#)  
+
+### Fixed
+- **Permissions on a reload follow the active DAG**  
+  - The first navigation after a reload checks the views against the DAG the session keeps, not the default one
+  *Contributors:* [@HelenaCA](#)  
+
+## [4.3.9] - 18-12-2026
+
+### Fixed
+- **Popovers, menus and hover cards open over the dialog they are in**  
+  - A `CoreMultiSelect`, `CoreMenu`, `CorePopover` or `CoreHoverCard` inside a `CoreDialog` opened behind the dialog's overlay; it now opens on `--z-dialog-popover`, over the dialog and below the toasts. Outside a dialog they stay on `--z-popover`
   *Contributors:* [@HelenaCA](#)  
 
 ## [4.3.8] - 16-12-2026

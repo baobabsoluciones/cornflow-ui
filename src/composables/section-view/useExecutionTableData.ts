@@ -160,6 +160,16 @@ export function useExecutionTableData(
         frontendReadOnly: prop.frontendReadOnly || false,
         pinsRow: prop.pinsRow || false,
         choices: prop.choices || undefined,
+        isForeignKey: prop.isForeignKey || false,
+        hidden: prop.hidden || false,
+        columnsToJoin: prop.columnsToJoin || undefined,
+        joinKey: prop.joinKey || undefined,
+        joinFrom: prop.joinFrom || undefined,
+        isDependentField: prop.isDependentField || false,
+        isMainSelector: prop.isMainSelector || false,
+        foreignKeyField: prop.foreignKeyField || undefined,
+        foreignKeyJoinKey: prop.foreignKeyJoinKey || undefined,
+        valueNone: prop.valueNone || undefined,
       }))
   })
 

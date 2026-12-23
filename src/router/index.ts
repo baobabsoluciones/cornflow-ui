@@ -33,6 +33,11 @@ import { getAppParameters } from '@cornflow-ui/core/utils/appParameters'
 import { useGeneralStore } from '@cornflow-ui/core/stores/general'
 import { isViewAllowed, getRoleDefaultView } from '@/app/rolesConfig'
 import {
+  canEditExecutions,
+  CREATE_EXECUTION_VIEW,
+} from '@cornflow-ui/core/composables/useExecutionPermissions'
+import { readStoredActiveSchema } from '@cornflow-ui/core/utils/activeSchemaStorage'
+import {
   isEntryVisibleFor,
   type NavigationGating,
 } from '@cornflow-ui/core/utils/navigationGating'
@@ -90,6 +95,20 @@ const getDefaultView = (): string => {
   }
 }
 
+// The DAG the session works on. The first navigation starts before the store has resolved it
+// after a reload: until then, the one the session keeps, which the store restores.
+const activeSchema = (): string => {
+  const store = useGeneralStore()
+  if (store.dataInitialized && !store.initialDataLoading) return store.getSchemaName
+  return readStoredActiveSchema() ?? store.getSchemaName
+}
+
+// Whether the user's roles open the view: allowed by them, and, for the view that creates
+// executions, on a DAG they don't only read.
+const isViewOpen = (roleNames: string[], viewId: string): boolean =>
+  isViewAllowed(roleNames, viewId) &&
+  (viewId !== CREATE_EXECUTION_VIEW || canEditExecutions(roleNames, activeSchema()))
+
 // Returns the first view the user's role is allowed to access, falling back to user-settings.
 // Agent view id is only considered when the Agent feature is enabled; otherwise the route guard
 // would redirect away and default-view resolution could loop.
@@ -103,7 +122,7 @@ const getFirstAllowedView = (roleNames: string[]): string => {
   ]
   candidates.push('user-settings')
   for (const view of candidates) {
-    if (isViewAllowed(roleNames, view)) return view
+    if (isViewOpen(roleNames, view)) return view
   }
   return 'user-settings'
 }
@@ -148,9 +167,9 @@ const getRoleNames = async (): Promise<string[]> => {
 // 3. Fall back to the first allowed view from the priority list
 const resolveDefaultView = (roleNames: string[]): string => {
   const configuredDefault = getDefaultView()
-  if (isViewAllowed(roleNames, routeViewId(configuredDefault))) return `/${configuredDefault}`
+  if (isViewOpen(roleNames, routeViewId(configuredDefault))) return `/${configuredDefault}`
   const roleDefault = getRoleDefaultView(roleNames)
-  if (roleDefault && isViewAllowed(roleNames, routeViewId(roleDefault))) return `/${roleDefault}`
+  if (roleDefault && isViewOpen(roleNames, routeViewId(roleDefault))) return `/${roleDefault}`
   return `/${getFirstAllowedView(roleNames)}`
 }
 
@@ -158,7 +177,7 @@ const resolveDefaultView = (roleNames: string[]): string => {
 const isViewForbidden = (to: { path: string }, isAuthenticated: boolean, roleNames: string[]): boolean => {
   if (!isAuthenticated || roleNames.length === 0 || to.path === '/not-found') return false
   const viewId = routeViewId(to.path)
-  return Boolean(viewId) && !isViewAllowed(roleNames, viewId)
+  return Boolean(viewId) && !isViewOpen(roleNames, viewId)
 }
 
 // Returns true if a matched route declares `roles` or `schemas` in its meta that leave the user out

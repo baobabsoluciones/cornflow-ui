@@ -7,6 +7,7 @@ import CoreGantt, { type CoreGanttBar, type CoreGanttRow } from '@cornflow-ui/co
 import {
   DAY,
   HOUR,
+  MAX_COLUMNS,
   addDays,
   addMonths,
   assignLanes,
@@ -18,6 +19,7 @@ import {
   scaleFor,
   startOfWeek,
   toTime,
+  unitFits,
   unitsBetween,
   weekdayNames,
 } from '@cornflow-ui/core/components/core/dashboard/timeModel'
@@ -93,6 +95,15 @@ describe('timeModel', () => {
     expect(months.map((unit) => dayKey(unit.start))).toEqual(['2026-01-01', '2026-02-01', '2026-03-01', '2026-04-01'])
     const days = unitsBetween(toTime('2026-03-09'), toTime('2026-03-12'), 'day')
     expect(days).toHaveLength(3)
+  })
+
+  test('tells whether the columns of a scale cover a span within the most a timeline draws', () => {
+    const start = toTime('2026-01-01')
+    const end = toTime('2027-01-01')
+    expect(unitFits(start, end, 'day')).toBe(true)
+    expect(unitFits(start, end, 'hour')).toBe(false)
+    expect(unitsBetween(start, end, 'hour')).toHaveLength(MAX_COLUMNS)
+    expect(unitFits(start, start + 100 * DAY, 'hour')).toBe(true)
   })
 
   test('writes a range of days in the language of the app', () => {
@@ -386,6 +397,23 @@ describe('CoreGantt', () => {
     expect(options.map((option) => option.text())).toEqual(['Hours', 'Days'])
     await options[1].trigger('click')
     expect(wrapper.emitted('update:scale')).toEqual([['day']])
+  })
+
+  test('offers only the scales that fit the window, and draws a scale that does not with the next one', () => {
+    // A year of plan: hours would need more columns than a timeline draws.
+    const wrapper = mountGantt({
+      bars: [{ id: 9, row: 'a', start: '2026-10-05', end: '2026-10-08', label: 'Overhaul' }],
+      start: '2026-01-01',
+      end: '2027-01-01',
+      scale: 'hour',
+      scales: ['hour', 'day', 'month'],
+    })
+    expect(wrapper.findAll('.core-segmented__option').map((option) => option.text())).toEqual([
+      'Days',
+      'Months',
+    ])
+    expect(wrapper.findAll('.core-gantt__unit-cell')).toHaveLength(365)
+    expect(bar(wrapper, 'Overhaul').exists()).toBe(true)
   })
 
   test('says so when there are no rows', () => {

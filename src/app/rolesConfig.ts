@@ -16,6 +16,9 @@
  *   Format: '<METHOD> <path-pattern>' (e.g. 'POST /execution/', 'DELETE /execution/*').
  *   The '*' wildcard matches any single path segment.
  * - `defaultView`         : fallback landing view when the app's defaultView is forbidden.
+ * - `read_only_schemas`   : DAGs (schema names) the role only reads, `'*'` for every DAG. On them
+ *   the user doesn't create executions (the 'project-execution' view), delete them, set them as
+ *   the current plan or edit their data.
  *
  * Default behaviour
  * -----------------
@@ -27,6 +30,9 @@
  * viewer: {
  *   forbidden_views: ['project-execution'],
  *   forbidden_endpoints: ['POST /execution/', 'PUT /execution/*', 'DELETE /execution/*'],
+ * },
+ * analyst: {
+ *   read_only_schemas: ['dag_a'],
  * },
  */
 import {

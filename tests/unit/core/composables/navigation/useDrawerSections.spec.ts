@@ -3,8 +3,9 @@ import { defineComponent, h } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 
-const { store, appConfig, forbiddenViews, premiumSections, premiumSubsections } = vi.hoisted(() => ({
+const { store, appConfig, forbiddenViews, rolesConfig, premiumSections, premiumSubsections } = vi.hoisted(() => ({
   store: {} as Record<string, any>,
+  rolesConfig: {} as Record<string, { read_only_schemas?: string[] }>,
   premiumSections: [] as any[],
   premiumSubsections: [] as any[],
   forbiddenViews: [] as string[],
@@ -23,6 +24,7 @@ vi.mock('@cornflow-ui/core/plugins/extensions', () => ({
 }))
 vi.mock('@/app/config', () => ({ default: appConfig }))
 vi.mock('@/app/rolesConfig', () => ({
+  default: rolesConfig,
   isViewAllowed: (_roles: string[], view: string) => !forbiddenViews.includes(view),
 }))
 
@@ -72,6 +74,7 @@ describe('useDrawerSections', () => {
     vi.clearAllMocks()
     resetStore()
     forbiddenViews.length = 0
+    for (const role of Object.keys(rolesConfig)) delete rolesConfig[role]
     appConfig.getCore.mockReturnValue({ parameters: { showDashboardMainView: false } })
     appConfig.getAppSections.mockReturnValue([])
     appConfig.getFrontendAutomationSectionSubsections.mockReturnValue([])
@@ -95,6 +98,15 @@ describe('useDrawerSections', () => {
     const api = setup()
     expect(api.canCreateExecution.value).toBe(false)
     expect(keys(api)).toEqual(['history'])
+  })
+
+  test('a role that only reads the active DAG may not create executions on it', () => {
+    rolesConfig.analyst = { read_only_schemas: ['planning_dag'] }
+    store.getUser = { ...user, roles: [{ name: 'analyst' }] }
+    expect(setup().canCreateExecution.value).toBe(false)
+
+    store.getSchemaName = 'other_dag'
+    expect(setup().canCreateExecution.value).toBe(true)
   })
 
   test('with an execution selected, its input data and results follow, with the dashboards', () => {

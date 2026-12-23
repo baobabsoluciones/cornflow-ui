@@ -167,6 +167,53 @@ describe('useExecutionTableData', () => {
     expect(composable.availableFilterFields.value[0].key).toBe('name')
   })
 
+  test('a foreign key and the column it joins keep their join in the headers', async () => {
+    storeState.selectedExecution = {
+      solution: { data: { rooms: [{ id: 1, building_code: 7 }] } },
+    }
+    const composable = useExecutionTableData(
+      ref('rooms'),
+      ref({
+        title: 'Rooms',
+        __rowSchema: {
+          properties: {
+            building_code: {
+              type: 'integer',
+              isForeignKey: true,
+              hidden: true,
+              columnsToJoin: ['building_name'],
+              joinKey: 'buildings.building_code',
+            },
+            building_name: {
+              type: 'string',
+              joinFrom: 'buildings.name',
+              isDependentField: true,
+              isMainSelector: true,
+              foreignKeyField: 'building_code',
+              foreignKeyJoinKey: 'buildings.building_code',
+            },
+          },
+          required: [],
+        },
+      }),
+      ref('solution'),
+    )
+    await nextTick()
+    const [foreignKey, joined] = composable.headers.value
+    expect(foreignKey).toMatchObject({
+      isForeignKey: true,
+      hidden: true,
+      columnsToJoin: ['building_name'],
+      joinKey: 'buildings.building_code',
+    })
+    expect(joined).toMatchObject({
+      joinFrom: 'buildings.name',
+      isMainSelector: true,
+      foreignKeyField: 'building_code',
+    })
+    expect(composable.availableFilterFields.value.map((f) => f.key)).toEqual(['building_name'])
+  })
+
   test('no executionData for type returns empty', async () => {
     storeState.selectedExecution = { experiment: {} }
     const composable = useExecutionTableData(

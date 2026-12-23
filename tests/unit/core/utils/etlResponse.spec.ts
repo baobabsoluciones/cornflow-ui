@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest'
-import { unwrapEtlResponse, resolveWarning } from '@cornflow-ui/core/utils/etlResponse'
+import { unwrapEtlResponse, resolveWarning, tablesFromDbOf } from '@cornflow-ui/core/utils/etlResponse'
 
 describe('resolveWarning', () => {
   test('returns null for null or undefined', () => {
@@ -152,5 +152,23 @@ describe('unwrapEtlResponse', () => {
 
     expect(result.data).toEqual({ ok: true })
     expect(result.warning).toBeNull()
+  })
+})
+
+describe('tablesFromDbOf', () => {
+  test('reads the table names in __metadata__.tables_from_db', () => {
+    expect(
+      tablesFromDbOf({ lines: [], __metadata__: { tables_from_db: ['lines', 'parameters'] } }),
+    ).toEqual(['lines', 'parameters'])
+  })
+
+  test('leaves out entries that are not table names', () => {
+    expect(tablesFromDbOf({ __metadata__: { tables_from_db: ['lines', 3, null] } })).toEqual(['lines'])
+  })
+
+  test('is null when the data carries no list', () => {
+    expect(tablesFromDbOf({ lines: [] })).toBeNull()
+    expect(tablesFromDbOf({ __metadata__: { parameters_from_db: [] } })).toBeNull()
+    expect(tablesFromDbOf(null)).toBeNull()
   })
 })
